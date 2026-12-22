@@ -21,7 +21,7 @@ import type { CreateDraft } from './create-draft';
 import { STEP, centerScrollLeft } from './strip-scroll';
 import type { Point } from './hover-card-place';
 import { isStored, wholePips } from './space-drag';
-import { useSpaceDrag } from './use-space-drag';
+import { useSpaceDrag, useSpaceLanding } from './use-space-drag';
 
 /** The pause before the hover card (SpacesStripView.swift:443). */
 const CARD_DELAY_MS = 300;
@@ -99,7 +99,6 @@ export function SpaceStrip({
   const creating = draft !== null;
   // The dashed placeholder is one more slot of the row while the form is open.
   const count = (items?.length ?? 0) + (creating ? 1 : 0);
-  const currentIndex = items?.findIndex((space) => space.id === current) ?? -1;
 
   const stopTimer = useCallback(() => {
     if (timer.current !== null) clearTimeout(timer.current);
@@ -135,14 +134,6 @@ export function SpaceStrip({
         : { start, end, over, first, last },
     );
   }, []);
-
-  // The current item in the middle of what is shown, when it changes.
-  useLayoutEffect(() => {
-    const element = viewport.current;
-    if (!element || currentIndex < 0) return;
-    element.scrollLeft = centerScrollLeft(currentIndex, count, element.clientWidth);
-    measureEnds();
-  }, [current, count, currentIndex, measureEnds]);
 
   useEffect(() => {
     const element = viewport.current;
@@ -227,7 +218,7 @@ export function SpaceStrip({
     stopTimer();
     setCard(null);
   }, [stopTimer]);
-  const { shown, hidden } = useSpaceDrag({
+  const { shown, hidden, dragging, landing } = useSpaceDrag({
     client,
     strip,
     viewport,
@@ -235,6 +226,19 @@ export function SpaceStrip({
     creating,
     onStart: hideCard,
   });
+
+  // The current item in the middle of what is shown, when it changes; during a
+  // drag the row stays where it is (Mac SpacesStripRowView.swift:338, :853) and
+  // is centred after it.
+  const currentIndex = shown?.findIndex((space) => space.id === current) ?? -1;
+  useLayoutEffect(() => {
+    const element = viewport.current;
+    if (!element || currentIndex < 0 || dragging) return;
+    element.scrollLeft = centerScrollLeft(currentIndex, count, element.clientWidth);
+    measureEnds();
+  }, [current, count, currentIndex, dragging, measureEnds]);
+  // After the centring: the slot is where it leaves it.
+  useSpaceLanding(viewport, landing);
 
   if (!shown) return null;
   // Mac counts every pip (SpacesStripRowView.swift:527), and there an Incognito
@@ -248,7 +252,7 @@ export function SpaceStrip({
     pointer.current = { x: event.clientX, y: event.clientY };
   };
   const onEnter = (space: SpaceItem, index: number) => {
-    if (clicked.current === space.id || pickerOpen) return;
+    if (clicked.current === space.id || pickerOpen || dragging) return;
     stopTimer();
     if (handoff.current) {
       showCardFor(space, index);
@@ -288,7 +292,7 @@ export function SpaceStrip({
     const element = viewport.current;
     // The row is horizontal; only the vertical wheel moves it (Mac
     // SpacesStripWheelTracker: horizontal gestures belong to the Space swipe).
-    if (!element || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    if (!element || dragging || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
     wheelRest.current += event.deltaY;
     const steps = Math.trunc(wheelRest.current / STEP);
     if (steps === 0) return;
@@ -361,7 +365,7 @@ export function SpaceStrip({
   });
 
   return (
-    <div className="space-strip" ref={strip}>
+    <div className="space-strip" ref={strip} data-dragging={dragging ? '' : undefined}>
       <div
         className="space-viewport"
         ref={viewport}

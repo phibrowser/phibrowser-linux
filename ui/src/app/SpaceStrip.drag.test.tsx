@@ -10,6 +10,7 @@ import { SPACE_DRAG_TYPE } from './space-drag';
 import { SpaceStrip } from './SpaceStrip';
 import { TAB_DRAG_TYPE } from './tab-drag';
 import { makeClient } from './test-helpers';
+import css from './shell.css?raw';
 
 /** The parts of a DataTransfer the strip uses (jsdom has none). */
 class Transfer {
@@ -49,6 +50,7 @@ const gapAfter = (index: number) => LEFT + index * 28 + 26;
 
 let frames: Map<number, FrameRequestCallback>;
 const requestFrame = vi.fn<typeof window.requestAnimationFrame>();
+const animate = vi.fn<(frames: Keyframe[], options: KeyframeAnimationOptions) => void>();
 
 const DRAFT = { icon: 'phi:phi-icon-mail', theme: '' };
 
@@ -68,9 +70,9 @@ function setup(ids = 'ABCD') {
       .join('');
   const pip = (id: string) => pips().find((one) => one.dataset['spaceId'] === id)!;
   /** A drag event on the strip at the page's `x`; false when it was accepted. */
-  const send = (type: 'dragEnter' | 'dragOver' | 'drop', x: number, data: Transfer) => {
+  const send = (type: 'dragEnter' | 'dragOver' | 'drop', x: number, data: Transfer, y = 52) => {
     const event = createEvent[type](strip(), { dataTransfer: data });
-    Object.defineProperty(event, 'clientX', { value: x });
+    Object.defineProperties(event, { clientX: { value: x }, clientY: { value: y } });
     return fireEvent(strip(), event);
   };
   const press = (target: Element, init: PointerEventInit = {}) =>
@@ -134,11 +136,13 @@ beforeEach(() => {
     this: HTMLElement,
   ) {
     const index = Array.from(this.parentElement?.children ?? []).indexOf(this);
-    const left = this.matches('.space-item')
-      ? LEFT + index * 28 - (this.closest('.space-viewport')?.scrollLeft ?? 0)
+    const left = this.closest('.space-track')
+      ? LEFT - (this.closest('.space-viewport')?.scrollLeft ?? 0)
       : LEFT;
-    return { left, top: 40 } as DOMRect;
+    return { left: this.matches('.space-item') ? left + index * 28 : left, top: 40 } as DOMRect;
   });
+  animate.mockClear();
+  Object.defineProperty(Element.prototype, 'animate', { value: animate, configurable: true });
 });
 
 afterEach(() => {
@@ -146,6 +150,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.useRealTimers();
+  Reflect.deleteProperty(Element.prototype, 'animate');
 });
 
 describe('which pips can be dragged', () => {
@@ -535,6 +540,227 @@ describe('a list that comes during a drag', () => {
     expect(order()).toBe('DAg');
     send('drop', gapAfter(0), data);
     expect(moves()).toEqual([{ type: 'space_move', space_id: 'A', before_space_id: '' }]);
+  });
+});
+
+describe('the row during a drag', () => {
+  /** Ten Spaces, three more than show; what the row was scrolled to, each time. */
+  function long(current = 'A') {
+    const all = setup('ABCDEFGHIJ');
+    const element = all.viewport();
+    Object.defineProperty(element, 'scrollWidth', { value: 276 });
+    let at = 0;
+    const scrolls: number[] = [];
+    Object.defineProperty(element, 'scrollLeft', {
+      get: () => at,
+      set: (to: number) => {
+        at = to;
+        scrolls.push(to);
+      },
+    });
+    all.emit(state('ABCDEFGHIJ', current));
+    scrolls.length = 0;
+    return { ...all, scrolls };
+  }
+
+  it('is not moved by the wheel until the drag is over', () => {
+    const { start, end, viewport, scrolls } = long();
+    const data = start('A');
+    fireEvent.wheel(viewport(), { deltaY: 56 });
+    expect(scrolls).toEqual([]);
+    end('A', data);
+    scrolls.length = 0;
+    // Nor is the wheel's turn kept for later.
+    fireEvent.wheel(viewport(), { deltaY: 28 });
+    expect(scrolls).toEqual([28]);
+  });
+
+  it('centres on the current Space once, after a drag that ends without a drop', () => {
+    const { start, end, send, emit, scrolls } = long();
+    const data = start('A');
+    send('dragOver', over(3), data);
+    emit(state('ABCDEFGHIJ', 'F'));
+    emit(state('ABCDEFGHIJK', 'F'));
+    expect(scrolls).toEqual([]);
+    end('A', data);
+    // The sixth in the middle: 5 * 28 + 12 - 98.
+    expect(scrolls).toEqual([54]);
+  });
+
+  it('centres once after a drop, where the order shown has the current Space', () => {
+    const { start, end, send, emit, scrolls } = long('F');
+    const data = start('F');
+    // Scrolled by 54: the fifth is at 4 * 28 - 54.
+    send('dragOver', over(4) - 54, data);
+    expect(scrolls).toEqual([]);
+    send('drop', over(4) - 54, data);
+    end('F', data);
+    emit(state('ABCDFEGHIJ', 'F'));
+    expect(scrolls).toEqual([26]);
+  });
+
+  it('shows no pip as hovered', () => {
+    const { start, end, send, strip } = setup();
+    const data = start('A');
+    expect(strip().hasAttribute('data-dragging')).toBe(true);
+    send('dragOver', over(1), data);
+    expect(strip().hasAttribute('data-dragging')).toBe(true);
+    end('A', data);
+    expect(strip().hasAttribute('data-dragging')).toBe(false);
+    const hovers = css.match(/^.*\.space-item:hover.*$/gm);
+    expect(hovers).toEqual([
+      ".space-strip:not([data-dragging]) .space-item:hover:not([aria-pressed='true']) {",
+    ]);
+  });
+
+  it('opens no hover card', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { start, pip, bridge } = setup();
+    start('A');
+    fireEvent.pointerEnter(pip('B'));
+    fireEvent.pointerMove(pip('B'));
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(bridge.sent.filter((message) => message.type === 'space_card')).toEqual([]);
+  });
+});
+
+describe('the motion', () => {
+  /** What was animated since the last call: the pip, the first transform and the options. */
+  const motions = () => {
+    const all = animate.mock.calls.map(([frames, options], index) => {
+      expect(frames).toHaveLength(2);
+      expect(frames[1]).toEqual({ transform: 'none' });
+      const pip = animate.mock.contexts[index] as HTMLElement;
+      return [pip.dataset['spaceId'], frames[0]?.['transform'], options];
+    });
+    animate.mockClear();
+    return all;
+  };
+  /** 150 ms, added to a slide that still runs. */
+  const SLIDE = { duration: 150, easing: 'ease-in-out', composite: 'add' };
+
+  it('slides each pip whose place changed from its old place', () => {
+    const { start, send } = setup();
+    const data = start('A');
+    runFrames();
+    expect(motions()).toEqual([]);
+    send('dragOver', over(2), data);
+    expect(motions()).toEqual([
+      ['B', 'translate(28px, 0px)', SLIDE],
+      ['C', 'translate(28px, 0px)', SLIDE],
+      ['A', 'translate(-56px, 0px)', SLIDE],
+    ]);
+    send('dragOver', gapAfter(2), data);
+    expect(motions()).toEqual([]);
+    send('dragOver', over(1), data);
+    expect(motions()).toEqual([
+      ['A', 'translate(28px, 0px)', SLIDE],
+      ['C', 'translate(-28px, 0px)', SLIDE],
+    ]);
+  });
+
+  it('slides them back when the drag ends without a drop', () => {
+    const { start, end, send } = setup();
+    const data = start('A');
+    send('dragOver', over(1), data);
+    motions();
+    end('A', data);
+    expect(motions()).toEqual([
+      ['A', 'translate(28px, 0px)', SLIDE],
+      ['B', 'translate(-28px, 0px)', SLIDE],
+    ]);
+  });
+
+  // Mac SpacesStripRowView.swift:339.
+  it('is none for a list that comes, during a drag or not', () => {
+    const { start, send, emit, order } = setup();
+    emit(state('BACD'));
+    const data = start('A');
+    send('dragOver', over(2), data);
+    motions();
+    emit(state('DBAC'));
+    expect(order()).toBe('DBAC');
+    send('drop', over(2), data);
+    emit(state('ABCD'));
+    expect(motions().filter(([id]) => id !== 'A')).toEqual([]);
+  });
+
+  it('is none when the create form opens', () => {
+    const { start, send, setDraft, order } = setup();
+    const data = start('A');
+    send('dragOver', over(2), data);
+    motions();
+    setDraft(DRAFT);
+    expect(order()).toBe('ABCD');
+    expect(motions()).toEqual([]);
+  });
+
+  // Mac keeps this motion with Reduce Motion on (SpacesStripRowView.swift:183-189).
+  it('is the same where less motion is asked for', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const { start, send } = setup();
+    const data = start('A');
+    send('dragOver', over(1), data);
+    expect(motions()).toHaveLength(2);
+    send('drop', over(1), data);
+    expect(motions()).toHaveLength(1);
+  });
+
+  it('flies the dropped pip from the drag image into its slot, shown at once', () => {
+    const { press, begin, pip, send, end } = setup();
+    const data = new Transfer();
+    // 9 and 15 into the pip.
+    press(pip('A'), { clientX: LEFT + 9, clientY: 40 + 15 });
+    begin(pip('A'), data);
+    runFrames();
+    send('dragOver', over(2), data);
+    motions();
+    send('drop', over(2) + 5, data, 60);
+    expect(pip('A').style.opacity).toBe('');
+    // The image's corner: 8 + 56 + 12 + 5 - 9 and 60 - 15; the slot's: 8 + 56 and 40.
+    const flight = [
+      'A',
+      'translate(8px, 5px)',
+      { duration: 150, easing: 'ease-in-out', composite: 'replace' },
+    ];
+    expect(motions()).toEqual([flight]);
+    end('A', data);
+    expect(motions()).toEqual([]);
+  });
+
+  it('flies it back to its own slot after a drop that changes nothing', () => {
+    const { press, begin, pip, send } = setup();
+    const data = new Transfer();
+    press(pip('B'), { clientX: over(1), clientY: 52 });
+    begin(pip('B'), data);
+    send('drop', over(1) + 6, data);
+    expect(motions().map(([id, from]) => [id, from])).toEqual([['B', 'translate(6px, 0px)']]);
+  });
+
+  it('flies it to where its slot is once the row is centred', () => {
+    const { press, begin, pip, send, viewport, emit } = setup('ABCDEFGHIJ');
+    emit(state('ABCDEFGHIJ', 'F'));
+    expect(viewport().scrollLeft).toBe(54);
+    const data = new Transfer();
+    press(pip('F'), { clientX: over(5) - 54, clientY: 52 });
+    begin(pip('F'), data);
+    send('dragOver', over(4) - 54, data);
+    motions();
+    send('drop', over(4) - 54, data);
+    expect(viewport().scrollLeft).toBe(26);
+    // The row moved right by 28 under the pointer.
+    expect(motions().map(([id, from]) => [id, from])).toEqual([['F', 'translate(-28px, 0px)']]);
+  });
+
+  it('is left out where elements cannot be animated', () => {
+    Reflect.deleteProperty(Element.prototype, 'animate');
+    const { start, send, order } = setup();
+    const data = start('A');
+    send('dragOver', over(1), data);
+    send('drop', over(1), data);
+    expect(order()).toBe('BACD');
   });
 });
 

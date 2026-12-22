@@ -281,7 +281,8 @@ body {
   cursor: default;
 }
 
-.space-item:hover:not([aria-pressed='true']) {
+/* The browser keeps :hover where the pointer was when a drag began; Mac clears it (SpacesStripRowView.swift:998). */
+.space-strip:not([data-dragging]) .space-item:hover:not([aria-pressed='true']) {
   background: var(--strip-hover);
 }
 
