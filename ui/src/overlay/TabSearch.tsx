@@ -284,7 +284,9 @@ export function TabSearch({
               }
             }}
           />
-          {query === '' && <span className="tab-search-hint">{search.hint}</span>}
+          {query === '' && search.hint !== '' && (
+            <span className="tab-search-hint">{search.hint}</span>
+          )}
         </div>
         {rows.length > 0 && (
           <div

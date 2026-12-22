@@ -13,6 +13,7 @@
 #include "client/command_host.h"
 #include "client/extension_list.h"
 #include "client/key_commands.h"
+#include "client/key_text.h"
 #include "client/layout_mode.h"
 #include "client/overlay_content.h"
 #include "client/profile_list.h"
@@ -152,20 +153,23 @@ MenuSpec BuildAppMenu(CommandHost& host,
                       bool can_split = false,
                       bool reader_on = false,
                       int64_t peek = 0,
-                      LayoutMode layout_mode = kDefaultLayoutMode);
+                      LayoutMode layout_mode = kDefaultLayoutMode,
+                      const KeyTextFn& key_text = {});
 
 // The menu of the sidebar footer's profile button at (x, y):
 // Mac's rows (populateProfileMenu,
 // AppController+Menu.swift:2435-2455) without Manage Bookmarks (Linux has no
 // bookmark manager page), each running the "..." menu's command with its
 // shortcut text. A row is enabled as the "..." menu's row of the same kind
-// is. `sign_in`: the user is not signed in, and the menu ends with "Sign in"
-// (Mac :2472-2475).
+// is. `key_text` gives the key of each command the menu writes (none: no key
+// is written). `sign_in`: the user is not signed in, and the menu ends with
+// "Sign in" (Mac :2472-2475).
 MenuSpec BuildProfileButtonMenu(CommandHost& host,
                                 int64_t window_id,
                                 int x,
                                 int y,
-                                bool sign_in);
+                                bool sign_in,
+                                const KeyTextFn& key_text = {});
 
 // Whether the profile menu ends with "Sign in": only in a build that can sign
 // in, and only for a user who is not signed in (Mac AppController+Menu.swift:

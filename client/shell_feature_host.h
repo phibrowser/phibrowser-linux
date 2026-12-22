@@ -14,6 +14,7 @@
 #include "client/bookmark_store.h"
 #include "client/extension_list.h"
 #include "client/footer_buttons.h"
+#include "client/key_text.h"
 #include "client/layout_mode.h"
 #include "client/menu_command.h"
 #include "client/overlay_port.h"
@@ -54,6 +55,15 @@ class ShellFeatureHost {
   virtual OverlayManager& Overlay() = 0;
   // Where Chromium's commands run; null while there is none.
   virtual CommandHost* Commands() = 0;
+  // The text of the key command `command_id` runs on in the user's shortcut
+  // table, as menus write it ("Ctrl+Shift+T"); empty when it has none. Asked
+  // as a menu or panel is built, so it follows a change of the table.
+  virtual std::string ShortcutKeyText(int command_id) const = 0;
+  // The same as a function for the builders of menus, valid while this host
+  // is.
+  KeyTextFn KeyTexts() const {
+    return [this](int command_id) { return ShortcutKeyText(command_id); };
+  }
   // The wall clock in Unix ms (a test sets its own, LinuxShellController::
   // SetClock).
   virtual int64_t UnixNowMs() const = 0;

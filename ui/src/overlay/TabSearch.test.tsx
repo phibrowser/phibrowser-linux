@@ -113,6 +113,12 @@ describe('the input row', () => {
     expect(within(dialog).getByText('Ctrl+Shift+A')).toBeTruthy();
   });
 
+  // Mac SearchTabsTextField.swift:91-101: no key, no hint.
+  it('draws no hint element when the command has no key', () => {
+    const { dialog } = setup({ ...message(), hint: '' });
+    expect(dialog.querySelector('.tab-search-hint')).toBeNull();
+  });
+
   it('hides the key once there is text', () => {
     const { dialog, input } = setup();
     fireEvent.change(input, { target: { value: 'a' } });

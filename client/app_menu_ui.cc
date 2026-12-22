@@ -67,7 +67,8 @@ void AppMenuUi::OnProfileButtonClick(phi_framework::ShellId shell,
   MenuSpec menu = BuildProfileButtonMenu(
       *commands, opened.browser, action.x, std::max(0, action.y - 5),
       ProfileMenuOffersSignIn(kSupportsAuthentication,
-                              host_.ShownFooterButtons().signed_in));
+                              host_.ShownFooterButtons().signed_in),
+      host_.KeyTexts());
   if (host_.AgentLocked(shell)) {
     DisableAgentLockedAppMenuRows(&menu);  // As the "..." menu.
   }
@@ -138,7 +139,7 @@ void AppMenuUi::Open(phi_framework::ShellId shell, int x, int y) {
       *commands, opened.browser, opened.placeholder, x, y, opened.closed,
       opened.visited, spaces, extensions, host_.AgentAutoviewMenu(),
       host_.CanSplitWithNewTab(shell), host_.ReaderViewOn(shell),
-      host_.ShownPeek(shell), host_.CurrentLayoutMode());
+      host_.ShownPeek(shell), host_.CurrentLayoutMode(), host_.KeyTexts());
   if (!in_spaces) {
     DropSpaceRows(&menu);
   }

@@ -123,6 +123,11 @@ class ShortcutTable {
   // override its default key, the default's aliases and Chromium's keys of
   // the same command; the custom key; none when disabled.
   std::vector<phi_framework::PhiShellChord> KeysOf(int id) const;
+  // The key menus and tooltips show for command `id`: the first of its keys
+  // that runs the command when pressed. A key another command took (Chromium's
+  // Ctrl+S for Save Page As, which Toggle Sidebar has) or a dead one runs
+  // nothing, so a command whose only keys are such has none.
+  std::optional<phi_framework::PhiShellChord> KeyOf(int id) const;
   // The ids of every command that has `chord` among its keys, the fixed
   // ones and the editing commands included, smallest first.
   std::vector<int> OwnersOf(phi_framework::PhiShellChord chord) const;
@@ -132,6 +137,7 @@ class ShortcutTable {
     enum class Kind { kNone, kClient, kChromium, kDead };
     Kind kind = Kind::kNone;
     KeyCommand command = {Command::kInert, 0};
+    int id = 0;  // The command's id in the table, for kClient and kChromium.
     bool reserved = false;  // The command is reserved on any key.
   };
   Answer Resolve(phi_framework::PhiShellChord chord) const;

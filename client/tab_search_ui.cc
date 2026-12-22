@@ -16,6 +16,7 @@
 #include "client/overlay_port.h"
 #include "client/pinned_bookmarks_ui.h"
 #include "client/shell_feature_host.h"
+#include "client/shortcut_table.h"
 #include "client/tab_backend.h"
 #include "client/tab_state.h"
 
@@ -50,7 +51,7 @@ void TabSearchUi::Open(phi_framework::ShellId shell,
     return;
   }
   TabSearchSpec spec;
-  spec.hint = kTabSearchKey;
+  spec.hint = host_.ShortcutKeyText(kCommandIdTabSearch);
   spec.anchor = anchor;
   TabSearchRuns given;
   // One snapshot per Browser the rows come from, asked for once.

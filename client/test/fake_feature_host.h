@@ -23,8 +23,10 @@
 #include "client/profile_list.h"
 #include "client/shell_feature_host.h"
 #include "client/shell_json.h"
+#include "client/shortcut_pane.h"
 #include "client/space_model.h"
 #include "client/tab_backend.h"
+#include "client/test/chromium_keys_fixture.h"
 #include "client/test/fake_command_host.h"
 #include "client/test/fake_tab_backend.h"
 #include "client/window_spaces.h"
@@ -39,6 +41,9 @@ namespace phi_client {
 // must stand that.
 class FakeFeatureHost : public ShellFeatureHost {
  public:
+  // The table the key texts come from: the defaults and Chromium's keys of
+  // the menus.
+  ShortcutTable shortcuts = TableOfTheMenus();
   explicit FakeFeatureHost(OverlayPort* port) : overlay_(port) {}
 
   bool HasWindow(phi_framework::ShellId shell) const override {
@@ -54,6 +59,9 @@ class FakeFeatureHost : public ShellFeatureHost {
   }
   OverlayManager& Overlay() override { return overlay_; }
   CommandHost* Commands() override { return &commands; }
+  std::string ShortcutKeyText(int command_id) const override {
+    return KeyText(shortcuts, command_id);
+  }
   int64_t UnixNowMs() const override { return now_ms; }
   OverlayRect MoreButton(phi_framework::ShellId shell) const override {
     const auto it = more_buttons.find(shell);

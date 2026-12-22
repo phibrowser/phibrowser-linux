@@ -7,6 +7,7 @@
 #include "client/bookmark_store.h"
 #include "client/bookmark_tabs.h"
 #include "client/incognito_menus.h"
+#include "client/key_text.h"
 #include "client/layout_mode.h"
 #include "client/pinned_tabs.h"
 
@@ -19,10 +20,13 @@
 #include <vector>
 
 #include "chrome/browser/phinomenon/phi_framework/phi_framework_api.h"
+#include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
 #include "client/overlay_content.h"
 #include "client/profile_list.h"
+#include "client/shortcut_table.h"
 #include "client/space_model.h"
 #include "client/tab_state.h"
+#include "client/test/chromium_keys_fixture.h"
 #include "gtest/gtest.h"
 
 namespace phi_client {
@@ -759,7 +763,9 @@ TEST(TabMenu, ATabThatIsNotListedHasNoMenu) {
 }
 
 TEST(AreaMenu, ListsMacsItemsInMacsOrderWithShortcutHints) {
-  const MenuSpec menu = BuildAreaMenu(true, 5, 6);
+  const MenuSpec menu =
+      BuildAreaMenu(true, 5, 6, {}, "", false, true, kDefaultLayoutMode,
+                    KeyTextsOf(TableOfTheMenus()));
   EXPECT_EQ(menu.x, 5);
   EXPECT_EQ(menu.y, 6);
   EXPECT_EQ(
@@ -894,7 +900,8 @@ TEST(OverflowMenu, ListsEverySpaceWithTheCurrentOneTickedThenNewSpace) {
   for (int i = 1; i <= 10; ++i) {
     spaces.push_back(Space(("s" + std::to_string(i)).c_str(), "S"));
   }
-  const MenuSpec menu = BuildOverflowMenu(spaces, "s2", 1, 2);
+  const MenuSpec menu =
+      BuildOverflowMenu(spaces, "s2", 1, 2, KeyTextsOf(TableOfTheMenus()));
   ASSERT_EQ(menu.items.size(), 12u);
   EXPECT_EQ(menu.items[0].id, "space:s1");
   EXPECT_EQ(menu.items[0].shortcut, "Ctrl+1");
@@ -1643,6 +1650,38 @@ TEST(CloseSets, APaneWhosePartnerIsNotListedIsProtected) {
   EXPECT_EQ(TabsClosedByOthers(tabs, 2), (IntList{1, 3}));
   EXPECT_TRUE(TabsClosedAbove(tabs, 2).empty());
   EXPECT_TRUE(TabsClosedBelow(tabs, 2).empty());
+}
+
+ShortcutOverride CustomKey(int32_t vk, uint32_t modifiers) {
+  ShortcutOverride custom;
+  custom.kind = ShortcutOverride::Kind::kCustom;
+  custom.key = {vk, modifiers};
+  return custom;
+}
+
+// Mac TabAreaContextMenuHelper.swift:25-29 writes its keys literally; the
+// Linux menu follows the user's table as every other menu does.
+TEST(AreaMenu, RowsFollowTheTable) {
+  const KeyTextFn keys = KeyTextsOf(TableOfTheMenus(
+      {{kCommandIdNewTab, CustomKey(0x78, phi_framework::kShellKeyCtrl)},
+       {kCommandIdReopenClosedTab, ShortcutOverride()}}));
+  const MenuSpec menu =
+      BuildAreaMenu(true, 0, 0, {}, "", false, true, kDefaultLayoutMode, keys);
+  EXPECT_EQ(Find(menu.items, "new_tab")->shortcut, "Ctrl+F9");
+  EXPECT_EQ(Find(menu.items, "reopen_closed_tab")->shortcut, "");
+}
+
+TEST(OverflowMenu, SpaceRowsFollowTheTable) {
+  std::vector<SpaceInfo> spaces = {Space("s1", "A"), Space("s2", "B"),
+                                   Space("s3", "C")};
+  const KeyTextFn keys = KeyTextsOf(
+      TableOfTheMenus({{kCommandIdSelectSpace0 + 1,
+                        CustomKey(0x79, phi_framework::kShellKeyCtrl)},
+                       {kCommandIdSelectSpace0 + 2, ShortcutOverride()}}));
+  const MenuSpec menu = BuildOverflowMenu(spaces, "s1", 0, 0, keys);
+  EXPECT_EQ(menu.items[0].shortcut, "Ctrl+1");
+  EXPECT_EQ(menu.items[1].shortcut, "Ctrl+F10");
+  EXPECT_EQ(menu.items[2].shortcut, "");
 }
 
 }  // namespace

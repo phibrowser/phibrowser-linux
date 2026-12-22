@@ -593,5 +593,62 @@ TEST(ShortcutTableTest, LeavesOutWhatIsNotARow) {
   EXPECT_EQ(37000, rows[0].command);
 }
 
+// A command's key for a menu is its first key that runs it when pressed.
+TEST(ShortcutTableKeyOfTest, TheDefaultKeyOfAClientCommand) {
+  const ShortcutTable table;
+  const PhiShellChord key =
+      table.KeyOf(kCommandIdNewTab).value_or(PhiShellChord{0, 0});
+  EXPECT_EQ('T', key.vk);
+  EXPECT_EQ(kC, key.modifiers);
+}
+
+TEST(ShortcutTableKeyOfTest, ACustomKeyReplacesItAndADisabledCommandHasNone) {
+  ShortcutTable table;
+  ShortcutOverride custom;
+  custom.kind = ShortcutOverride::Kind::kCustom;
+  custom.key = {0x78, kC};
+  table.SetOverrides({{kCommandIdNewTab, custom},
+                      {kCommandIdToggleReaderView, ShortcutOverride()}});
+  const PhiShellChord key =
+      table.KeyOf(kCommandIdNewTab).value_or(PhiShellChord{0, 0});
+  EXPECT_EQ(0x78, key.vk);
+  EXPECT_FALSE(table.KeyOf(kCommandIdToggleReaderView).has_value());
+}
+
+TEST(ShortcutTableKeyOfTest, AChromiumKeyThatARowOfTheClientTookRunsNothing) {
+  // Chromium binds Ctrl+S to Save Page As (35004); the client's Toggle
+  // Sidebar has Ctrl+S, so pressing it does not save the page.
+  const ShortcutTable table({{35004, {'S', kC}, false}});
+  EXPECT_FALSE(table.KeyOf(35004).has_value());
+  EXPECT_TRUE(table.KeyOf(kCommandIdToggleSidebar).has_value());
+}
+
+TEST(ShortcutTableKeyOfTest, AChromiumCommandKeepsItsKeyUntilTheUserMovesIt) {
+  ShortcutTable table({{37000, {'F', kC}, false}});
+  const PhiShellChord key = table.KeyOf(37000).value_or(PhiShellChord{0, 0});
+  EXPECT_EQ('F', key.vk);
+  ShortcutOverride custom;
+  custom.kind = ShortcutOverride::Kind::kCustom;
+  custom.key = {'G', kC | kA};
+  table.SetOverrides({{37000, custom}});
+  const PhiShellChord moved = table.KeyOf(37000).value_or(PhiShellChord{0, 0});
+  EXPECT_EQ('G', moved.vk);
+  table.SetOverrides({{37000, ShortcutOverride()}});
+  EXPECT_FALSE(table.KeyOf(37000).has_value());
+}
+
+TEST(ShortcutTableKeyOfTest, AMovedCommandHasItsNewKeyNotTheOldOne) {
+  // New Tab moved off Ctrl+T: the old key is dead where Chromium binds it,
+  // and no command of the client has it.
+  ShortcutTable table({{kCommandIdNewTab, {'T', kC}, false}});
+  ShortcutOverride custom;
+  custom.kind = ShortcutOverride::Kind::kCustom;
+  custom.key = {0x78, kC};
+  table.SetOverrides({{kCommandIdNewTab, custom}});
+  const PhiShellChord key =
+      table.KeyOf(kCommandIdNewTab).value_or(PhiShellChord{0, 0});
+  EXPECT_EQ(0x78, key.vk);
+}
+
 }  // namespace
 }  // namespace phi_client

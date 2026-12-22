@@ -229,9 +229,9 @@ void ContextMenusUi::OpenAreaMenu(phi_framework::ShellId shell, int x, int y) {
   const bool can_reopen =
       browser == 0 ||
       (commands && commands->IsChromiumCommandEnabled(browser, kIdcRestoreTab));
-  MenuSpec menu =
-      BuildAreaMenu(can_delete, x, y, host_.Profiles(), space.profile_id,
-                    can_change_profile, can_reopen, host_.CurrentLayoutMode());
+  MenuSpec menu = BuildAreaMenu(
+      can_delete, x, y, host_.Profiles(), space.profile_id, can_change_profile,
+      can_reopen, host_.CurrentLayoutMode(), host_.KeyTexts());
   if (!host_.TakesPartInSpaces(shell)) {
     DropSpaceRows(&menu);
   }
@@ -267,8 +267,8 @@ void ContextMenusUi::OpenOverflowMenu(phi_framework::ShellId shell,
   }
   host_.Overlay().OpenMenu(
       shell,
-      BuildOverflowMenu(host_.Spaces(shell), host_.CurrentSpace(shell).id, x,
-                        y),
+      BuildOverflowMenu(host_.Spaces(shell), host_.CurrentSpace(shell).id, x, y,
+                        host_.KeyTexts()),
       [this, shell](const OverlayResult& result) {
         OnOverflowResult(shell, result);
       });

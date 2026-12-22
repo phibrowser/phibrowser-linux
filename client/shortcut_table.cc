@@ -558,6 +558,29 @@ std::vector<Chord> ShortcutTable::KeysOf(int id) const {
   return DefaultKeys(id);
 }
 
+std::optional<Chord> ShortcutTable::KeyOf(int id) const {
+  for (const Chord& chord : KeysOf(id)) {
+    const Answer answer = Resolve(chord);
+    switch (answer.kind) {
+      case Answer::Kind::kClient:
+      case Answer::Kind::kChromium:
+        if (answer.id == id) {
+          return chord;
+        }
+        break;
+      case Answer::Kind::kNone:
+        // Chromium runs what it binds to the key.
+        if (ChromiumBinds(chord, id)) {
+          return chord;
+        }
+        break;
+      case Answer::Kind::kDead:
+        break;
+    }
+  }
+  return std::nullopt;
+}
+
 ShortcutTable::Answer ShortcutTable::Resolve(Chord chord) const {
   Answer answer;
   // 1. The client's commands, on the keys the client itself answers for:
@@ -582,6 +605,7 @@ ShortcutTable::Answer ShortcutTable::Resolve(Chord chord) const {
   if (best) {
     answer.kind = Answer::Kind::kClient;
     answer.command = {best->command, best->space_index};
+    answer.id = best->id;
     answer.reserved = best->reserved;
     return answer;
   }
@@ -591,6 +615,7 @@ ShortcutTable::Answer ShortcutTable::Resolve(Chord chord) const {
         Same(state.key, chord)) {
       answer.kind = Answer::Kind::kChromium;
       answer.command = {Command::kChromiumCommand, 0, id};
+      answer.id = id;
       // A command Chromium reserves stays reserved on its new key.
       for (const ChromiumAccelerator& accelerator : chromium_) {
         if (accelerator.command == id && accelerator.reserved) {

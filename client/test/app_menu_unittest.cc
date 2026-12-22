@@ -15,8 +15,10 @@
 
 #include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
 #include "client/agent_autoview.h"
+#include "client/command_host.h"
 #include "client/extension_list.h"
 #include "client/key_commands.h"
+#include "client/key_text.h"
 #include "client/layout_mode.h"
 #include "client/menu_specs.h"
 #include "client/overlay_content.h"
@@ -24,11 +26,26 @@
 #include "client/recent_history.h"
 #include "client/shortcut_table.h"
 #include "client/space_model.h"
+#include "client/test/chromium_keys_fixture.h"
 #include "client/test/fake_command_host.h"
 #include "gtest/gtest.h"
 
 namespace phi_client {
 namespace {
+
+// The key texts of the default table with Chromium's keys of the menus.
+const KeyTextFn& DefaultKeys() {
+  static const KeyTextFn kKeys = KeyTextsOf(TableOfTheMenus());
+  return kKeys;
+}
+
+// The "..." menu of window 100 with the keys of `keys`.
+MenuSpec MenuWithKeys(CommandHost& host,
+                      const KeyTextFn& keys,
+                      const SpacesMenuState& spaces = {}) {
+  return BuildAppMenu(host, 100, false, 0, 0, {}, {}, spaces, {}, {}, false,
+                      false, 0, kDefaultLayoutMode, keys);
+}
 
 // The default table (no override, no row of Chromium's).
 bool MapChord(int32_t vk, uint32_t modifiers, KeyCommand* out) {
@@ -235,7 +252,7 @@ TEST(AppMenuTest, SidebarToggleRowFollowsLayoutModeAndIsEnabledInBoth) {
       for (bool placeholder : {false, true}) {
         const MenuSpec menu =
             BuildAppMenu(host, window, placeholder, 0, 0, {}, {}, {}, {}, {},
-                         false, false, 0, mode);
+                         false, false, 0, mode, DefaultKeys());
         const MenuItem* row = FindById(menu.items, app_menu_id::kToggleSidebar);
         ASSERT_NE(nullptr, row);
         EXPECT_EQ("Toggle Sidebar", row->label);
@@ -262,7 +279,7 @@ TEST(AppMenuTest, SidebarToggleRowFollowsLayoutModeAndIsEnabledInBoth) {
 // (phi_app_menu.cc:250-252); it runs what Ctrl+Alt+R runs.
 TEST(AppMenuTest, ToggleReaderViewFollowsFindAndRunsTheShortcutsCommand) {
   FakeCommandHost host;
-  const MenuSpec menu = BuildAppMenu(host, 100, false, 0, 0);
+  const MenuSpec menu = MenuWithKeys(host, DefaultKeys());
   const MenuItem* row = FindById(menu.items, app_menu_id::kToggleReaderView);
   ASSERT_NE(nullptr, row);
   EXPECT_EQ("Toggle Reader View", row->label);
@@ -644,7 +661,7 @@ TEST(AppMenuTest, IdsAreUniqueAndNonEmpty) {
 // Chromium ones are Chromium's own accelerators (a probe pressed each).
 TEST(AppMenuTest, ShortcutLabelsMatchTheKeyTable) {
   FakeCommandHost host;
-  const MenuSpec menu = BuildAppMenu(host, 100, false, 0, 0);
+  const MenuSpec menu = MenuWithKeys(host, DefaultKeys());
   struct Want {
     const char* id;
     const char* shortcut;
@@ -685,7 +702,7 @@ TEST(AppMenuTest, ShortcutLabelsMatchTheKeyTable) {
 
 void BuildAndExpectLabel(const char* id, const std::string& want) {
   FakeCommandHost host;
-  const MenuSpec menu = BuildAppMenu(host, 100, false, 0, 0);
+  const MenuSpec menu = MenuWithKeys(host, DefaultKeys());
   const MenuItem* item = FindById(menu.items, id);
   ASSERT_NE(nullptr, item) << id;
   EXPECT_EQ(want, item->shortcut) << id;
@@ -983,13 +1000,15 @@ SpacesMenuState State(int count, const std::string& current = "s1") {
   return state;
 }
 
-MenuSpec WithSpaces(const SpacesMenuState& state) {
+MenuSpec WithSpaces(const SpacesMenuState& state,
+                    const KeyTextFn& keys = DefaultKeys()) {
   FakeCommandHost host;
-  return BuildAppMenu(host, 100, false, 0, 0, {}, {}, state);
+  return MenuWithKeys(host, keys, state);
 }
 
-std::vector<MenuItem> SubmenuRows(const SpacesMenuState& state) {
-  const MenuSpec menu = WithSpaces(state);
+std::vector<MenuItem> SubmenuRows(const SpacesMenuState& state,
+                                  const KeyTextFn& keys = DefaultKeys()) {
+  const MenuSpec menu = WithSpaces(state, keys);
   const MenuItem* spaces = FindByLabel(menu.items, "Spaces");
   return spaces ? spaces->submenu : std::vector<MenuItem>();
 }
@@ -1101,7 +1120,8 @@ TEST(AppMenuSpacesTest, SeveralSpaces) {
 TEST(AppMenuSpacesTest, TenSpaceRowsAreTheOverflowMenusWithoutTheProfile) {
   const SpacesMenuState state = State(10, "s3");
   const std::vector<MenuItem> rows = SubmenuRows(state);
-  const MenuSpec overflow = BuildOverflowMenu(state.spaces, "s3", 0, 0);
+  const MenuSpec overflow =
+      BuildOverflowMenu(state.spaces, "s3", 0, 0, DefaultKeys());
   for (size_t i = 0; i < 10; ++i) {
     const std::string id = "space:s" + std::to_string(i + 1);
     const MenuItem* row = FindById(rows, id);
@@ -1194,7 +1214,8 @@ TEST(AppMenuSpacesTest, IdsStayUniqueAndNonEmpty) {
 // (below); the shortcut texts are the "..." menu's for the same command.
 TEST(AppMenuTest, TheProfileButtonMenuIsMacsRowsWithTheirShortcuts) {
   FakeCommandHost host;
-  const MenuSpec menu = BuildProfileButtonMenu(host, 100, 8, 655, false);
+  const MenuSpec menu =
+      BuildProfileButtonMenu(host, 100, 8, 655, false, DefaultKeys());
   EXPECT_EQ(8, menu.x);
   EXPECT_EQ(655, menu.y);
   EXPECT_EQ((std::vector<std::string>{"Download List", "Manage Extensions", "-",
@@ -1285,6 +1306,71 @@ TEST(AppMenuTest, OnlyABuildThatCanSignInOffersSignInToAGuest) {
                                        /*signed_in=*/false));
   EXPECT_FALSE(ProfileMenuOffersSignIn(/*supports_authentication=*/false,
                                        /*signed_in=*/true));
+}
+
+ShortcutOverride CustomKey(int32_t vk, uint32_t modifiers) {
+  ShortcutOverride custom;
+  custom.kind = ShortcutOverride::Kind::kCustom;
+  custom.key = {vk, modifiers};
+  return custom;
+}
+
+// Mac applyEffectiveShortcut (AppController+Menu.swift:2598-2608): a moved
+// command shows its new key.
+TEST(AppMenuTest, AMovedCommandShowsItsNewKey) {
+  FakeCommandHost host;
+  const KeyTextFn keys = KeyTextsOf(TableOfTheMenus(
+      {{kCommandIdNewTab, CustomKey(0x78, phi_framework::kShellKeyCtrl)}}));
+  const MenuSpec menu = MenuWithKeys(host, keys);
+  EXPECT_EQ("Ctrl+F9", FindById(menu.items, app_menu_id::kNewTab)->shortcut);
+  const MenuSpec profile = BuildProfileButtonMenu(host, 100, 0, 0, false, keys);
+  EXPECT_EQ("Ctrl+F9", FindById(profile.items, app_menu_id::kNewTab)->shortcut);
+}
+
+// Mac Shortcuts+Custom.swift:371-377: no key for a disabled command.
+TEST(AppMenuTest, ADisabledCommandShowsNoKey) {
+  FakeCommandHost host;
+  const KeyTextFn keys = KeyTextsOf(
+      TableOfTheMenus({{kCommandIdToggleReaderView, ShortcutOverride()}}));
+  const MenuSpec menu = MenuWithKeys(host, keys);
+  EXPECT_EQ("", FindById(menu.items, app_menu_id::kToggleReaderView)->shortcut);
+}
+
+// A row shows a key only when pressing it runs the row's command: Chromium
+// binds Ctrl+S to Save Page As, and Toggle Sidebar has Ctrl+S.
+TEST(AppMenuTest, ARowShowsOnlyAKeyThatRunsIt) {
+  FakeCommandHost host;
+  const MenuSpec menu = MenuWithKeys(host, DefaultKeys());
+  EXPECT_EQ("", FindById(menu.items, app_menu_id::kSavePage)->shortcut);
+  EXPECT_EQ("Ctrl+F", FindById(menu.items, app_menu_id::kFind)->shortcut);
+  EXPECT_EQ("Ctrl+S",
+            FindById(menu.items, app_menu_id::kToggleSidebar)->shortcut);
+}
+
+TEST(AppMenuTest, NoKeyTextsMeansNoKeysAtAll) {
+  FakeCommandHost host;
+  const MenuSpec menu = BuildAppMenu(host, 100, false, 0, 0);
+  EXPECT_EQ("", FindById(menu.items, app_menu_id::kNewTab)->shortcut);
+}
+
+TEST(AppMenuSpacesTest, NextAndPreviousSpaceFollowTheTable) {
+  const KeyTextFn keys = KeyTextsOf(TableOfTheMenus(
+      {{kCommandIdNextSpace, CustomKey(0x78, phi_framework::kShellKeyCtrl)},
+       {kCommandIdPreviousSpace, ShortcutOverride()}}));
+  const std::vector<MenuItem> rows = SubmenuRows(State(3, "s2"), keys);
+  EXPECT_EQ("Ctrl+F9", FindByLabel(rows, "Next Space")->shortcut);
+  EXPECT_EQ("", FindByLabel(rows, "Previous Space")->shortcut);
+}
+
+TEST(AppMenuSpacesTest, SpaceRowsFollowTheTable) {
+  const KeyTextFn keys = KeyTextsOf(
+      TableOfTheMenus({{kCommandIdSelectSpace0 + 1,
+                        CustomKey(0x79, phi_framework::kShellKeyCtrl)},
+                       {kCommandIdSelectSpace0 + 2, ShortcutOverride()}}));
+  const std::vector<MenuItem> rows = SubmenuRows(State(3, "s1"), keys);
+  EXPECT_EQ("Ctrl+1", FindById(rows, "space:s1")->shortcut);
+  EXPECT_EQ("Ctrl+F10", FindById(rows, "space:s2")->shortcut);
+  EXPECT_EQ("", FindById(rows, "space:s3")->shortcut);
 }
 
 }  // namespace

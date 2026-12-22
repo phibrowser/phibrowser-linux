@@ -329,6 +329,9 @@ class LinuxShellController::FeatureHost final : public ShellFeatureHost {
   }
   OverlayManager& Overlay() override { return controller_->overlay_manager_; }
   CommandHost* Commands() override { return controller_->commands_; }
+  std::string ShortcutKeyText(int command_id) const override {
+    return KeyText(controller_->shortcuts_, command_id);
+  }
   int64_t UnixNowMs() const override {
     return controller_->now_ms_
                ? controller_->now_ms_()

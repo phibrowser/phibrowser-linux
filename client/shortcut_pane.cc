@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -33,13 +34,13 @@ struct NamedKey {
 // The keys with a word or a character of their own (Windows virtual key
 // codes). The text matches the Linux menus' (app_menu.cc).
 constexpr NamedKey kNamedKeys[] = {
-    {0x08, "Backspace"}, {0x09, "Tab"},      {0x0D, "Enter"}, {0x20, "Space"},
-    {0x21, "PageUp"},    {0x22, "PageDown"}, {0x23, "End"},   {0x24, "Home"},
-    {0x25, "Left"},      {0x26, "Up"},       {0x27, "Right"}, {0x28, "Down"},
-    {0x2D, "Insert"},    {0x2E, "Delete"},   {0xBA, ";"},     {0xBB, "="},
-    {0xBC, ","},         {0xBD, "-"},        {0xBE, "."},     {0xBF, "/"},
-    {0xC0, "`"},         {0xDB, "["},        {0xDC, "\\"},    {0xDD, "]"},
-    {0xDE, "'"},
+    {0x08, "Backspace"}, {0x09, "Tab"},    {0x0D, "Enter"},    {0x1B, "Esc"},
+    {0x20, "Space"},     {0x21, "PageUp"}, {0x22, "PageDown"}, {0x23, "End"},
+    {0x24, "Home"},      {0x25, "Left"},   {0x26, "Up"},       {0x27, "Right"},
+    {0x28, "Down"},      {0x2D, "Insert"}, {0x2E, "Delete"},   {0xBA, ";"},
+    {0xBB, "="},         {0xBC, ","},      {0xBD, "-"},        {0xBE, "."},
+    {0xBF, "/"},         {0xC0, "`"},      {0xDB, "["},        {0xDC, "\\"},
+    {0xDD, "]"},         {0xDE, "'"},
 };
 
 std::string KeyName(int vk) {
@@ -131,6 +132,15 @@ SettingsShortcutRow RowOf(const ShortcutTable& table, int id) {
 }
 
 }  // namespace
+
+std::string ChordText(PhiShellChord chord) {
+  return SortText(KeycapOf(chord));
+}
+
+std::string KeyText(const ShortcutTable& table, int command_id) {
+  const std::optional<PhiShellChord> key = table.KeyOf(command_id);
+  return key ? ChordText(*key) : std::string();
+}
 
 SettingsKeycap KeycapOf(PhiShellChord chord) {
   SettingsKeycap keycap;

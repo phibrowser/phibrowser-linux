@@ -260,7 +260,7 @@ TEST(ShortcutPaneTest, KeyNamesOfPunctuationAreTheUsKeysOwnCharacter) {
 
 TEST(ShortcutPaneTest, AKeyWithNoNameIsKeyAndItsCode) {
   EXPECT_EQ(KeycapOf({0xA6, 0}).key, "Key166");
-  EXPECT_EQ(KeycapOf({0x1B, 0}).key, "Key27");
+  EXPECT_EQ(KeycapOf({0x1B, 0}).key, "Esc");
 }
 
 TEST(ShortcutPaneTest, ModifiersBecomeFlags) {
@@ -268,6 +268,27 @@ TEST(ShortcutPaneTest, ModifiersBecomeFlags) {
   EXPECT_EQ(keycap, Cap('N', true, true, true, "N"));
   EXPECT_EQ(KeycapOf({'N', 0}), Cap('N', false, false, false, "N"));
   EXPECT_EQ(KeycapOf({'N', kS}), Cap('N', false, true, false, "N"));
+}
+
+TEST(ShortcutPaneTest, EscapeIsEsc) {
+  EXPECT_EQ("Shift+Esc", ChordText({0x1B, kS}));
+}
+
+TEST(ShortcutPaneTest, AChordIsWrittenCtrlAltShiftThenTheKey) {
+  EXPECT_EQ("Ctrl+Alt+Shift+F9", ChordText({0x78, kC | kA | kS}));
+  EXPECT_EQ("Ctrl+Alt+Right", ChordText({0x27, kC | kA}));
+  EXPECT_EQ("Ctrl+,", ChordText({0xBC, kC}));
+}
+
+TEST(ShortcutPaneTest, TheKeyTextIsTheFirstKeyThatRunsTheCommand) {
+  ShortcutTable table({{35004, {'S', kC}, false}});
+  EXPECT_EQ("Ctrl+T", KeyText(table, kCommandIdNewTab));
+  EXPECT_EQ("", KeyText(table, 35004));
+  EXPECT_EQ("", KeyText(table, kCommandIdCopyUrl));
+  table.SetOverrides({{kCommandIdNewTab, Custom(0x78, kC)},
+                      {kCommandIdToggleReaderView, Disabled()}});
+  EXPECT_EQ("Ctrl+F9", KeyText(table, kCommandIdNewTab));
+  EXPECT_EQ("", KeyText(table, kCommandIdToggleReaderView));
 }
 
 TEST(ShortcutPaneTest, ACommandHasARowOrNot) {

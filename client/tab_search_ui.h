@@ -19,12 +19,6 @@
 
 namespace phi_client {
 
-// The command's key as the panel shows it while its input is empty (Windows'
-// chord, phi_preferences.cc:153-154; Mac Shift+Cmd+A, Shortcuts.swift:107);
-// the "..." menu's row writes it as its other rows do, and app_menu_unittest
-// holds that text to the key table.
-inline constexpr char kTabSearchKey[] = "Ctrl+Shift+A";
-
 // What a row's run does: switch to the open tab `id`, reopen the recently
 // closed entry of the session id `id`, or press the pinned cell or the
 // bookmark `guid`.

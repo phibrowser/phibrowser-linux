@@ -21,8 +21,10 @@
 
 #include "client/footer_buttons.h"
 #include "client/i18n.h"
+#include "client/key_text.h"
 #include "client/layout_mode.h"
 #include "client/overlay_content.h"
+#include "client/shortcut_table.h"
 #include "client/space_model.h"
 #include "client/tab_state.h"
 
@@ -42,12 +44,12 @@ size_t IndexOf(const std::vector<TabItem>& tabs, int32_t tab_id) {
 
 MenuItem Item(const char* id,
               std::string_view label,
-              const char* shortcut = "",
+              std::string_view shortcut = "",
               bool enabled = true) {
   MenuItem item;
   item.id = id;
   item.label = std::string(label);
-  item.shortcut = shortcut;
+  item.shortcut = std::string(shortcut);
   item.enabled = enabled;
   return item;
 }
@@ -957,17 +959,18 @@ MenuSpec BuildAreaMenu(bool can_delete,
                        const std::string& space_profile,
                        bool can_change_profile,
                        bool can_reopen,
-                       LayoutMode layout_mode) {
+                       LayoutMode layout_mode,
+                       const KeyTextFn& key_text) {
   MenuSpec menu;
   menu.x = x;
   menu.y = y;
   menu.items.push_back(Item(menu_id::kNewTab,
                             i18n::T("common.tabAreaContextMenu.newTabAction"),
-                            "Ctrl+T"));
+                            KeyTextOf(key_text, kCommandIdNewTab)));
   menu.items.push_back(
       Item(menu_id::kReopenClosedTab,
            i18n::T("common.tabAreaContextMenu.reopenClosedTabAction"),
-           "Ctrl+Shift+T", can_reopen));
+           KeyTextOf(key_text, kCommandIdReopenClosedTab), can_reopen));
   menu.items.push_back(Separator());
   menu.items.push_back(
       Item(menu_id::kNewFolder,
@@ -1029,7 +1032,8 @@ void AppendBottomButtonsRows(MenuSpec* menu, const FooterButtons& shown) {
 }
 
 std::vector<MenuItem> SpaceRows(const std::vector<SpaceInfo>& spaces,
-                                const std::string& current) {
+                                const std::string& current,
+                                const KeyTextFn& key_text) {
   std::vector<MenuItem> rows;
   for (size_t i = 0; i < spaces.size(); ++i) {
     MenuItem item;
@@ -1040,7 +1044,8 @@ std::vector<MenuItem> SpaceRows(const std::vector<SpaceInfo>& spaces,
     item.agent_image = spaces[i].agent_image;
     item.detail = spaces[i].profile_name;
     if (i < 9) {
-      item.shortcut = "Ctrl+" + base::NumberToString(i + 1);
+      item.shortcut =
+          KeyTextOf(key_text, kCommandIdSelectSpace0 + static_cast<int>(i));
     }
     item.checked = spaces[i].id == current;
     rows.push_back(std::move(item));
@@ -1051,11 +1056,12 @@ std::vector<MenuItem> SpaceRows(const std::vector<SpaceInfo>& spaces,
 MenuSpec BuildOverflowMenu(const std::vector<SpaceInfo>& spaces,
                            const std::string& current,
                            int x,
-                           int y) {
+                           int y,
+                           const KeyTextFn& key_text) {
   MenuSpec menu;
   menu.x = x;
   menu.y = y;
-  menu.items = SpaceRows(spaces, current);
+  menu.items = SpaceRows(spaces, current, key_text);
   menu.items.push_back(Separator());
   menu.items.push_back(
       Item(menu_id::kNewSpace,

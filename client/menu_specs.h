@@ -13,6 +13,7 @@
 #include "client/bookmark_store.h"
 #include "client/bookmark_tabs.h"
 #include "client/footer_buttons.h"
+#include "client/key_text.h"
 #include "client/layout_mode.h"
 #include "client/overlay_content.h"
 #include "client/pinned_tabs.h"
@@ -323,7 +324,8 @@ MenuSpec BuildAreaMenu(bool can_delete,
                        const std::string& space_profile = "",
                        bool can_change_profile = false,
                        bool can_reopen = true,
-                       LayoutMode layout_mode = kDefaultLayoutMode);
+                       LayoutMode layout_mode = kDefaultLayoutMode,
+                       const KeyTextFn& key_text = {});
 
 // Ends the menu of the empty area: a separator and "Bottom Buttons", whose
 // rows Profile, Downloads and, for a signed-in user, Feedback are ticked while
@@ -332,16 +334,19 @@ MenuSpec BuildAreaMenu(bool can_delete,
 void AppendBottomButtonsRows(MenuSpec* menu, const FooterButtons& shown);
 
 // One row per Space, in the list's order: icon, name, the profile's name,
-// Ctrl+1..9, the current one ticked. The ids are kSpacePrefix + the Space's.
+// the key of its select command for the first nine (none for a cleared one),
+// the current one ticked. The ids are kSpacePrefix + the Space's.
 std::vector<MenuItem> SpaceRows(const std::vector<SpaceInfo>& spaces,
-                                const std::string& current);
+                                const std::string& current,
+                                const KeyTextFn& key_text = {});
 
-// The "..." menu of the Space strip: every Space (icon, name, Ctrl+1..9, the
+// The "..." menu of the Space strip: every Space (icon, name, its key, the
 // current one ticked), a separator, New Space.
 MenuSpec BuildOverflowMenu(const std::vector<SpaceInfo>& spaces,
                            const std::string& current,
                            int x,
-                           int y);
+                           int y,
+                           const KeyTextFn& key_text = {});
 
 // The New Space form's Profile menu (Mac CreateSpacePanel.swift:252-262):
 // every profile by its display name in the list's order, a separator, New

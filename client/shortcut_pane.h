@@ -24,6 +24,14 @@ namespace phi_client {
 // otherwise "Key<vk>".
 SettingsKeycap KeycapOf(phi_framework::PhiShellChord chord);
 
+// A key as the menus write it: Ctrl, Alt, Shift in that order, then the key
+// ("Ctrl+Shift+T"); Escape is "Esc".
+std::string ChordText(phi_framework::PhiShellChord chord);
+
+// The text of the key menus and tooltips show for `command_id` in `table`
+// (ShortcutTable::KeyOf); empty when it has none.
+std::string KeyText(const ShortcutTable& table, int command_id);
+
 // Mac's groups in its order, without Kiosk & Peek and Help. Each group's
 // rows are the client's commands of that group; the Space rows follow the
 // two Space-switching rows, one for each of the first nine listed Spaces

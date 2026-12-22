@@ -17,11 +17,13 @@
 #include "client/extension_list.h"
 #include "client/i18n.h"
 #include "client/key_commands.h"
+#include "client/key_text.h"
 #include "client/layout_mode.h"
 #include "client/menu_specs.h"
 #include "client/overlay_content.h"
 #include "client/profile_list.h"
 #include "client/recent_history.h"
+#include "client/shortcut_table.h"
 #include "client/space_model.h"
 
 namespace phi_client {
@@ -41,9 +43,14 @@ constexpr int kIdcZoomMinus = 38003;
 constexpr int kIdcTaskManager = 40006;
 constexpr int kIdcShowHistory = 40010;
 
-// The shortcut labels of the client commands are the default chords of
-// shortcut_table.cc; Chromium's rows show Chromium's own accelerators
-// (accelerator_table.cc).
+// The command whose key a Task Manager row shows: the one Chromium's
+// Shift+Esc runs (IDC_TASK_MANAGER_SHORTCUT), which opens the same window as
+// the row's own command.
+constexpr int kIdcTaskManagerKey = 40286;
+
+// A row shows the key its command has in the user's shortcut table (Mac
+// AppController+Menu.swift:2598-2608): `key_command` names that command, 0
+// for a row with no key.
 enum class Needs {
   kNothing,  // always enabled
   kPage,     // an instance that shows a page (not placeholder mode)
@@ -55,7 +62,7 @@ enum class Needs {
 struct Row {
   const char* id;
   const char* label;
-  const char* shortcut;
+  int key_command;
   const char* parent;  // the id of the submenu row it sits in, or nullptr
   bool separator;
   bool submenu;  // a row that only opens its children
@@ -79,30 +86,30 @@ constexpr AppMenuAction Chromium(int idc) {
 // The label of Item() and Sub() is a catalog key (client/i18n.h).
 constexpr Row Item(const char* id,
                    const char* label,
-                   const char* shortcut,
+                   int key_command,
                    const char* parent,
                    AppMenuAction action,
                    Needs needs,
                    int enabled_idc = 0) {
-  return {id,    label,  shortcut, parent,      false,
-          false, action, needs,    enabled_idc, true};
+  return {id,    label,  key_command, parent,      false,
+          false, action, needs,       enabled_idc, true};
 }
 constexpr Row Sub(const char* id, const char* label) {
-  return {id, label, "", nullptr, false, true, {}, Needs::kNothing, 0, true};
+  return {id, label, 0, nullptr, false, true, {}, Needs::kNothing, 0, true};
 }
 // KeyedSub and KeyedItem: the same as Sub and Item, kept for the rows that
 // already used them (Mac's key and English, i18n/en/client.json).
 constexpr Row KeyedSub(const char* id, const char* key) {
-  return {id, key, "", nullptr, false, true, {}, Needs::kNothing, 0, true};
+  return {id, key, 0, nullptr, false, true, {}, Needs::kNothing, 0, true};
 }
 constexpr Row KeyedItem(const char* id,
                         const char* key,
                         const char* parent,
                         AppMenuAction action) {
-  return {id, key, "", parent, false, false, action, Needs::kNothing, 0, true};
+  return {id, key, 0, parent, false, false, action, Needs::kNothing, 0, true};
 }
 constexpr Row Sep(const char* parent) {
-  return {"", "", "", parent, true, false, {}, Needs::kNothing, 0};
+  return {"", "", 0, parent, true, false, {}, Needs::kNothing, 0};
 }
 
 // The text a row shows: its label looked up in the catalog (a separator's
@@ -116,7 +123,7 @@ std::string RowText(const Row& row) {
 const Row kRows[] = {
     Item(app_menu_id::kNewTab,
          "linux.appMenu.newTab",
-         "Ctrl+T",
+         kCommandIdNewTab,
          nullptr,
          Client(Command::kNewTab),
          Needs::kNothing),
@@ -124,13 +131,13 @@ const Row kRows[] = {
     // Windows' chord.
     Item(app_menu_id::kSplitWithNewTab,
          "app.tabMenu.splitWithNewTab",
-         "Ctrl+Shift+\\",
+         kCommandIdSplitWithNewTab,
          nullptr,
          Client(Command::kSplitWithNewTab),
          Needs::kSplit),
     Item(app_menu_id::kNewWindow,
          "linux.appMenu.newWindow",
-         "Ctrl+N",
+         kCommandIdNewWindow,
          nullptr,
          Client(Command::kNewWindow),
          Needs::kNothing),
@@ -140,7 +147,7 @@ const Row kRows[] = {
     // (RunKey: not while the gate is shut).
     Item(app_menu_id::kNewIncognitoWindow,
          "linux.appMenu.newIncognitoWindow",
-         "Ctrl+Shift+N",
+         kCommandIdNewIncognitoWindow,
          nullptr,
          Client(Command::kNewIncognitoWindow),
          Needs::kNothing),
@@ -149,13 +156,13 @@ const Row kRows[] = {
     // runs (RunKey: not while the gate is shut).
     Item(app_menu_id::kNewIncognitoSpace,
          "app.fileMenu.createNewIncognitoSpace",
-         "Ctrl+Alt+N",
+         kCommandIdNewIncognitoSpace,
          nullptr,
          Client(Command::kNewIncognitoSpace),
          Needs::kNothing),
     Item(app_menu_id::kReopenClosedTab,
          "linux.appMenu.reopenClosedTab",
-         "Ctrl+Shift+T",
+         kCommandIdReopenClosedTab,
          nullptr,
          Client(Command::kReopenClosedTab),
          Needs::kNothing,
@@ -166,7 +173,7 @@ const Row kRows[] = {
     // 1759-1760). It runs what Ctrl+Shift+A runs.
     Item(app_menu_id::kSearchTabs,
          "linux.appMenu.searchTabs",
-         "Ctrl+Shift+A",
+         kCommandIdTabSearch,
          nullptr,
          Client(Command::kTabSearch),
          Needs::kNothing),
@@ -177,7 +184,7 @@ const Row kRows[] = {
     Sub(app_menu_id::kHistory, "linux.appMenu.history"),
     Item(app_menu_id::kBookmarkTab,
          "app.bookmarksMenu.addOrEditCurrentTab",
-         "Ctrl+D",
+         kCommandIdBookmarkTab,
          nullptr,
          Client(Command::kBookmarkTab),
          Needs::kPage),
@@ -189,7 +196,7 @@ const Row kRows[] = {
     // here.
     Item(app_menu_id::kDownloads,
          "linux.appMenu.downloads",
-         "",
+         0,
          nullptr,
          Client(Command::kShowDownloads),
          Needs::kWindow,
@@ -201,13 +208,13 @@ const Row kRows[] = {
     Sub(app_menu_id::kZoom, "linux.appMenu.zoom"),
     Item(app_menu_id::kPrint,
          "linux.appMenu.print",
-         "Ctrl+P",
+         kIdcPrint,
          nullptr,
          Chromium(kIdcPrint),
          Needs::kPage),
     Item(app_menu_id::kFind,
          "linux.appMenu.find",
-         "Ctrl+F",
+         kIdcFind,
          nullptr,
          Chromium(kIdcFind),
          Needs::kPage),
@@ -217,7 +224,7 @@ const Row kRows[] = {
     // here. It runs what Ctrl+Alt+R runs.
     Item(app_menu_id::kToggleReaderView,
          "app.viewMenu.toggleReaderView",
-         "Ctrl+Alt+R",
+         kCommandIdToggleReaderView,
          nullptr,
          Client(Command::kToggleReaderView),
          Needs::kPage),
@@ -240,7 +247,7 @@ const Row kRows[] = {
     // the two layouts Linux has (it greys it in Comfortable).
     Item(app_menu_id::kToggleSidebar,
          "app.viewMenu.toggleSidebar",
-         "Ctrl+S",
+         kCommandIdToggleSidebar,
          nullptr,
          Client(Command::kToggleSidebar),
          Needs::kNothing),
@@ -250,7 +257,7 @@ const Row kRows[] = {
     // Windows' "..." menu, after the separator (phi_app_menu.cc:258).
     Item(app_menu_id::kSettings,
          "linux.appMenu.settings",
-         "Ctrl+,",
+         kCommandIdOpenSettings,
          nullptr,
          Client(Command::kOpenSettings),
          Needs::kNothing),
@@ -259,46 +266,46 @@ const Row kRows[] = {
     // menu does not have.
     Item(app_menu_id::kAbout,
          "linux.appMenu.about",
-         "",
+         0,
          nullptr,
          Client(Command::kOpenAbout),
          Needs::kNothing),
     Item(app_menu_id::kQuit,
          "linux.appMenu.quit",
-         "Ctrl+Q",
+         kCommandIdQuit,
          nullptr,
          Client(Command::kQuit),
          Needs::kNothing),
 
     Item(app_menu_id::kZoomIn,
          "linux.appMenu.zoomIn",
-         "Ctrl+=",
+         kIdcZoomPlus,
          app_menu_id::kZoom,
          Chromium(kIdcZoomPlus),
          Needs::kPage),
     Item(app_menu_id::kZoomOut,
          "linux.appMenu.zoomOut",
-         "Ctrl+-",
+         kIdcZoomMinus,
          app_menu_id::kZoom,
          Chromium(kIdcZoomMinus),
          Needs::kPage),
     Item(app_menu_id::kZoomReset,
          "linux.appMenu.actualSize",
-         "Ctrl+0",
+         kIdcZoomNormal,
          app_menu_id::kZoom,
          Chromium(kIdcZoomNormal),
          Needs::kPage),
 
     Item(app_menu_id::kBack,
          "linux.appMenu.back",
-         "Alt+Left",
+         kCommandIdBack,
          app_menu_id::kHistory,
          Client(Command::kBack),
          Needs::kPage,
          kIdcBack),
     Item(app_menu_id::kForward,
          "linux.appMenu.forward",
-         "Alt+Right",
+         kCommandIdForward,
          app_menu_id::kHistory,
          Client(Command::kForward),
          Needs::kPage,
@@ -307,7 +314,7 @@ const Row kRows[] = {
     // Mac IDS_HISTORY_CLOSED_MAC (generated_resources.grd:16496-16498).
     Item(app_menu_id::kHistoryClosedHeading,
          "linux.appMenu.recentlyClosed",
-         "",
+         0,
          app_menu_id::kHistory,
          {},
          Needs::kNever),
@@ -316,14 +323,14 @@ const Row kRows[] = {
     // keeps the heading when no page is listed, as for the closed section.
     Item(app_menu_id::kHistoryVisitedHeading,
          "linux.appMenu.recentlyVisited",
-         "",
+         0,
          app_menu_id::kHistory,
          {},
          Needs::kNever),
     Sep(app_menu_id::kHistory),
     Item(app_menu_id::kShowHistory,
          "linux.appMenu.showFullHistory",
-         "Ctrl+H",
+         kCommandIdShowHistory,
          app_menu_id::kHistory,
          Client(Command::kShowHistory),
          Needs::kWindow,
@@ -332,7 +339,7 @@ const Row kRows[] = {
     // no key. Off the record it is dropped with that row.
     Item(app_menu_id::kViewArchive,
          "app.historyMenu.viewArchive",
-         "",
+         0,
          app_menu_id::kHistory,
          Client(Command::kViewArchive),
          Needs::kWindow),
@@ -340,25 +347,25 @@ const Row kRows[] = {
     // No chord; Ctrl+S is Toggle Sidebar.
     Item(app_menu_id::kSavePage,
          "linux.appMenu.savePageAs",
-         "",
+         0,
          app_menu_id::kMoreTools,
          Chromium(kIdcSavePage),
          Needs::kPage),
     Item(app_menu_id::kTaskManager,
          "linux.appMenu.taskManager",
-         "Shift+Esc",
+         kIdcTaskManagerKey,
          app_menu_id::kMoreTools,
          Chromium(kIdcTaskManager),
          Needs::kNothing),
     Item(app_menu_id::kViewSource,
          "linux.appMenu.viewSource",
-         "Ctrl+U",
+         kIdcViewSource,
          app_menu_id::kMoreTools,
          Chromium(kIdcViewSource),
          Needs::kPage),
     Item(app_menu_id::kDevTools,
          "linux.appMenu.developerTools",
-         "Ctrl+Shift+I",
+         kCommandIdDevTools,
          app_menu_id::kMoreTools,
          Chromium(kIdcDevTools),
          Needs::kPage),
@@ -368,7 +375,7 @@ const Row kRows[] = {
     // BuildLevel gives it its tick and grey from the host's answer.
     Item(app_menu_id::kAgentAutoview,
          "app.viewMenu.agentAutoview",
-         "",
+         0,
          app_menu_id::kMoreTools,
          {},
          Needs::kNever),
@@ -419,12 +426,12 @@ std::vector<MenuItem> VisitedRows(int64_t window_id,
 MenuItem CommandRow(const char* id,
                     std::string_view label,
                     bool enabled = true,
-                    const char* shortcut = "") {
+                    std::string shortcut = "") {
   MenuItem item;
   item.id = id;
   item.label = std::string(label);
   item.enabled = enabled;
-  item.shortcut = shortcut;
+  item.shortcut = std::move(shortcut);
   return item;
 }
 
@@ -468,7 +475,8 @@ std::vector<MenuItem> DeleteProfileRows(const SpacesMenuState& state) {
 // (ChangeProfileItem). Next, Previous and
 // Delete need a second Space (:3899-3900; canDeleteSpace,
 // SpaceManager.swift:1249-1254); Change Icon is not there with one (:2508).
-std::vector<MenuItem> SpacesRows(const SpacesMenuState& state) {
+std::vector<MenuItem> SpacesRows(const SpacesMenuState& state,
+                                 const KeyTextFn& key_text) {
   const bool several = state.spaces.size() > 1;
   std::vector<MenuItem> rows;
   rows.push_back(
@@ -497,16 +505,16 @@ std::vector<MenuItem> SpacesRows(const SpacesMenuState& state) {
       i18n::T("app.activeSpaceContextMenu.deleteSpaceAction"),
       StoredSpaceCount(state.spaces) > 1 || IsAgentSpaceId(state.current)));
   rows.push_back(Divider());
-  // The default chords of shortcut_table.cc.
+  // Mac :2699, :2708.
   rows.push_back(CommandRow(app_menu_id::kNextSpace,
                             i18n::T("app.spacesMenu.nextSpace"), several,
-                            "Ctrl+Alt+Right"));
+                            KeyTextOf(key_text, kCommandIdNextSpace)));
   rows.push_back(CommandRow(app_menu_id::kPreviousSpace,
                             i18n::T("app.spacesMenu.previousSpace"), several,
-                            "Ctrl+Alt+Left"));
+                            KeyTextOf(key_text, kCommandIdPreviousSpace)));
   rows.push_back(Divider());
   // The overflow menu's rows; Mac's here carry no profile name (:2604-2627).
-  for (MenuItem& row : SpaceRows(state.spaces, state.current)) {
+  for (MenuItem& row : SpaceRows(state.spaces, state.current, key_text)) {
     row.detail.clear();
     rows.push_back(std::move(row));
   }
@@ -563,6 +571,7 @@ struct MenuData {
   bool reader_on;
   int64_t peek;
   LayoutMode layout_mode;
+  const KeyTextFn& key_text;
 };
 
 // The closed rows go right after the "Recently Closed" heading and the
@@ -585,13 +594,13 @@ std::vector<MenuItem> BuildLevel(CommandHost& host,
     }
     item.id = row.id;
     item.label = RowText(row);
-    item.shortcut = row.shortcut;
+    item.shortcut = KeyTextOf(data.key_text, row.key_command);
     if (row.submenu) {
       if (std::string(row.id) == app_menu_id::kSpaces) {
         if (data.spaces.spaces.empty()) {
           continue;
         }
-        item.submenu = SpacesRows(data.spaces);
+        item.submenu = SpacesRows(data.spaces, data.key_text);
       } else if (std::string(row.id) == app_menu_id::kExtensions) {
         item.submenu = ExtensionRows(window_id, data.extensions);
       } else {
@@ -653,10 +662,11 @@ std::vector<MenuItem> BuildLevel(CommandHost& host,
 
 // The row of kRows with `id` as a menu item, enabled as the "..." menu
 // would have it with no page (a Needs::kNothing row, which these are).
-MenuItem TableRow(const char* id) {
+MenuItem TableRow(const char* id, const KeyTextFn& key_text) {
   for (const Row& row : kRows) {
     if (std::string(row.id) == id) {
-      return CommandRow(row.id, RowText(row), true, row.shortcut);
+      return CommandRow(row.id, RowText(row), true,
+                        KeyTextOf(key_text, row.key_command));
     }
   }
   return {};
@@ -672,7 +682,8 @@ MenuSpec BuildProfileButtonMenu(CommandHost& host,
                                 int64_t window_id,
                                 int x,
                                 int y,
-                                bool sign_in) {
+                                bool sign_in,
+                                const KeyTextFn& key_text) {
   MenuSpec menu;
   menu.x = x;
   menu.y = y;
@@ -683,11 +694,11 @@ MenuSpec BuildProfileButtonMenu(CommandHost& host,
       CommandRow(app_menu_id::kManageExtensions,
                  i18n::T("profile.menu.extensions"), window_id != 0),
       Divider(),
-      TableRow(app_menu_id::kNewTab),
-      TableRow(app_menu_id::kNewIncognitoSpace),
-      TableRow(app_menu_id::kNewIncognitoWindow),
+      TableRow(app_menu_id::kNewTab, key_text),
+      TableRow(app_menu_id::kNewIncognitoSpace, key_text),
+      TableRow(app_menu_id::kNewIncognitoWindow, key_text),
       Divider(),
-      TableRow(app_menu_id::kSettings),
+      TableRow(app_menu_id::kSettings, key_text),
   };
   if (sign_in) {
     // Mac AppController+Menu.swift:2472-2475: right after Settings, no
@@ -711,13 +722,14 @@ MenuSpec BuildAppMenu(CommandHost& host,
                       bool can_split,
                       bool reader_on,
                       int64_t peek,
-                      LayoutMode layout_mode) {
+                      LayoutMode layout_mode,
+                      const KeyTextFn& key_text) {
   MenuSpec menu;
   menu.x = x;
   menu.y = y;
   menu.items = BuildLevel(host, window_id, placeholder, nullptr,
                           {closed, visited, spaces, extensions, autoview,
-                           can_split, reader_on, peek, layout_mode});
+                           can_split, reader_on, peek, layout_mode, key_text});
   return menu;
 }
 

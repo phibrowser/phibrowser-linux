@@ -21,6 +21,7 @@
 #include "client/overlay_port.h"
 #include "client/pinned_bookmarks_ui.h"
 #include "client/pinned_tabs.h"
+#include "client/shortcut_table.h"
 #include "client/tab_state.h"
 #include "client/test/fake_feature_host.h"
 #include "client/test/fake_overlay_port.h"
@@ -227,6 +228,28 @@ TEST_F(TabSearchUiTest, AnAnchorGoesToThePage) {
   spec.hint = "Ctrl+Shift+A";
   spec.entries_json = kEntries;
   spec.anchor = OverlayRect{209, 8, 24, 24};
+  EXPECT_EQ(Told(), MakeOverlayOpenTabSearch(OpenedId(), spec));
+}
+
+// Mac SearchTabsTextField.swift:91-101: the hint is the effective key of the
+// command.
+TEST_F(TabSearchUiTest, TheHintIsTheTablesKey) {
+  ShortcutOverride custom;
+  custom.kind = ShortcutOverride::Kind::kCustom;
+  custom.key = {0x7A, phi_framework::kShellKeyCtrl};  // Ctrl+F11
+  host_.shortcuts.SetOverrides({{kCommandIdTabSearch, custom}});
+  search_.Open(kShell);
+  TabSearchSpec spec;
+  spec.hint = "Ctrl+F11";
+  spec.entries_json = kEntries;
+  EXPECT_EQ(Told(), MakeOverlayOpenTabSearch(OpenedId(), spec));
+}
+
+TEST_F(TabSearchUiTest, NoKeyNoHint) {
+  host_.shortcuts.SetOverrides({{kCommandIdTabSearch, ShortcutOverride()}});
+  search_.Open(kShell);
+  TabSearchSpec spec;
+  spec.entries_json = kEntries;
   EXPECT_EQ(Told(), MakeOverlayOpenTabSearch(OpenedId(), spec));
 }
 
