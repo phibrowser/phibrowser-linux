@@ -20,6 +20,8 @@ import { t } from './i18n';
 import type { CreateDraft } from './create-draft';
 import { STEP, centerScrollLeft } from './strip-scroll';
 import type { Point } from './hover-card-place';
+import { isStored, wholePips } from './space-drag';
+import { useSpaceDrag } from './use-space-drag';
 
 /** The pause before the hover card (SpacesStripView.swift:443). */
 const CARD_DELAY_MS = 300;
@@ -86,7 +88,7 @@ export function SpaceStrip({
   const unmoved = useRef<string | null>(null);
   // The pointer's last position over an item; the card opens there.
   const pointer = useRef<Point>({ x: 0, y: 0 });
-  const [ends, setEnds] = useState({ start: false, end: false, over: false });
+  const [ends, setEnds] = useState({ start: false, end: false, over: false, first: 0, last: -1 });
   // The icon picker or the theme strip is open in the overlay: no hover card
   // meanwhile.
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -118,8 +120,19 @@ export function SpaceStrip({
     const end = element.scrollLeft + element.clientWidth < element.scrollWidth - 1;
     // The items do not fit: "..." takes the place of "+".
     const over = element.scrollWidth > element.clientWidth + 1;
+    // The pips that show whole can be dragged.
+    const { first, last } = wholePips({
+      width: element.clientWidth,
+      scrollLeft: element.scrollLeft,
+    });
     setEnds((was) =>
-      was.start === start && was.end === end && was.over === over ? was : { start, end, over },
+      was.start === start &&
+      was.end === end &&
+      was.over === over &&
+      was.first === first &&
+      was.last === last
+        ? was
+        : { start, end, over, first, last },
     );
   }, []);
 
@@ -210,7 +223,23 @@ export function SpaceStrip({
     };
   }, [client, drawn]);
 
-  if (!items) return null;
+  const hideCard = useCallback(() => {
+    stopTimer();
+    setCard(null);
+  }, [stopTimer]);
+  const { shown, hidden } = useSpaceDrag({
+    client,
+    strip,
+    viewport,
+    spaces,
+    creating,
+    onStart: hideCard,
+  });
+
+  if (!shown) return null;
+  // Mac counts every pip (SpacesStripRowView.swift:527), and there an Incognito
+  // one moves too; here only stored Spaces do, so one alone has no other place.
+  const reorders = !creating && shown.filter(isStored).length > 1;
 
   const showCardFor = (space: SpaceItem, index: number) => {
     setCard({ id: space.id, index, pointer: pointer.current });
@@ -270,12 +299,12 @@ export function SpaceStrip({
   };
 
   const track: React.ReactNode[] = [];
-  items.forEach((space, index) => {
+  shown.forEach((space, index) => {
     const pressed = !creating && space.id === current;
     // The agent group's divider sits in the gap before its first
     // pip, drawn inside that pip so the row's slots stay uniform (Mac
     // SpacesStripView.swift:975-977, :1159-1169).
-    const firstAgent = space.kind === 'agent' && items[index - 1]?.kind !== 'agent';
+    const firstAgent = space.kind === 'agent' && shown[index - 1]?.kind !== 'agent';
     track.push(
       <button
         key={space.id}
@@ -285,6 +314,8 @@ export function SpaceStrip({
         aria-pressed={pressed}
         aria-disabled={creating ? true : undefined}
         data-space-id={space.id}
+        draggable={reorders && isStored(space) && index >= ends.first && index <= ends.last}
+        style={space.id === hidden ? { opacity: 0 } : undefined}
         onPointerDown={(event) => {
           onPointerDown(event, space);
         }}
@@ -336,6 +367,9 @@ export function SpaceStrip({
         ref={viewport}
         data-more-start={ends.start}
         data-more-end={ends.end}
+        // The press centres its pip where the row scrolls, and a gap may then be
+        // under the pointer, where the browser looks for what to drag.
+        draggable={reorders}
         onWheel={onWheel}
         onScroll={measureEnds}
       >
