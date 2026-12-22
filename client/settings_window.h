@@ -123,6 +123,8 @@ class SettingsActions : public SyncPaneActions {
   virtual std::string DefaultSpaceId() const = 0;
   // The Shortcuts pane's groups of rows (shortcut_pane.h).
   virtual std::vector<SettingsShortcutGroup> ShortcutGroups() const = 0;
+  // The pane's read-only section: the commands that have keys but no row.
+  virtual std::vector<SettingsReservedShortcut> ReservedShortcuts() const = 0;
   // The user recorded a key for command `command_id`, removed its key
   // (kDisabled) or reset it (nullopt; Mac ShortcutsViewModel.swift:450-487).
   // The checks and the write are the client's; a write that failed is told

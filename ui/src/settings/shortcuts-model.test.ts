@@ -8,15 +8,18 @@
 // ShortcutsSearchSection.swift :66-75 (the filter mark),
 // Shortcuts+Custom.swift :603-618 (the keycaps).
 import { describe, expect, it } from 'vitest';
-import type { ShortcutGroup, ShortcutKeycap, ShortcutRow } from './host';
+import type { ReservedShortcut, ShortcutGroup, ShortcutKeycap, ShortcutRow } from './host';
 import {
   type ListedGroup,
   descriptionOf,
   keyText,
   keycapTokens,
   listedGroups,
+  listedReserved,
+  ownerName,
   titleOf,
   visibleGroups,
+  visibleReserved,
 } from './shortcuts-model';
 
 const cap = (key: string, mods: Partial<ShortcutKeycap> = {}): ShortcutKeycap => ({
@@ -33,6 +36,7 @@ const row = (commandId: number, key: ShortcutKeycap | null, rest: Partial<Shortc
   key,
   aliases: [],
   overridden: false,
+  conflicts: [],
   spaceName: '',
   ...rest,
 });
@@ -253,5 +257,119 @@ describe('visibleGroups: search', () => {
 
   it('drops a group left without rows', () => {
     expect(visibleGroups(all, { kind: 'all' }, 'refresh').map((g) => g.id)).toEqual(['view']);
+  });
+});
+
+describe('the names of commands that are only named', () => {
+  it('uses a row\u2019s title, a Space row by its rule', () => {
+    expect(ownerName(33002, RELOAD)).toBe('Reload Page');
+    expect(ownerName(90010, row(90010, null, { spaceName: 'Work' }))).toBe('Go to Space "Work"');
+    expect(ownerName(90011, undefined)).toBe('Go to Space 2');
+  });
+
+  it('uses Mac\u2019s title for the editing commands and Quit', () => {
+    const names = [50154, 50155, 50151, 50150, 50152, 50157, 50156, 34031].map((id) =>
+      ownerName(id, undefined),
+    );
+    expect(names).toEqual([
+      'Undo',
+      'Redo',
+      'Cut',
+      'Copy',
+      'Paste',
+      'Paste and Match Style',
+      'Select All',
+      'Quit Phi',
+    ]);
+  });
+
+  it('uses Mac\u2019s title for the Chromium commands it names', () => {
+    expect(ownerName(35004, undefined)).toBe('Save Page');
+    expect(ownerName(34018, undefined)).toBe('Select Tab 1');
+    expect(ownerName(34025, undefined)).toBe('Select Tab 8');
+    expect(ownerName(34026, undefined)).toBe('Select Last Tab');
+    expect(ownerName(37001, undefined)).toBe('Find Next');
+  });
+
+  it('says "Reserved browser shortcut" for any other command, also a row the page has no text for', () => {
+    expect(ownerName(40237, undefined)).toBe('Reserved browser shortcut');
+    expect(ownerName(99999, row(99999, null))).toBe('Reserved browser shortcut');
+  });
+});
+
+describe('the conflicts of a row', () => {
+  const keyF = cap('F', { ctrl: true });
+  const groups: ShortcutGroup[] = [
+    {
+      id: 'file',
+      rows: [
+        row(34014, cap('F', { ctrl: true }), {
+          conflicts: [
+            { commandId: 34031, keys: [keyF] },
+            { commandId: 34028, keys: [keyF, cap('G', { ctrl: true })] },
+            { commandId: 40237, keys: [cap('F12')] },
+          ],
+        }),
+        row(34028, cap('T', { ctrl: true, shift: true })),
+      ],
+    },
+  ];
+
+  it('names each owner, joins its keys and finds a target only for a listed row', () => {
+    const [group] = listedGroups(groups);
+    expect(group?.rows[0]?.conflicts).toEqual([
+      { commandId: 34031, name: 'Quit Phi', keys: 'Ctrl+F', target: false },
+      { commandId: 34028, name: 'Reopen Closed Tab', keys: 'Ctrl+F, Ctrl+G', target: true },
+      { commandId: 40237, name: 'Reserved browser shortcut', keys: 'F12', target: false },
+    ]);
+    expect(group?.rows[1]?.conflicts).toEqual([]);
+  });
+
+  it('is what the Conflicting filter keeps, with the search on top', () => {
+    const listed = listedGroups(groups);
+    expect(titles(visibleGroups(listed, { kind: 'conflicting' }, ''))).toEqual(['New Tab']);
+    expect(titles(visibleGroups(listed, { kind: 'conflicting' }, 'reopen'))).toEqual([]);
+  });
+});
+
+describe('the read-only section', () => {
+  const lines: ReservedShortcut[] = [
+    { commandId: 35004, keys: [cap('S', { ctrl: true })], conflicts: false },
+    { commandId: 34018, keys: [cap('1', { alt: true }), cap('1')], conflicts: true },
+    { commandId: 40237, keys: [cap('F12')], conflicts: false },
+  ];
+  const listed = listedReserved(lines, GROUPS);
+  const names = (found: readonly { readonly name: string }[]) => found.map((l) => l.name);
+
+  it('names every line and joins its keys', () => {
+    expect(listed.map((l) => [l.name, l.keys])).toEqual([
+      ['Save Page', 'Ctrl+S'],
+      ['Select Tab 1', 'Alt+1, 1'],
+      ['Reserved browser shortcut', 'F12'],
+    ]);
+  });
+
+  it('shows every line under All and the section\u2019s own item, none under the others', () => {
+    expect(visibleReserved(listed, { kind: 'all' }, '')).toHaveLength(3);
+    expect(visibleReserved(listed, { kind: 'reserved' }, '')).toHaveLength(3);
+    expect(visibleReserved(listed, { kind: 'customized' }, '')).toEqual([]);
+    expect(visibleReserved(listed, { kind: 'group', id: 'file' }, '')).toEqual([]);
+  });
+
+  it('shows the lines that conflict under Conflicting', () => {
+    expect(names(visibleReserved(listed, { kind: 'conflicting' }, ''))).toEqual(['Select Tab 1']);
+  });
+
+  it('finds a line by its name and by its keys', () => {
+    expect(names(visibleReserved(listed, { kind: 'all' }, 'save'))).toEqual(['Save Page']);
+    expect(names(visibleReserved(listed, { kind: 'all' }, 'alt 1'))).toEqual(['Select Tab 1']);
+    expect(names(visibleReserved(listed, { kind: 'all' }, 'f12'))).toEqual([
+      'Reserved browser shortcut',
+    ]);
+    expect(visibleReserved(listed, { kind: 'all' }, 'zzz')).toEqual([]);
+  });
+
+  it('leaves the groups empty under its own item', () => {
+    expect(visibleGroups(listedGroups(GROUPS), { kind: 'reserved' }, '')).toEqual([]);
   });
 });

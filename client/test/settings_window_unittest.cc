@@ -278,6 +278,9 @@ class FakeSettingsActions final : public SettingsActions {
   std::vector<SettingsShortcutGroup> ShortcutGroups() const override {
     return shortcut_groups;
   }
+  std::vector<SettingsReservedShortcut> ReservedShortcuts() const override {
+    return reserved_shortcuts;
+  }
   void SetShortcut(int id,
                    const std::optional<ShortcutOverride>& state) override {
     std::string call = "shortcut:" + std::to_string(id) + ":";
@@ -575,6 +578,7 @@ class FakeSettingsActions final : public SettingsActions {
   std::vector<ProfileEntry> profiles = {{"Default", "Person 1", true, true, 3}};
   std::vector<SpaceInfo> spaces;
   std::vector<SettingsShortcutGroup> shortcut_groups;
+  std::vector<SettingsReservedShortcut> reserved_shortcuts;
   bool shortcuts_load_failed = false;
   std::string default_space;
   bool signed_in = true;
@@ -705,6 +709,20 @@ TEST_F(SettingsWindowTest, TheStateCarriesTheShortcutListWhenThereIsOne) {
   EXPECT_TRUE(JsonEq(R"([{"id":"view","rows":[{"command_id":33002,"key":null,)"
                      R"("aliases":[],"overridden":false}]}])",
                      Member(LastPost(), "shortcuts")))
+      << LastPost();
+}
+
+TEST_F(SettingsWindowTest,
+       TheStateCarriesTheReadOnlyShortcutsWhenThereAreSome) {
+  Up();
+  EXPECT_EQ(LastPost().find("shortcuts_reserved"), std::string::npos)
+      << LastPost();
+  SettingsReservedShortcut line;
+  line.command_id = 40237;
+  actions_.reserved_shortcuts = {line};
+  window_.Refresh();
+  EXPECT_TRUE(JsonEq(R"([{"command_id":40237,"keys":[],"conflicts":false}])",
+                     Member(LastPost(), "shortcuts_reserved")))
       << LastPost();
 }
 

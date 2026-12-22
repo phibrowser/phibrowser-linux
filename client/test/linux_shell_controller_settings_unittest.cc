@@ -80,6 +80,10 @@ class NoActions final : public SettingsActions {
     return shell ? shell->ShortcutGroupsForSettings()
                  : std::vector<SettingsShortcutGroup>();
   }
+  std::vector<SettingsReservedShortcut> ReservedShortcuts() const override {
+    return shell ? shell->ReservedShortcutsForSettings()
+                 : std::vector<SettingsReservedShortcut>();
+  }
   void SetShortcut(int, const std::optional<ShortcutOverride>&) override {}
   bool ShortcutsLoadFailed() const override { return false; }
   void ResetAllShortcuts() override {}

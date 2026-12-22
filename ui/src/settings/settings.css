@@ -1963,6 +1963,8 @@ body {
  * side, 16 apart.
  */
 .shortcuts-pane {
+  --shortcut-warning: rgb(255 149 0);
+
   display: flex;
   height: 100%;
   flex-direction: column;
@@ -2106,7 +2108,19 @@ body {
   min-width: 0;
 }
 
-.shortcut-group-title {
+@media (prefers-color-scheme: dark) {
+  .shortcuts-pane {
+    --shortcut-warning: rgb(255 159 10);
+  }
+}
+
+.shortcuts-listbox:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: -2px;
+}
+
+.shortcut-group-title,
+.shortcut-reserved-title {
   margin: 0;
   padding: 8px 10px 4px;
   font-size: 12px;
@@ -2133,6 +2147,110 @@ body {
   font-size: 12px;
   font-weight: 500;
   color: var(--muted);
+}
+
+.shortcut-conflict-mark {
+  display: inline-flex;
+  flex: none;
+  margin-inline-start: 6px;
+}
+
+.shortcut-warning-icon {
+  width: 12px;
+  height: 12px;
+  fill: var(--shortcut-warning);
+}
+
+.shortcut-warning-sign {
+  fill: none;
+  stroke: var(--card-bg);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.shortcut-reserved-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 10px;
+  font-size: 11px;
+  gap: 8px;
+}
+
+.shortcut-reserved-name {
+  min-width: 0;
+}
+
+.shortcut-reserved-keys {
+  flex: none;
+  color: var(--muted);
+  text-align: end;
+}
+
+.shortcut-conflicts {
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--shortcut-warning) 6%, transparent);
+  gap: 10px;
+}
+
+.shortcut-conflicts-heading {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  gap: 6px;
+}
+
+.shortcut-conflict {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.shortcut-conflict-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.shortcut-conflict-name {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.shortcut-conflict-keys {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.shortcut-conflict-jump {
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  color: var(--accent);
+}
+
+.shortcut-conflict-arrow {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .shortcut-status {

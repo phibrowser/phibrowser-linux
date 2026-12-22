@@ -35,6 +35,7 @@ describe('parseSettingsState', () => {
       contentBlocking: null,
       contentBlockingAdd: null,
       shortcuts: [],
+      shortcutsReserved: [],
       shortcutKey: null,
       shortcutSaveFailed: false,
       shortcutsLoadFailed: false,
@@ -93,6 +94,7 @@ describe('parseSettingsState', () => {
       contentBlocking: null,
       contentBlockingAdd: null,
       shortcuts: [],
+      shortcutsReserved: [],
       shortcutKey: null,
       shortcutSaveFailed: false,
       shortcutsLoadFailed: false,
@@ -978,6 +980,7 @@ describe('the shared settings fixtures', () => {
       contentBlocking: null,
       contentBlockingAdd: null,
       shortcuts: [],
+      shortcutsReserved: [],
       shortcutKey: null,
       shortcutSaveFailed: false,
       shortcutsLoadFailed: false,
@@ -1064,6 +1067,50 @@ describe('the shared settings fixtures', () => {
   it('read a build without sign-in, and a build with it by default', () => {
     expect(parseSettingsState(TO_PAGE.get('state-no-sign-in')!)?.signInSupported).toBe(false);
     expect(parseSettingsState(TO_PAGE.get('state-skill-failed')!)?.signInSupported).toBe(true);
+  });
+
+  it('read the conflicts of a shortcut row and the read-only section', () => {
+    const state = parseSettingsState(TO_PAGE.get('state-shortcuts')!);
+    const rows = state?.shortcuts.flatMap((group) => group.rows) ?? [];
+    expect(rows.find((r) => r.commandId === 33002)?.conflicts).toEqual([]);
+    expect(rows.find((r) => r.commandId === 40004)?.conflicts).toEqual([
+      {
+        commandId: 33002,
+        keys: [{ vk: 73, ctrl: true, shift: true, alt: true, key: 'I' }],
+      },
+    ]);
+    expect(state?.shortcutsReserved).toEqual([
+      {
+        commandId: 34018,
+        keys: [{ vk: 49, ctrl: false, shift: false, alt: true, key: '1' }],
+        conflicts: false,
+      },
+      {
+        commandId: 40237,
+        keys: [{ vk: 123, ctrl: false, shift: false, alt: false, key: 'F12' }],
+        conflicts: true,
+      },
+    ]);
+  });
+
+  it('read a shortcut state without conflicts as having none', () => {
+    const state = parseSettingsState(TO_PAGE.get('state-shortcuts-load-failed')!);
+    expect(state?.shortcutsReserved).toEqual([]);
+  });
+
+  it('skip a conflict or a read-only line that has no command id', () => {
+    const state = parseSettingsState(
+      STATE(
+        ',"shortcuts":[{"id":"file","rows":[{"command_id":34000,"key":null,"aliases":[],' +
+          '"overridden":false,"conflicts":[{"keys":[]},{"command_id":37000,"keys":[1,{"vk":70,' +
+          '"ctrl":true,"shift":false,"alt":false,"key":"F"}]}]}]}],' +
+          '"shortcuts_reserved":[{"keys":[]},{"command_id":1,"keys":[]}]',
+      ),
+    );
+    expect(state?.shortcuts[0]?.rows[0]?.conflicts).toEqual([
+      { commandId: 37000, keys: [{ vk: 70, ctrl: true, shift: false, alt: false, key: 'F' }] },
+    ]);
+    expect(state?.shortcutsReserved).toEqual([{ commandId: 1, keys: [], conflicts: false }]);
   });
 
   it('read the failed skill notice', () => {
@@ -2120,13 +2167,14 @@ describe('parseSettingsState: shortcuts', () => {
     const groups = parseSettingsState(TO_PAGE.get('state-shortcuts')!)?.shortcuts;
     expect(groups?.map((group) => group.id)).toEqual(['edit', 'view', 'spaces']);
     expect(groups?.[0]?.rows).toEqual([
-      { commandId: 90020, key: null, aliases: [], overridden: false, spaceName: '' },
+      { commandId: 90020, key: null, aliases: [], overridden: false, conflicts: [], spaceName: '' },
     ]);
     expect(groups?.[1]?.rows[0]).toEqual({
       commandId: 33002,
       key: R,
       aliases: [{ vk: 116, ctrl: false, shift: false, alt: false, key: 'F5' }],
       overridden: false,
+      conflicts: [],
       spaceName: '',
     });
     expect(groups?.[1]?.rows[1]?.overridden).toBe(true);
@@ -2148,7 +2196,9 @@ describe('parseSettingsState: shortcuts', () => {
     ).toEqual([
       {
         id: 'app',
-        rows: [{ commandId: 2, key: R, aliases: [], overridden: false, spaceName: '' }],
+        rows: [
+          { commandId: 2, key: R, aliases: [], overridden: false, conflicts: [], spaceName: '' },
+        ],
       },
       { id: 'file', rows: [] },
     ]);
@@ -2168,7 +2218,16 @@ describe('parseSettingsState: shortcuts', () => {
     ).toEqual([
       {
         id: 'app',
-        rows: [{ commandId: 3, key: null, aliases: [R], overridden: false, spaceName: '' }],
+        rows: [
+          {
+            commandId: 3,
+            key: null,
+            aliases: [R],
+            overridden: false,
+            conflicts: [],
+            spaceName: '',
+          },
+        ],
       },
     ]);
   });
@@ -2177,7 +2236,9 @@ describe('parseSettingsState: shortcuts', () => {
     expect(parse('[{"id":"app","rows":[{"command_id":4,"aliases":5}]}]')).toEqual([
       {
         id: 'app',
-        rows: [{ commandId: 4, key: null, aliases: [], overridden: false, spaceName: '' }],
+        rows: [
+          { commandId: 4, key: null, aliases: [], overridden: false, conflicts: [], spaceName: '' },
+        ],
       },
     ]);
   });

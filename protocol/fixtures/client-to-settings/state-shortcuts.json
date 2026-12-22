@@ -58,7 +58,21 @@
             "key": "I"
           },
           "aliases": [],
-          "overridden": true
+          "overridden": true,
+          "conflicts": [
+            {
+              "command_id": 33002,
+              "keys": [
+                {
+                  "vk": 73,
+                  "ctrl": true,
+                  "shift": true,
+                  "alt": true,
+                  "key": "I"
+                }
+              ]
+            }
+          ]
         }
       ]
     },
@@ -79,6 +93,34 @@
           "space_name": "Work"
         }
       ]
+    }
+  ],
+  "shortcuts_reserved": [
+    {
+      "command_id": 34018,
+      "keys": [
+        {
+          "vk": 49,
+          "ctrl": false,
+          "shift": false,
+          "alt": true,
+          "key": "1"
+        }
+      ],
+      "conflicts": false
+    },
+    {
+      "command_id": 40237,
+      "keys": [
+        {
+          "vk": 123,
+          "ctrl": false,
+          "shift": false,
+          "alt": false,
+          "key": "F12"
+        }
+      ],
+      "conflicts": true
     }
   ]
 }

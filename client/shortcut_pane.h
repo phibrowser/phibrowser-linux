@@ -40,6 +40,14 @@ std::vector<SettingsShortcutGroup> BuildShortcutGroups(
     const ShortcutTable& table,
     const std::vector<std::string>& space_names);
 
+// The Shortcuts pane's read-only section: the commands that have no row but
+// keys that run them (ShortcutTable::ReadOnlyBindings), each with its keys as
+// keycaps and whether one of its keys is shared with another command, in id
+// order. `space_names` is as for BuildShortcutGroups.
+std::vector<SettingsReservedShortcut> BuildReservedShortcuts(
+    const ShortcutTable& table,
+    const std::vector<std::string>& space_names);
+
 // True when command `id` has a row in `groups`.
 bool HasShortcutRow(const std::vector<SettingsShortcutGroup>& groups, int id);
 

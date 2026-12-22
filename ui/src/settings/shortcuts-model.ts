@@ -6,7 +6,7 @@
 // ids only, so the texts are the page's (Mac: ShortcutsViewModel.swift
 // :521-773 for the titles, ShortcutDescriptions.swift for the descriptions).
 import type settings from '../../../i18n/en/settings.json';
-import type { ShortcutGroup, ShortcutKeycap, ShortcutRow } from './host';
+import type { ReservedShortcut, ShortcutGroup, ShortcutKeycap, ShortcutRow } from './host';
 import { t } from './i18n';
 
 type Key = keyof typeof settings;
@@ -238,6 +238,50 @@ const COMMANDS: Readonly<Record<number, CommandText>> = {
   },
 };
 
+/**
+ * The titles of commands that have no row: the editing commands, Quit and
+ * Chromium's commands that Mac names (ShortcutsViewModel.swift:521-773), by
+ * command id. A command not here, and not a row, is "Reserved browser
+ * shortcut" (:410).
+ */
+const OWNER_TITLES: Readonly<Record<number, Key>> = {
+  50154: 'settings.shortcuts.command.undo',
+  50155: 'settings.shortcuts.command.redo',
+  50151: 'settings.shortcuts.command.cut',
+  50150: 'settings.shortcuts.command.copy',
+  50152: 'settings.shortcuts.command.paste',
+  50157: 'settings.shortcuts.command.pasteMatchStyle',
+  50156: 'settings.shortcuts.command.selectAll',
+  34031: 'settings.shortcuts.command.quitApp',
+  35004: 'settings.shortcuts.command.savePage',
+  34026: 'settings.shortcuts.command.selectLastTab',
+  34062: 'settings.shortcuts.command.selectNextTab',
+  34063: 'settings.shortcuts.command.selectPreviousTab',
+  35001: 'settings.shortcuts.command.bookmarkAllTabs',
+  37001: 'settings.shortcuts.command.findNextMatch',
+  37002: 'settings.shortcuts.command.findPreviousMatch',
+  40000: 'settings.shortcuts.command.openFile',
+  33007: 'settings.shortcuts.command.forceReload',
+  40009: 'settings.shortcuts.command.toggleBookmarkBar',
+  39004: 'settings.shortcuts.command.focusNextPane',
+  39005: 'settings.shortcuts.command.focusPreviousPane',
+  33003: 'settings.shortcuts.command.goHome',
+  39002: 'settings.shortcuts.command.searchTheWeb',
+  40011: 'settings.shortcuts.command.bookmarkManager',
+  40134: 'settings.shortcuts.command.showProfiles',
+  39007: 'settings.shortcuts.command.focusPopup',
+  35007: 'settings.shortcuts.command.basicPrint',
+  40023: 'settings.shortcuts.command.inspectWithDeveloperTools',
+  40005: 'settings.shortcuts.command.openDeveloperConsole',
+  34032: 'settings.shortcuts.command.moveTabRight',
+  34033: 'settings.shortcuts.command.moveTabLeft',
+  34057: 'settings.shortcuts.command.newSplitTab',
+};
+
+/** Select Tab 1 to 8 (34018 to 34025): "Select Tab N" (:765-771). */
+const FIRST_TAB_ID = 34018;
+const NUMBERED_TAB_COUNT = 8;
+
 /** "Go to Space N" commands: 90010 and the eight after it. */
 const FIRST_SPACE_ID = 90010;
 const SPACE_COUNT = 9;
@@ -291,6 +335,27 @@ export function titleOf(row: ShortcutRow): string | null {
   return command ? t(command.title) : null;
 }
 
+/**
+ * What a command is called wherever it is only named (a conflict line, a
+ * mark's tooltip, the read-only section; Mac displayName(for owner:),
+ * ShortcutsViewModel.swift:400-411): its row's title, else the title of a
+ * command with no row, else "Reserved browser shortcut".
+ */
+export function ownerName(commandId: number, row: ShortcutRow | undefined): string {
+  const title = row !== undefined ? titleOf(row) : null;
+  if (title !== null) return title;
+  if (spaceIndex(commandId) >= 0) {
+    const index = spaceIndex(commandId);
+    return t('settings.shortcuts.command.selectNumberedSpace', index + 1);
+  }
+  const tab = commandId - FIRST_TAB_ID;
+  if (tab >= 0 && tab < NUMBERED_TAB_COUNT) {
+    return t('settings.shortcuts.command.selectNumberedTab', tab + 1);
+  }
+  const key = OWNER_TITLES[commandId];
+  return t(key ?? 'settings.shortcuts.reservedOwner');
+}
+
 /** The line under the title in the detail; null for an unknown command. */
 export function descriptionOf(row: ShortcutRow): string | null {
   const space = spaceIndex(row.commandId);
@@ -309,10 +374,31 @@ interface SearchEntry {
   readonly keys: readonly SearchKey[];
 }
 
+/** A command that shares a key with a row, ready to show. */
+export interface ListedConflict {
+  readonly commandId: number;
+  readonly name: string;
+  /** Its keys, joined by ", ". */
+  readonly keys: string;
+  /** The command is a row of the list: the line can jump to it. */
+  readonly target: boolean;
+}
+
 export interface ListedRow {
   readonly row: ShortcutRow;
   readonly title: string;
   readonly description: string;
+  readonly entry: SearchEntry;
+  readonly conflicts: readonly ListedConflict[];
+}
+
+/** A line of the read-only section, ready to show. */
+export interface ListedReserved {
+  readonly commandId: number;
+  readonly name: string;
+  /** Its keys, joined by ", ". */
+  readonly keys: string;
+  readonly conflicts: boolean;
   readonly entry: SearchEntry;
 }
 
@@ -367,6 +453,17 @@ function keywordsOf(row: ShortcutRow, title: string): string[] {
  */
 export function listedGroups(groups: readonly ShortcutGroup[]): ListedGroup[] {
   const listed: ListedGroup[] = [];
+  const rowsById = new Map<number, ShortcutRow>();
+  for (const group of groups) {
+    for (const row of group.rows) rowsById.set(row.commandId, row);
+  }
+  const shown = new Set<number>();
+  for (const group of groups) {
+    if (GROUP_TITLES[group.id] === undefined) continue;
+    for (const row of group.rows) {
+      if (titleOf(row) !== null && descriptionOf(row) !== null) shown.add(row.commandId);
+    }
+  }
   for (const group of groups) {
     const titleKey = GROUP_TITLES[group.id];
     if (titleKey === undefined) continue;
@@ -376,7 +473,19 @@ export function listedGroups(groups: readonly ShortcutGroup[]): ListedGroup[] {
       const description = descriptionOf(row);
       if (title === null || description === null) continue;
       const keys = [...(row.key ? [row.key] : []), ...row.aliases].map(searchKey);
-      rows.push({ row, title, description, entry: { keywords: keywordsOf(row, title), keys } });
+      const conflicts = row.conflicts.map((conflict): ListedConflict => ({
+        commandId: conflict.commandId,
+        name: ownerName(conflict.commandId, rowsById.get(conflict.commandId)),
+        keys: conflict.keys.map(keyText).join(', '),
+        target: shown.has(conflict.commandId),
+      }));
+      rows.push({
+        row,
+        title,
+        description,
+        entry: { keywords: keywordsOf(row, title), keys },
+        conflicts,
+      });
     }
     if (rows.length > 0) listed.push({ id: group.id, title: t(titleKey), rows });
   }
@@ -386,7 +495,34 @@ export function listedGroups(groups: readonly ShortcutGroup[]): ListedGroup[] {
 export type ShortcutFilter =
   | { readonly kind: 'all' }
   | { readonly kind: 'customized' }
-  | { readonly kind: 'group'; readonly id: string };
+  | { readonly kind: 'conflicting' }
+  | { readonly kind: 'group'; readonly id: string }
+  | { readonly kind: 'reserved' };
+
+/**
+ * The read-only section's lines (Mac reservedShortcuts,
+ * ShortcutsViewModel.swift:292-302), named by `groups`' rows where they have
+ * one. The search covers a line by its name and keys (:115-131).
+ */
+export function listedReserved(
+  lines: readonly ReservedShortcut[],
+  groups: readonly ShortcutGroup[],
+): ListedReserved[] {
+  const rowsById = new Map<number, ShortcutRow>();
+  for (const group of groups) {
+    for (const row of group.rows) rowsById.set(row.commandId, row);
+  }
+  return lines.map((line) => {
+    const name = ownerName(line.commandId, rowsById.get(line.commandId));
+    return {
+      commandId: line.commandId,
+      name,
+      keys: line.keys.map(keyText).join(', '),
+      conflicts: line.conflicts,
+      entry: { keywords: [name.toLowerCase()], keys: line.keys.map(searchKey) },
+    };
+  });
+}
 
 const MODIFIER_WORDS: Readonly<Record<string, string>> = {
   control: 'ctrl',
@@ -447,13 +583,33 @@ export function visibleGroups(
   const terms = termsOf(text);
   const visible: ListedGroup[] = [];
   for (const group of groups) {
+    if (filter.kind === 'reserved') break;
     if (filter.kind === 'group' && filter.id !== group.id) continue;
     const rows = group.rows.filter(
       (listed) =>
         (filter.kind !== 'customized' || listed.row.overridden) &&
+        (filter.kind !== 'conflicting' || listed.conflicts.length > 0) &&
         matches(listed.entry, text, terms),
     );
     if (rows.length > 0) visible.push({ ...group, rows });
   }
   return visible;
+}
+
+/**
+ * The read-only lines the filter and the search leave (Mac matchesFilter
+ * for a reserved item, :140-151): all of them under All and the section's
+ * own item, those that conflict under Conflicting, none under the others.
+ */
+export function visibleReserved(
+  lines: readonly ListedReserved[],
+  filter: ShortcutFilter,
+  query: string,
+): ListedReserved[] {
+  if (filter.kind === 'customized' || filter.kind === 'group') return [];
+  const text = query.trim();
+  const terms = termsOf(text);
+  return lines.filter(
+    (line) => (filter.kind !== 'conflicting' || line.conflicts) && matches(line.entry, text, terms),
+  );
 }

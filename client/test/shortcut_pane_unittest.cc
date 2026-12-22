@@ -3,6 +3,7 @@
 
 #include "client/shortcut_pane.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -353,6 +354,215 @@ TEST(ShortcutPaneTest, ACommandHasARowOrNot) {
   EXPECT_FALSE(HasShortcutRow(groups, kCommandIdQuit));
   EXPECT_FALSE(HasShortcutRow(groups, kCommandIdToggleDevTools));
   EXPECT_FALSE(HasShortcutRow(groups, 0));
+}
+
+// Chromium's rows that meet the client's keys, as the Linux shell exports
+// them: Find and Print (rows of the pane), Save Page (Ctrl+S, the sidebar's
+// key), Select Tab 1 to 8 and Select Last Tab (Ctrl+number, the Spaces'
+// keys, and Alt+number) and the F12 toggle.
+std::vector<ChromiumAccelerator> ExportRows() {
+  std::vector<ChromiumAccelerator> rows = {
+      {37000, {'F', kC}, false},
+      {35003, {'P', kC}, false},
+      {35004, {'S', kC}, false},
+      {40237, {0x7B, 0}, false},
+  };
+  for (int i = 0; i < 8; ++i) {
+    rows.push_back({34018 + i, {'1' + i, kC}, false});
+    rows.push_back({34018 + i, {'1' + i, kA}, false});
+  }
+  rows.push_back({34026, {'9', kC}, false});
+  rows.push_back({34026, {'9', kA}, false});
+  return rows;
+}
+
+std::vector<std::string> NineSpaces() {
+  return {"A", "B", "C", "D", "E", "F", "G", "H", "I"};
+}
+
+std::vector<int> ConflictIds(const std::vector<SettingsShortcutGroup>& groups,
+                             int command_id) {
+  std::vector<int> ids;
+  const SettingsShortcutRow* row = RowOf(groups, command_id);
+  EXPECT_NE(nullptr, row) << command_id;
+  if (row) {
+    for (const SettingsShortcutConflict& conflict : row->conflicts) {
+      ids.push_back(conflict.command_id);
+    }
+  }
+  return ids;
+}
+
+const SettingsReservedShortcut* LineOf(
+    const std::vector<SettingsReservedShortcut>& lines,
+    int command_id) {
+  for (const SettingsReservedShortcut& line : lines) {
+    if (line.command_id == command_id) {
+      return &line;
+    }
+  }
+  return nullptr;
+}
+
+TEST(ShortcutPaneTest, ARecordedChromiumKeyConflictsWithTheChromiumCommand) {
+  ShortcutTable table(ExportRows());
+  table.SetOverrides({{kCommandIdNewWindow, Custom('F', kC)}});
+  const std::vector<SettingsShortcutGroup> groups =
+      BuildShortcutGroups(table, {});
+  const SettingsShortcutRow* row = RowOf(groups, kCommandIdNewWindow);
+  ASSERT_NE(nullptr, row);
+  ASSERT_EQ(1u, row->conflicts.size());
+  EXPECT_EQ(37000, row->conflicts[0].command_id);
+  EXPECT_EQ((std::vector<SettingsKeycap>{Cap('F', true, false, false, "F")}),
+            row->conflicts[0].keys);
+  // Both directions: Find's row lists New Window.
+  EXPECT_EQ((std::vector<int>{kCommandIdNewWindow}),
+            ConflictIds(groups, 37000));
+}
+
+TEST(ShortcutPaneTest, AFixedAndAnEditingKeyConflict) {
+  ShortcutTable table(ExportRows());
+  table.SetOverrides({{kCommandIdNewWindow, Custom('Q', kC)}});
+  EXPECT_EQ((std::vector<int>{kCommandIdQuit}),
+            ConflictIds(BuildShortcutGroups(table, {}), kCommandIdNewWindow));
+  table.SetOverrides({{kCommandIdNewWindow, Custom('C', kC)}});
+  EXPECT_EQ((std::vector<int>{50150}),
+            ConflictIds(BuildShortcutGroups(table, {}), kCommandIdNewWindow));
+}
+
+TEST(ShortcutPaneTest, EveryAliasTakesPart) {
+  ShortcutTable table(ExportRows());
+  table.SetOverrides({{kCommandIdNewWindow, Custom(0x74, 0)}});  // F5
+  const std::vector<SettingsShortcutGroup> groups =
+      BuildShortcutGroups(table, {});
+  EXPECT_EQ((std::vector<int>{kCommandIdReload}),
+            ConflictIds(groups, kCommandIdNewWindow));
+  EXPECT_EQ((std::vector<int>{kCommandIdNewWindow}),
+            ConflictIds(groups, kCommandIdReload));
+}
+
+TEST(ShortcutPaneTest, AnAbsentSpaceOwnsNothing) {
+  ShortcutTable table(ExportRows());
+  table.SetOverrides({{kCommandIdNewWindow, Custom('3', kC)}});
+  // Two Spaces: Space 3 does not exist, and Select Tab 3 (34020) lost
+  // Ctrl+3 to the client's row.
+  EXPECT_TRUE(
+      ConflictIds(BuildShortcutGroups(table, {"A", "B"}), kCommandIdNewWindow)
+          .empty());
+  EXPECT_EQ((std::vector<int>{kCommandIdSelectSpace0 + 2}),
+            ConflictIds(BuildShortcutGroups(table, {"A", "B", "C"}),
+                        kCommandIdNewWindow));
+}
+
+TEST(ShortcutPaneTest, NoRowConflictsAtTheDefaults) {
+  const ShortcutTable table(ExportRows());
+  const std::vector<SettingsShortcutGroup> groups =
+      BuildShortcutGroups(table, NineSpaces());
+  int rows = 0;
+  for (const SettingsShortcutGroup& group : groups) {
+    for (const SettingsShortcutRow& row : group.rows) {
+      EXPECT_TRUE(row.conflicts.empty()) << row.command_id;
+      ++rows;
+    }
+  }
+  EXPECT_GT(rows, 40);
+  // Save Page (35004) and Select Tab 1 (34018) are no owners of the keys the
+  // client took.
+  EXPECT_TRUE(ConflictIds(groups, kCommandIdToggleSidebar).empty());
+  EXPECT_TRUE(ConflictIds(groups, kCommandIdSelectSpace0).empty());
+}
+
+TEST(ShortcutPaneTest, AKeyAClientDefaultTookIsNoChromiumOwner) {
+  ShortcutTable table(ExportRows());
+  table.SetOverrides({{kCommandIdNewWindow, Custom('S', kC)}});
+  EXPECT_EQ((std::vector<int>{kCommandIdToggleSidebar}),
+            ConflictIds(BuildShortcutGroups(table, {}), kCommandIdNewWindow));
+  table.SetOverrides({{kCommandIdNewWindow, Custom('S', kC)},
+                      {kCommandIdToggleSidebar, Custom('S', kC | kA)}});
+  EXPECT_TRUE(
+      ConflictIds(BuildShortcutGroups(table, {}), kCommandIdNewWindow).empty());
+}
+
+TEST(ShortcutPaneTest, ACustomKeyStillConflictsWithChromiumsCommand) {
+  ShortcutTable table(ExportRows());
+  table.SetOverrides({{kCommandIdNewWindow, Custom('P', kC)}});
+  EXPECT_EQ((std::vector<int>{kCommandIdPrint}),
+            ConflictIds(BuildShortcutGroups(table, {}), kCommandIdNewWindow));
+}
+
+TEST(ShortcutPaneTest, OwnersComeInIdOrderEachWithItsSharedKeys) {
+  ShortcutTable table(ExportRows());
+  // Find moved onto the key of New Window and Reload both: Ctrl+N then.
+  table.SetOverrides({{kCommandIdFind, Custom('N', kC)}});
+  const std::vector<SettingsShortcutGroup> groups =
+      BuildShortcutGroups(table, {});
+  EXPECT_EQ((std::vector<int>{kCommandIdNewWindow}),
+            ConflictIds(groups, kCommandIdFind));
+  const SettingsShortcutRow* row = RowOf(groups, kCommandIdFind);
+  ASSERT_NE(nullptr, row);
+  EXPECT_EQ((std::vector<SettingsKeycap>{Cap('N', true, false, false, "N")}),
+            row->conflicts[0].keys);
+}
+
+TEST(ShortcutPaneTest, TheReadOnlyListLeavesOutKeysTheClientTook) {
+  const ShortcutTable table(ExportRows());
+  const std::vector<SettingsReservedShortcut> lines =
+      BuildReservedShortcuts(table, NineSpaces());
+  // Save Page: its key is the sidebar's.
+  EXPECT_EQ(nullptr, LineOf(lines, 35004));
+  // Select Tab 1 keeps Alt+1 and loses Ctrl+1; the last tab likewise.
+  const SettingsReservedShortcut* tab1 = LineOf(lines, 34018);
+  ASSERT_NE(nullptr, tab1);
+  EXPECT_EQ((std::vector<SettingsKeycap>{Cap('1', false, false, true, "1")}),
+            tab1->keys);
+  EXPECT_FALSE(tab1->conflicts);
+  const SettingsReservedShortcut* last = LineOf(lines, 34026);
+  ASSERT_NE(nullptr, last);
+  EXPECT_EQ((std::vector<SettingsKeycap>{Cap('9', false, false, true, "9")}),
+            last->keys);
+  // The F12 toggle is listed, Quit and the editing commands are not, and a
+  // command of the list's rows never is.
+  const SettingsReservedShortcut* f12 = LineOf(lines, kCommandIdToggleDevTools);
+  ASSERT_NE(nullptr, f12);
+  EXPECT_EQ(
+      (std::vector<SettingsKeycap>{Cap(0x7B, false, false, false, "F12")}),
+      f12->keys);
+  EXPECT_EQ(nullptr, LineOf(lines, kCommandIdQuit));
+  EXPECT_EQ(nullptr, LineOf(lines, 50150));
+  EXPECT_EQ(nullptr, LineOf(lines, kCommandIdFind));
+  EXPECT_EQ(nullptr, LineOf(lines, kCommandIdPrint));
+  EXPECT_EQ(nullptr, LineOf(lines, kCommandIdNewTab));
+  // In id order.
+  for (size_t i = 1; i < lines.size(); ++i) {
+    EXPECT_LT(lines[i - 1].command_id, lines[i].command_id);
+  }
+}
+
+TEST(ShortcutPaneTest, AReadOnlyLineConflictsOnAnyOfItsKeys) {
+  std::vector<ChromiumAccelerator> rows = ExportRows();
+  rows.push_back({60001, {'K', kC}, false});
+  rows.push_back({60001, {'K', kA}, false});
+  rows.push_back({60002, {'M', kA}, false});
+  rows.push_back({60003, {'M', kA}, false});
+  ShortcutTable table(rows);
+  std::vector<SettingsReservedShortcut> lines =
+      BuildReservedShortcuts(table, {});
+  // Two commands of Chromium's on Alt+M: both listed, both conflict.
+  ASSERT_NE(nullptr, LineOf(lines, 60002));
+  ASSERT_NE(nullptr, LineOf(lines, 60003));
+  EXPECT_TRUE(LineOf(lines, 60002)->conflicts);
+  EXPECT_TRUE(LineOf(lines, 60003)->conflicts);
+  ASSERT_NE(nullptr, LineOf(lines, 60001));
+  EXPECT_FALSE(LineOf(lines, 60001)->conflicts);
+  // New Window takes Ctrl+K: that key of 60001 runs the client's command, the
+  // line keeps Alt+K, and it conflicts on the key it lost as well.
+  table.SetOverrides({{kCommandIdNewWindow, Custom('K', kC)}});
+  lines = BuildReservedShortcuts(table, {});
+  EXPECT_EQ((std::vector<SettingsKeycap>{Cap('K', false, false, true, "K")}),
+            LineOf(lines, 60001)->keys);
+  EXPECT_TRUE(LineOf(lines, 60001)->conflicts);
+  EXPECT_EQ((std::vector<int>{60001}),
+            ConflictIds(BuildShortcutGroups(table, {}), kCommandIdNewWindow));
 }
 
 }  // namespace

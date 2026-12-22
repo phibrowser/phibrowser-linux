@@ -1628,6 +1628,26 @@ base::DictValue KeycapMember(const SettingsKeycap& keycap) {
       .Set("key", keycap.key);
 }
 
+base::ListValue KeycapsMember(const std::vector<SettingsKeycap>& keys) {
+  base::ListValue list;
+  for (const SettingsKeycap& key : keys) {
+    list.Append(KeycapMember(key));
+  }
+  return list;
+}
+
+base::ListValue ReservedShortcutsMember(
+    const std::vector<SettingsReservedShortcut>& lines) {
+  base::ListValue list;
+  for (const SettingsReservedShortcut& line : lines) {
+    list.Append(base::DictValue()
+                    .Set("command_id", line.command_id)
+                    .Set("keys", KeycapsMember(line.keys))
+                    .Set("conflicts", line.conflicts));
+  }
+  return list;
+}
+
 base::ListValue ShortcutsMember(
     const std::vector<SettingsShortcutGroup>& groups) {
   base::ListValue list;
@@ -1647,6 +1667,15 @@ base::ListValue ShortcutsMember(
       }
       member.Set("aliases", std::move(aliases));
       member.Set("overridden", row.overridden);
+      if (!row.conflicts.empty()) {
+        base::ListValue conflicts;
+        for (const SettingsShortcutConflict& conflict : row.conflicts) {
+          conflicts.Append(base::DictValue()
+                               .Set("command_id", conflict.command_id)
+                               .Set("keys", KeycapsMember(conflict.keys)));
+        }
+        member.Set("conflicts", std::move(conflicts));
+      }
       if (!row.space_name.empty()) {
         member.Set("space_name", row.space_name);
       }
@@ -1731,6 +1760,10 @@ std::string MakeSettingsState(const SettingsView& view) {
   }
   if (!view.shortcuts.empty()) {
     state.Set("shortcuts", ShortcutsMember(view.shortcuts));
+  }
+  if (!view.shortcuts_reserved.empty()) {
+    state.Set("shortcuts_reserved",
+              ReservedShortcutsMember(view.shortcuts_reserved));
   }
   if (view.shortcut_key) {
     const phi_framework::PhiShellChord& chord = *view.shortcut_key;

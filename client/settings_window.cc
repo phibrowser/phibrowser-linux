@@ -287,6 +287,7 @@ void SettingsWindow::Send() {
     }
     view.default_space = actions_->DefaultSpaceId();
     view.shortcuts = actions_->ShortcutGroups();
+    view.shortcuts_reserved = actions_->ReservedShortcuts();
     // Read every time: Mac re-reads it at each change (ShortcutsViewModel
     // .swift:221-230).
     view.shortcuts_load_failed = actions_->ShortcutsLoadFailed();

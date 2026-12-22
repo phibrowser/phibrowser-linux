@@ -10,7 +10,13 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from 'react';
-import type { SettingsHost, ShortcutGroup, ShortcutKeycap, ShortcutRow } from './host';
+import type {
+  ReservedShortcut,
+  SettingsHost,
+  ShortcutGroup,
+  ShortcutKeycap,
+  ShortcutRow,
+} from './host';
 import { ConfirmDelete } from './ConfirmDelete';
 import { t } from './i18n';
 import { actionOfEvent, actionOfTakenKey, type RecorderAction } from './shortcut-recorder';
@@ -18,8 +24,10 @@ import {
   keyText,
   keycapTokens,
   listedGroups,
+  listedReserved,
   modifierTokens,
   visibleGroups,
+  visibleReserved,
   type ListedRow,
   type ShortcutFilter,
 } from './shortcuts-model';
@@ -29,16 +37,18 @@ const ALL: ShortcutFilter = { kind: 'all' };
 /**
  * The filter button and its menu (Mac ShortcutsSearchSection.swift:39-87): an
  * icon button, marked while the choice is not All, and the page's own menu of
- * radio items: All, Customized, a separator, then the groups. The conflict
- * and read-only items have no data on Linux yet.
+ * radio items: All, Customized, Conflicting, a separator, the groups, then the
+ * read-only section's title when it has lines.
  */
 function FilterMenu({
   filter,
   groups,
+  hasReserved,
   onChoose,
 }: {
   readonly filter: ShortcutFilter;
   readonly groups: readonly { readonly id: string; readonly title: string }[];
+  readonly hasReserved: boolean;
   readonly onChoose: (filter: ShortcutFilter) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -112,6 +122,11 @@ function FilterMenu({
             { kind: 'customized' },
             filter.kind === 'customized',
           )}
+          {item(
+            t('settings.shortcuts.filter.conflicting'),
+            { kind: 'conflicting' },
+            filter.kind === 'conflicting',
+          )}
           <div role="separator" className="shortcut-menu-separator" />
           {groups.map((group) =>
             item(
@@ -120,6 +135,12 @@ function FilterMenu({
               filter.kind === 'group' && filter.id === group.id,
             ),
           )}
+          {hasReserved &&
+            item(
+              t('settings.shortcuts.reservedSection'),
+              { kind: 'reserved' },
+              filter.kind === 'reserved',
+            )}
         </div>
       )}
     </div>
@@ -158,6 +179,16 @@ function KeyCaps({ row, held }: { readonly row: ShortcutRow; readonly held: Held
   );
 }
 
+/** The orange triangle of a conflict (Mac exclamationmark.triangle.fill). */
+function WarningMark() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true" className="shortcut-warning-icon">
+      <path d="M8 1.5L15 14H1L8 1.5z" />
+      <path d="M8 6v4M8 11.7v.1" className="shortcut-warning-sign" />
+    </svg>
+  );
+}
+
 const rowText = (row: ShortcutRow) =>
   row.key ? keyText(row.key) : t('settings.shortcuts.unassignedPlaceholder');
 
@@ -168,6 +199,7 @@ function Detail({
   canRecord,
   onRecord,
   onReset,
+  onJump,
 }: {
   readonly listed: ListedRow;
   /** The held modifiers while the row is recorded, else null. */
@@ -177,6 +209,8 @@ function Detail({
   readonly canRecord: boolean;
   readonly onRecord: () => void;
   readonly onReset: () => void;
+  /** Select the row of a conflicting command. */
+  readonly onJump: (commandId: number) => void;
 }) {
   const { row } = listed;
   return (
@@ -205,6 +239,37 @@ function Detail({
       <hr className="shortcut-divider" />
       <h2 className="shortcut-detail-title">{listed.title}</h2>
       <p className="shortcut-detail-description">{listed.description}</p>
+      {listed.conflicts.length > 0 && (
+        <div className="shortcut-conflicts">
+          <p className="shortcut-conflicts-heading">
+            <WarningMark />
+            {t('settings.shortcuts.detail.conflicts')}
+          </p>
+          {listed.conflicts.map((conflict) => (
+            <div key={conflict.commandId} className="shortcut-conflict">
+              <span className="shortcut-conflict-text">
+                <span className="shortcut-conflict-name">{conflict.name}</span>
+                <span className="shortcut-conflict-keys">{conflict.keys}</span>
+              </span>
+              {conflict.target && (
+                <button
+                  type="button"
+                  className="shortcut-conflict-jump"
+                  aria-label={t('settings.shortcuts.detail.goToCommand', conflict.name)}
+                  title={t('settings.shortcuts.detail.goToCommand', conflict.name)}
+                  onClick={() => {
+                    onJump(conflict.commandId);
+                  }}
+                >
+                  <svg viewBox="0 0 16 16" aria-hidden="true" className="shortcut-conflict-arrow">
+                    <path d="M5 11l6-6M6 5h5v5" />
+                  </svg>
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
       <hr className="shortcut-divider" />
       <button
         type="button"
@@ -255,11 +320,14 @@ function StatusLine({
 export function ShortcutsPane({
   host,
   shortcuts,
+  reserved,
   loadFailed,
   customizedFromUnassigned,
 }: {
   readonly host: SettingsHost;
   readonly shortcuts: readonly ShortcutGroup[];
+  /** The read-only section's lines, empty when it has none. */
+  readonly reserved: readonly ReservedShortcut[];
   /** The saved shortcuts could not be read: nothing is recorded (Mac canEdit). */
   readonly loadFailed: boolean;
   /**
@@ -285,6 +353,11 @@ export function ShortcutsPane({
 
   const listed = useMemo(() => listedGroups(shortcuts), [shortcuts]);
   const visible = useMemo(() => visibleGroups(listed, filter, query), [listed, filter, query]);
+  const listedLines = useMemo(() => listedReserved(reserved, shortcuts), [reserved, shortcuts]);
+  const visibleLines = useMemo(
+    () => visibleReserved(listedLines, filter, query),
+    [listedLines, filter, query],
+  );
   const rows = visible.flatMap((group) => group.rows);
   const current = rows.find((r) => r.row.commandId === selectedId) ?? rows[0] ?? null;
 
@@ -303,6 +376,14 @@ export function ShortcutsPane({
     setSelectedId(id);
     setRecordingId(null);
     setMessage(null);
+  };
+  // A jump to a row the filter or the search hides shows everything first.
+  const jump = (id: number) => {
+    if (!rows.some((r) => r.row.commandId === id)) {
+      setFilter(ALL);
+      setQuery('');
+    }
+    select(id);
   };
   const startRecording = (id: number) => {
     setSelectedId(id);
@@ -481,6 +562,7 @@ export function ShortcutsPane({
         <FilterMenu
           filter={filter}
           groups={listed.map((g) => ({ id: g.id, title: g.title }))}
+          hasReserved={listedLines.length > 0}
           onChoose={(value) => {
             setRecordingId(null);
             setFilter(value);
@@ -536,63 +618,94 @@ export function ShortcutsPane({
       )}
       <div className="shortcuts-body">
         <section className="profile-list-card shortcuts-list-card">
-          {visible.length === 0 ? (
+          {visible.length === 0 && visibleLines.length === 0 ? (
             <p className="shortcuts-empty">{t('settings.shortcuts.searchResults.emptyMessage')}</p>
           ) : (
-            <div
-              ref={listRef}
-              className="profile-list shortcuts-list"
-              role="listbox"
-              tabIndex={0}
-              aria-label={t('settings.shortcuts.sectionTitle')}
-              onKeyDown={onListKey}
-            >
-              {visible.map((group) => (
+            <div className="profile-list shortcuts-list">
+              {visible.length > 0 && (
                 <div
-                  key={group.id}
-                  role="group"
-                  aria-label={group.title}
-                  className="shortcut-group"
+                  ref={listRef}
+                  className="shortcuts-listbox"
+                  role="listbox"
+                  tabIndex={0}
+                  aria-label={t('settings.shortcuts.sectionTitle')}
+                  onKeyDown={onListKey}
                 >
-                  <p className="shortcut-group-title" aria-hidden="true">
-                    {group.title}
-                  </p>
-                  {group.rows.map((item) => (
-                    // The listbox owns the keyboard (arrows), as a listbox does.
-                    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus
+                  {visible.map((group) => (
                     <div
-                      key={item.row.commandId}
-                      ref={(element) => {
-                        if (element) optionRefs.current.set(item.row.commandId, element);
-                        else optionRefs.current.delete(item.row.commandId);
-                      }}
-                      role="option"
-                      aria-selected={item.row.commandId === currentId}
-                      className="profile-row shortcut-row"
-                      onClick={() => {
-                        select(item.row.commandId);
-                        listRef.current?.focus();
-                      }}
+                      key={group.id}
+                      role="group"
+                      aria-label={group.title}
+                      className="shortcut-group"
                     >
-                      <span className="shortcut-row-title">{item.title}</span>
-                      {/* A press here records; the list keeps the arrows. */}
-                      <button
-                        type="button"
-                        tabIndex={-1}
-                        className="shortcut-row-key"
-                        disabled={loadFailed}
-                        title={t('settings.shortcuts.detail.recordHelp')}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          startRecording(item.row.commandId);
-                        }}
-                      >
-                        {rowText(item.row)}
-                      </button>
+                      <p className="shortcut-group-title" aria-hidden="true">
+                        {group.title}
+                      </p>
+                      {group.rows.map((item) => (
+                        // The listbox owns the keyboard (arrows), as a listbox does.
+                        // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus
+                        <div
+                          key={item.row.commandId}
+                          ref={(element) => {
+                            if (element) optionRefs.current.set(item.row.commandId, element);
+                            else optionRefs.current.delete(item.row.commandId);
+                          }}
+                          role="option"
+                          aria-selected={item.row.commandId === currentId}
+                          className="profile-row shortcut-row"
+                          onClick={() => {
+                            select(item.row.commandId);
+                            listRef.current?.focus();
+                          }}
+                        >
+                          <span className="shortcut-row-title">{item.title}</span>
+                          {item.conflicts.length > 0 && (
+                            <span
+                              role="img"
+                              className="shortcut-conflict-mark"
+                              aria-label={item.conflicts.map((c) => c.name).join(', ')}
+                              title={item.conflicts.map((c) => c.name).join(', ')}
+                            >
+                              <WarningMark />
+                            </span>
+                          )}
+                          {/* A press here records; the list keeps the arrows. */}
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            className="shortcut-row-key"
+                            disabled={loadFailed}
+                            title={t('settings.shortcuts.detail.recordHelp')}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              startRecording(item.row.commandId);
+                            }}
+                          >
+                            {rowText(item.row)}
+                          </button>
+                        </div>
+                      ))}
                     </div>
                   ))}
                 </div>
-              ))}
+              )}
+              {visibleLines.length > 0 && (
+                <div
+                  role="group"
+                  aria-label={t('settings.shortcuts.reservedSection')}
+                  className="shortcut-reserved"
+                >
+                  <p className="shortcut-reserved-title" aria-hidden="true">
+                    {t('settings.shortcuts.reservedSection')}
+                  </p>
+                  {visibleLines.map((line) => (
+                    <div key={line.commandId} className="shortcut-reserved-row">
+                      <span className="shortcut-reserved-name">{line.name}</span>
+                      <span className="shortcut-reserved-keys">{line.keys}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </section>
@@ -612,6 +725,7 @@ export function ShortcutsPane({
                 setSaveFailed(false);
                 host.resetShortcut(current.row.commandId);
               }}
+              onJump={jump}
             />
           ) : (
             <p className="shortcuts-empty">{t('settings.shortcuts.detail.empty')}</p>

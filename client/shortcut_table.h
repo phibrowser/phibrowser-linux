@@ -96,6 +96,13 @@ inline constexpr int kCommandIdZoomMinus = 38003;
 inline constexpr int kCommandIdTaskManager = 40006;
 inline constexpr int kCommandIdClearBrowsingData = 40013;
 
+// A command with keys that only show in the Shortcuts pane's read-only
+// section.
+struct ReadOnlyBinding {
+  int id = 0;
+  std::vector<phi_framework::PhiShellChord> keys;
+};
+
 class ShortcutTable {
  public:
   // The defaults alone: no override and no row of Chromium's.
@@ -147,6 +154,19 @@ class ShortcutTable {
   // The ids of every command that has `chord` among its keys, the fixed
   // ones and the editing commands included, smallest first.
   std::vector<int> OwnersOf(phi_framework::PhiShellChord chord) const;
+  // Whether `id` is a command of Chromium's export that owns `chord` only
+  // through Chromium's own table, and `chord` is a default key of one of the
+  // client's rows: the client's row takes that key for good, as Mac's
+  // framework drops the Chromium bindings Phi's defaults replace. A key the
+  // user gave the command is no such binding.
+  bool ClientReplacesChromiumBinding(phi_framework::PhiShellChord chord,
+                                     int id) const;
+  // The commands the Shortcuts pane lists read-only, smallest id first: the
+  // commands of Chromium's export that have no row, each with the keys that
+  // run it when pressed (a key that runs one of the client's commands or
+  // nothing is left out), and the client's fixed commands but Quit, with all
+  // their keys. A command left with no key is not in the list.
+  std::vector<ReadOnlyBinding> ReadOnlyBindings() const;
 
  private:
   struct Answer {

@@ -23,6 +23,8 @@ import {
   type ProfileSummary,
   type SearchEngine,
   type SettingsSpace,
+  type ReservedShortcut,
+  type ShortcutConflict,
   type ShortcutGroup,
   type ShortcutKey,
   type ShortcutKeycap,
@@ -1088,6 +1090,40 @@ function keycapOf(raw: unknown): ShortcutKeycap | null {
   return { ...key, key: raw['key'] };
 }
 
+/** The keycaps of an array; anything in it that is no keycap is dropped. */
+function keycapsOf(raw: unknown): ShortcutKeycap[] {
+  const keycaps: ShortcutKeycap[] = [];
+  for (const item of Array.isArray(raw) ? (raw as unknown[]) : []) {
+    const keycap = keycapOf(item);
+    if (keycap) keycaps.push(keycap);
+  }
+  return keycaps;
+}
+
+/** A row's "conflicts": an entry without a numeric command id is skipped. */
+function conflictsOf(raw: unknown): ShortcutConflict[] {
+  const conflicts: ShortcutConflict[] = [];
+  for (const item of Array.isArray(raw) ? (raw as unknown[]) : []) {
+    if (!isRecord(item) || typeof item['command_id'] !== 'number') continue;
+    conflicts.push({ commandId: item['command_id'], keys: keycapsOf(item['keys']) });
+  }
+  return conflicts;
+}
+
+/** "shortcuts_reserved": empty when absent or no array; a line without a command id is skipped. */
+function reservedShortcutsOf(raw: unknown): ReservedShortcut[] {
+  const lines: ReservedShortcut[] = [];
+  for (const item of Array.isArray(raw) ? (raw as unknown[]) : []) {
+    if (!isRecord(item) || typeof item['command_id'] !== 'number') continue;
+    lines.push({
+      commandId: item['command_id'],
+      keys: keycapsOf(item['keys']),
+      conflicts: item['conflicts'] === true,
+    });
+  }
+  return lines;
+}
+
 /**
  * "shortcuts": empty when absent or no array. A group without an id is
  * skipped, so is a row without a numeric command id, and a key or alias that
@@ -1112,6 +1148,7 @@ function shortcutsOf(raw: unknown): ShortcutGroup[] {
         key: keycapOf(row['key']),
         aliases,
         overridden: row['overridden'] === true,
+        conflicts: conflictsOf(row['conflicts']),
         spaceName: typeof row['space_name'] === 'string' ? row['space_name'] : '',
       });
     }
@@ -1423,6 +1460,7 @@ export function parseSettingsState(raw: unknown): SettingsState | null {
     contentBlocking: contentBlockingOf(value['content_blocking']),
     contentBlockingAdd,
     shortcuts: shortcutsOf(value['shortcuts']),
+    shortcutsReserved: reservedShortcutsOf(value['shortcuts_reserved']),
     shortcutKey: shortcutKeyOf(value['shortcut_key']),
     shortcutSaveFailed: value['shortcut_save_failed'] === true,
     shortcutsLoadFailed: value['shortcuts_load_failed'] === true,

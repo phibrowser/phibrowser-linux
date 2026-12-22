@@ -452,6 +452,7 @@ export function SettingsApp({ host }: { readonly host: SettingsHost }) {
           <ShortcutsPane
             host={host}
             shortcuts={state.shortcuts}
+            reserved={state.shortcutsReserved}
             loadFailed={state.shortcutsLoadFailed}
             customizedFromUnassigned={customizedFromUnassigned}
           />

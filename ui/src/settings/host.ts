@@ -192,6 +192,23 @@ export interface ShortcutKeycap {
 /** A recorded key as the client stores it. */
 export type ShortcutKey = Omit<ShortcutKeycap, 'key'>;
 
+/** Another command that has one of a row's keys, with the keys they share. */
+export interface ShortcutConflict {
+  readonly commandId: number;
+  readonly keys: readonly ShortcutKeycap[];
+}
+
+/**
+ * A line of the Shortcuts pane's read-only section: a command that has keys
+ * but no row, with the keys that run it.
+ */
+export interface ReservedShortcut {
+  readonly commandId: number;
+  readonly keys: readonly ShortcutKeycap[];
+  /** One of its keys is shared with another command. */
+  readonly conflicts: boolean;
+}
+
 /** A command's row of the Shortcuts pane. */
 export interface ShortcutRow {
   /** Mac's command id (Chromium's number for a Chromium command, 90000 and up for Phi's own). */
@@ -202,6 +219,8 @@ export interface ShortcutRow {
   readonly aliases: readonly ShortcutKeycap[];
   /** The user changed the command's key or disabled it. */
   readonly overridden: boolean;
+  /** The other commands that have one of its keys, by command id. */
+  readonly conflicts: readonly ShortcutConflict[];
   /** On a "Go to Space" row, the Space's name; "" on any other. */
   readonly spaceName: string;
 }
@@ -758,6 +777,8 @@ export interface SettingsState {
   readonly contentBlockingAdd: ContentBlockingAddAnswer | null;
   /** The Shortcuts pane's groups, in Mac's order; empty until the client has said. */
   readonly shortcuts: readonly ShortcutGroup[];
+  /** The Shortcuts pane's read-only section, by command id; empty when it has no line. */
+  readonly shortcutsReserved: readonly ReservedShortcut[];
   /**
    * Set in the one state that follows a key the window took before the page
    * saw it, while the page records a shortcut; null in every other state.
@@ -1135,6 +1156,7 @@ export const INITIAL_STATE: SettingsState = {
   contentBlocking: null,
   contentBlockingAdd: null,
   shortcuts: [],
+  shortcutsReserved: [],
   shortcutKey: null,
   shortcutSaveFailed: false,
   shortcutsLoadFailed: false,

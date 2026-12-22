@@ -596,6 +596,8 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // The Shortcuts pane's groups: the shortcut table's keys and the listed
   // Spaces' names (stored Spaces, then Incognito ones).
   std::vector<SettingsShortcutGroup> ShortcutGroupsForSettings() const;
+  // The pane's read-only section (the same table and Spaces).
+  std::vector<SettingsReservedShortcut> ReservedShortcutsForSettings() const;
   // The Spaces pane's icon and colour: the strip's own
   // SetSpaceIcon / SetSpaceTheme with their rules (private members).
   void SetSpaceIconForSettings(const std::string& space_id,

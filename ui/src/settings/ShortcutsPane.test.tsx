@@ -12,6 +12,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it } from 'vitest';
 import { FakeSettingsHost } from './fake-host';
 import type {
+  ReservedShortcut,
   SettingsState,
   ShortcutGroup,
   ShortcutKeycap,
@@ -53,6 +54,7 @@ const row = (commandId: number, key: ShortcutKeycap | null, rest: Partial<Shortc
   key,
   aliases: [],
   overridden: false,
+  conflicts: [],
   spaceName: '',
   ...rest,
 });
@@ -332,13 +334,14 @@ describe('filter', () => {
         : g,
   );
 
-  it('lists All, Customized, then the groups, with the choice ticked', () => {
+  it('lists All, Customized, Conflicting, then the groups, with the choice ticked', () => {
     open();
     fireEvent.click(filterButton());
     const items = screen.getAllByRole('menuitemradio');
     expect(items.map((i) => i.textContent)).toEqual([
       'All Shortcuts',
       'Customized Shortcuts',
+      'Conflicting Shortcuts',
       'App',
       'File',
       'Edit',
@@ -347,6 +350,7 @@ describe('filter', () => {
     ]);
     expect(items.map((i) => i.getAttribute('aria-checked'))).toEqual([
       'true',
+      'false',
       'false',
       'false',
       'false',
@@ -777,5 +781,206 @@ describe('Reset All to Defaults and an unreadable file', () => {
       host.set({ shortcutsLoadFailed: false });
     });
     expect(screen.queryByText(SAVE_FAILED)).toBeNull();
+  });
+});
+
+describe('conflicts and the read-only section', () => {
+  const ctrlT = cap('T', { ctrl: true });
+  // New Tab shares Ctrl+T with Reopen Closed Tab (a row) and Quit (no row);
+  // Reopen's own row lists New Tab.
+  const withConflicts = GROUPS.map((g) =>
+    g.id === 'file'
+      ? {
+          ...g,
+          rows: g.rows.map((r) =>
+            r.commandId === 34014
+              ? {
+                  ...r,
+                  conflicts: [
+                    { commandId: 34028, keys: [ctrlT, cap('G', { ctrl: true })] },
+                    { commandId: 34031, keys: [ctrlT] },
+                  ],
+                }
+              : r.commandId === 34028
+                ? { ...r, conflicts: [{ commandId: 34014, keys: [ctrlT] }] }
+                : r,
+          ),
+        }
+      : g,
+  );
+  const RESERVED: ReservedShortcut[] = [
+    { commandId: 35004, keys: [cap('S', { ctrl: true })], conflicts: false },
+    { commandId: 34018, keys: [cap('1', { alt: true }), cap('2', { alt: true })], conflicts: true },
+    { commandId: 40237, keys: [cap('F12')], conflicts: false },
+  ];
+  const filterButton = () => screen.getByRole('button', { name: 'Filter Shortcuts' });
+  const choose = (name: string) => {
+    fireEvent.click(filterButton());
+    fireEvent.click(screen.getByRole('menuitemradio', { name }));
+  };
+  const reservedSection = () =>
+    screen.getByRole('group', { name: 'Other active shortcuts (read-only)' });
+  const reservedLines = () =>
+    [...reservedSection().querySelectorAll('.shortcut-reserved-row')].map((line) => [
+      line.querySelector('.shortcut-reserved-name')?.textContent,
+      line.querySelector('.shortcut-reserved-keys')?.textContent,
+    ]);
+
+  it('shows no conflict list and no mark for a row that has no conflict', () => {
+    open({ shortcuts: withConflicts });
+    fireEvent.click(options()[0]!);
+    // The first row, Settings, has none.
+    expect(within(detail()).queryByText('This shortcut conflicts with:')).toBeNull();
+    expect(within(list()).queryAllByRole('img')).toHaveLength(2);
+  });
+
+  it('lists the owners with their keys in the detail, between the description and Reset', () => {
+    open({ shortcuts: withConflicts });
+    fireEvent.click(options()[1]!);
+    const box = detail();
+    expect(within(box).getByText('This shortcut conflicts with:')).toBeTruthy();
+    const lines = [...box.querySelectorAll('.shortcut-conflict')].map((line) => [
+      line.querySelector('.shortcut-conflict-name')?.textContent,
+      line.querySelector('.shortcut-conflict-keys')?.textContent,
+    ]);
+    expect(lines).toEqual([
+      ['Reopen Closed Tab', 'Ctrl+T, Ctrl+G'],
+      ['Quit Phi', 'Ctrl+T'],
+    ]);
+    const order = [
+      box.querySelector('.shortcut-detail-description'),
+      box.querySelector('.shortcut-conflicts'),
+      box.querySelector('.shortcut-reset'),
+    ];
+    expect(order[0]!.compareDocumentPosition(order[1]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(order[1]!.compareDocumentPosition(order[2]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
+  it('has a jump button for an owner that is a row, not for another, and it selects the row', () => {
+    open({ shortcuts: withConflicts });
+    fireEvent.click(options()[1]!);
+    expect(within(detail()).getAllByRole('button', { name: /^Go to / })).toHaveLength(1);
+    fireEvent.click(within(detail()).getByRole('button', { name: 'Go to Reopen Closed Tab' }));
+    expect(selected()).toEqual(['Reopen Closed Tab']);
+    // That row lists New Tab in turn.
+    const names = [...detail().querySelectorAll('.shortcut-conflict-name')].map(
+      (n) => n.textContent,
+    );
+    expect(names).toEqual(['New Tab']);
+  });
+
+  it('clears the filter and the search when the row to jump to is not shown', () => {
+    open({ shortcuts: withConflicts });
+    fireEvent.click(options()[1]!);
+    type('new tab');
+    expect(titles()).toEqual(['New Tab']);
+    fireEvent.click(within(detail()).getByRole('button', { name: 'Go to Reopen Closed Tab' }));
+    expect(field()).toHaveProperty('value', '');
+    expect(selected()).toEqual(['Reopen Closed Tab']);
+  });
+
+  it('marks a row with conflicts, the tooltip names the owners', () => {
+    open({ shortcuts: withConflicts });
+    const mark = within(options()[1]!).getByRole('img', {
+      name: 'Reopen Closed Tab, Quit Phi',
+    });
+    expect(mark.getAttribute('title')).toBe('Reopen Closed Tab, Quit Phi');
+    expect(within(options()[2]!).getByRole('img', { name: 'New Tab' })).toBeTruthy();
+    expect(within(options()[0]!).queryByRole('img')).toBeNull();
+  });
+
+  it('adds Conflicting Shortcuts after Customized and shows only the rows with conflicts', () => {
+    open({ shortcuts: withConflicts });
+    fireEvent.click(filterButton());
+    expect(screen.getAllByRole('menuitemradio').map((i) => i.textContent)).toEqual([
+      'All Shortcuts',
+      'Customized Shortcuts',
+      'Conflicting Shortcuts',
+      'App',
+      'File',
+      'Edit',
+      'View',
+      'Spaces',
+    ]);
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Conflicting Shortcuts' }));
+    expect(titles()).toEqual(['New Tab', 'Reopen Closed Tab']);
+    expect(filterButton().getAttribute('data-active')).toBe('true');
+  });
+
+  it('has no read-only item and no section while the client sends no line', () => {
+    open({ shortcuts: withConflicts });
+    fireEvent.click(filterButton());
+    expect(screen.queryByRole('menuitemradio', { name: /read-only/ })).toBeNull();
+    expect(screen.queryByRole('group', { name: /read-only/ })).toBeNull();
+  });
+
+  it('shows the section after the groups, its lines not selectable', () => {
+    open({ shortcuts: withConflicts, shortcutsReserved: RESERVED });
+    expect(reservedLines()).toEqual([
+      ['Save Page', 'Ctrl+S'],
+      ['Select Tab 1', 'Alt+1, Alt+2'],
+      ['Reserved browser shortcut', 'F12'],
+    ]);
+    expect(within(reservedSection()).queryAllByRole('option')).toHaveLength(0);
+    expect(options()).toHaveLength(titles().length);
+    const section = reservedSection();
+    const lastGroup = [...list().querySelectorAll('[role="group"]')].pop()!;
+    expect(
+      lastGroup.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // Pressing a line selects nothing.
+    const before = selected();
+    fireEvent.click(section.querySelector('.shortcut-reserved-row')!);
+    expect(selected()).toEqual(before);
+  });
+
+  it('ends the filter menu with the section\u2019s title and shows that section alone', () => {
+    open({ shortcuts: withConflicts, shortcutsReserved: RESERVED });
+    fireEvent.click(filterButton());
+    const items = screen.getAllByRole('menuitemradio').map((i) => i.textContent);
+    expect(items.at(-1)).toBe('Other active shortcuts (read-only)');
+    fireEvent.click(
+      screen.getByRole('menuitemradio', { name: 'Other active shortcuts (read-only)' }),
+    );
+    expect(screen.queryAllByRole('option')).toHaveLength(0);
+    expect(reservedLines()).toHaveLength(3);
+    expect(within(detail()).getByText('Select a shortcut to view its details.')).toBeTruthy();
+  });
+
+  it('shows the lines that conflict under Conflicting Shortcuts', () => {
+    open({ shortcuts: withConflicts, shortcutsReserved: RESERVED });
+    choose('Conflicting Shortcuts');
+    expect(titles()).toEqual(['New Tab', 'Reopen Closed Tab']);
+    expect(reservedLines()).toEqual([['Select Tab 1', 'Alt+1, Alt+2']]);
+  });
+
+  it('hides the section under Customized and a group', () => {
+    open({ shortcuts: withConflicts, shortcutsReserved: RESERVED });
+    choose('Customized Shortcuts');
+    expect(screen.queryByRole('group', { name: /read-only/ })).toBeNull();
+    choose('File');
+    expect(screen.queryByRole('group', { name: /read-only/ })).toBeNull();
+  });
+
+  it('searches the lines by name and by keys', () => {
+    open({ shortcuts: withConflicts, shortcutsReserved: RESERVED });
+    type('save');
+    expect(reservedLines()).toEqual([['Save Page', 'Ctrl+S']]);
+    type('alt 2');
+    expect(reservedLines()).toEqual([['Select Tab 1', 'Alt+1, Alt+2']]);
+    type('f12');
+    expect(reservedLines()).toEqual([['Reserved browser shortcut', 'F12']]);
+  });
+
+  it('says No Results only when no row and no line is left', () => {
+    open({ shortcuts: withConflicts, shortcutsReserved: RESERVED });
+    type('save');
+    expect(screen.queryByText('No Results')).toBeNull();
+    type('zzzz');
+    expect(screen.getByText('No Results')).toBeTruthy();
   });
 });

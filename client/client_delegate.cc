@@ -693,6 +693,10 @@ struct ClientDelegate::Account final
     return owner->shell_ ? owner->shell_->ShortcutGroupsForSettings()
                          : std::vector<SettingsShortcutGroup>();
   }
+  std::vector<SettingsReservedShortcut> ReservedShortcuts() const override {
+    return owner->shell_ ? owner->shell_->ReservedShortcutsForSettings()
+                         : std::vector<SettingsReservedShortcut>();
+  }
   void SetShortcut(int command_id,
                    const std::optional<ShortcutOverride>& state) override {
     owner->SetShortcutRequest(command_id, state);

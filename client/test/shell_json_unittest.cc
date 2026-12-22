@@ -1911,6 +1911,35 @@ TEST(ShellJsonTest, TheShortcutsLoadFailureIsWrittenOnlyWhileTrue) {
       JsonEq("true", Member(MakeSettingsState(view), "shortcuts_load_failed")));
 }
 
+TEST(ShellJsonTest,
+     ShortcutConflictsAndTheReadOnlyListAreWrittenWhileTheyExist) {
+  SettingsView view;
+  SettingsKeycap f;
+  f.vk = 'F';
+  f.ctrl = true;
+  f.key = "F";
+  SettingsShortcutRow row;
+  row.command_id = 34000;
+  view.shortcuts = {{"file", {row}}};
+  std::string state = MakeSettingsState(view);
+  EXPECT_EQ(Member(state, "shortcuts_reserved"), "(absent)");
+  EXPECT_EQ(state.find("conflicts"), std::string::npos);
+  view.shortcuts[0].rows[0].conflicts = {{37000, {f}}};
+  view.shortcuts_reserved = {{34018, {f}, true}};
+  state = MakeSettingsState(view);
+  const std::string key =
+      R"({"vk":70,"ctrl":true,"shift":false,"alt":false,"key":"F"})";
+  EXPECT_TRUE(JsonEq(
+      R"([{"id":"file","rows":[{"command_id":34000,"key":null,"aliases":[],)"
+      R"("overridden":false,"conflicts":[{"command_id":37000,"keys":[)" +
+          key + R"(]}]}]}])",
+      Member(state, "shortcuts")))
+      << state;
+  EXPECT_TRUE(JsonEq(
+      R"([{"command_id":34018,"keys":[)" + key + R"(],"conflicts":true}])",
+      Member(state, "shortcuts_reserved")));
+}
+
 TEST(ShellJsonTest, DropsAMalformedShortcutChange) {
   SettingsMessage m;
   for (const char* json : {

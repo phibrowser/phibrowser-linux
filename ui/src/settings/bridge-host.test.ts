@@ -35,6 +35,7 @@ describe('BridgeSettingsHost', () => {
       contentBlocking: null,
       contentBlockingAdd: null,
       shortcuts: [],
+      shortcutsReserved: [],
       shortcutKey: null,
       shortcutSaveFailed: false,
       shortcutsLoadFailed: false,

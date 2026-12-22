@@ -4397,6 +4397,15 @@ LinuxShellController::ShortcutGroupsForSettings() const {
   return BuildShortcutGroups(shortcuts_, names);
 }
 
+std::vector<SettingsReservedShortcut>
+LinuxShellController::ReservedShortcutsForSettings() const {
+  std::vector<std::string> names;
+  for (const SpaceInfo& space : space_model_.listed()) {
+    names.push_back(space.name);
+  }
+  return BuildReservedShortcuts(shortcuts_, names);
+}
+
 void LinuxShellController::OnProfileLoaded() {
   profile_loaded_ = true;
   if (opened_ || creating_) {

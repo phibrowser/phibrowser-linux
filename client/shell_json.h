@@ -941,14 +941,24 @@ struct SettingsKeycap {
 
   bool operator==(const SettingsKeycap&) const = default;
 };
+// Another command that has one of the keys of a row (or of a read-only
+// line): its Mac command id and the keys they share.
+struct SettingsShortcutConflict {
+  int command_id = 0;
+  std::vector<SettingsKeycap> keys;
+
+  bool operator==(const SettingsShortcutConflict&) const = default;
+};
 // A command's row in the Shortcuts pane: its Mac command id, its main key
-// (none when it has no key), the other keys, whether the user changed it
-// and, on a "Go to Space" row, the Space's name.
+// (none when it has no key), the other keys, whether the user changed it,
+// the other commands that share one of its keys and, on a "Go to Space" row,
+// the Space's name.
 struct SettingsShortcutRow {
   int command_id = 0;
   std::optional<SettingsKeycap> key;
   std::vector<SettingsKeycap> aliases;
   bool overridden = false;
+  std::vector<SettingsShortcutConflict> conflicts;
   std::string space_name;
 
   bool operator==(const SettingsShortcutRow&) const = default;
@@ -959,6 +969,16 @@ struct SettingsShortcutGroup {
   std::vector<SettingsShortcutRow> rows;
 
   bool operator==(const SettingsShortcutGroup&) const = default;
+};
+// A line of the Shortcuts pane's read-only section: a command that has no row
+// but keys that run it, with those keys and whether one of its keys is
+// shared with another command.
+struct SettingsReservedShortcut {
+  int command_id = 0;
+  std::vector<SettingsKeycap> keys;
+  bool conflicts = false;
+
+  bool operator==(const SettingsReservedShortcut&) const = default;
 };
 struct SettingsView {
   bool signed_in = false;  // "account": "signedIn" or "guest"
@@ -993,6 +1013,8 @@ struct SettingsView {
   std::optional<SettingsContentBlocking> content_blocking;
   // "shortcuts": the Shortcuts pane's groups and rows; left out while empty.
   std::vector<SettingsShortcutGroup> shortcuts;
+  // "shortcuts_reserved": the read-only section's lines; left out while empty.
+  std::vector<SettingsReservedShortcut> shortcuts_reserved;
   // "shortcut_key": a chord the window's shell took while the page records a
   // key; left out otherwise (only one state carries it).
   std::optional<phi_framework::PhiShellChord> shortcut_key;

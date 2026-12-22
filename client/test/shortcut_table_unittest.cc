@@ -4,6 +4,7 @@
 #include "client/shortcut_table.h"
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <set>
 #include <utility>
@@ -756,6 +757,73 @@ TEST(ShortcutTableKeyOfTest, ACustomKeyReplacesItAndADisabledCommandHasNone) {
       table.KeyOf(kCommandIdNewTab).value_or(PhiShellChord{0, 0});
   EXPECT_EQ(0x78, key.vk);
   EXPECT_FALSE(table.KeyOf(kCommandIdToggleReaderView).has_value());
+}
+
+// A Chromium binding on a key a row of the client has by default is replaced
+// for good (Mac's framework drops it, accelerators_cocoa.mm:50-53), also when
+// the row moves; a binding on any other key is not, and neither is a key the
+// user gave the command.
+TEST(ShortcutTableTest, TheClientReplacesChromiumBindingsOnItsDefaultKeys) {
+  ShortcutTable table(LinuxRows());
+  EXPECT_TRUE(table.ClientReplacesChromiumBinding({'S', kC}, kIdcSavePage));
+  EXPECT_TRUE(table.ClientReplacesChromiumBinding({'1', kC}, kIdcSelectTab0));
+  // Not Chromium's binding there, or not a client key.
+  EXPECT_FALSE(table.ClientReplacesChromiumBinding({'S', kC}, kIdcFind));
+  EXPECT_FALSE(table.ClientReplacesChromiumBinding({'P', kC}, kIdcPrint));
+  EXPECT_FALSE(
+      table.ClientReplacesChromiumBinding({'1', kC}, kCommandIdNewTab));
+  // A client command's own id is never "Chromium's".
+  EXPECT_FALSE(table.ClientReplacesChromiumBinding({'T', kC}, kIdcNewTab));
+  table.SetOverrides({{kCommandIdToggleSidebar, Custom('S', kC | kA)},
+                      {kIdcPrint, Custom('S', kC)}});
+  EXPECT_TRUE(table.ClientReplacesChromiumBinding({'S', kC}, kIdcSavePage));
+  EXPECT_FALSE(table.ClientReplacesChromiumBinding({'S', kC}, kIdcPrint));
+}
+
+// The read-only section: what Chromium would run and the fixed commands.
+TEST(ShortcutTableTest, TheReadOnlyBindingsAreWhatChromiumRunsAndTheFixedKeys) {
+  std::vector<ChromiumAccelerator> rows = LinuxRows();
+  rows.push_back(Row(kIdcSelectTab0, '1', kA));
+  const ShortcutTable table(rows);
+  std::map<int, std::vector<PhiShellChord>> by_id;
+  int last = 0;
+  for (const ReadOnlyBinding& binding : table.ReadOnlyBindings()) {
+    EXPECT_GT(binding.id, last);
+    last = binding.id;
+    EXPECT_FALSE(binding.keys.empty()) << binding.id;
+    by_id[binding.id] = binding.keys;
+  }
+  // The sidebar's key, the Spaces' keys: Chromium runs none of them.
+  EXPECT_EQ(0u, by_id.count(kIdcSavePage));
+  ASSERT_EQ(1u, by_id.count(kIdcSelectTab0));
+  for (const PhiShellChord& key : by_id[kIdcSelectTab0]) {
+    EXPECT_NE(kC, key.modifiers) << key.vk;
+  }
+  // F12 is the client's and fixed; Quit and the rows are not listed.
+  ASSERT_EQ(1u, by_id.count(kCommandIdToggleDevTools));
+  EXPECT_EQ(0u, by_id.count(kCommandIdQuit));
+  EXPECT_EQ(0u, by_id.count(kIdcFind));
+  EXPECT_EQ(0u, by_id.count(kIdcPrint));
+  EXPECT_EQ(0u, by_id.count(kIdcNewTab));
+  EXPECT_EQ(0u, by_id.count(50150));
+}
+
+TEST(ShortcutTableTest, AKeyTheClientRunsOrAMovedKeyIsNoReadOnlyKey) {
+  ShortcutTable table(
+      {Row(kIdcSavePage, 'S', kC), Row(60001, 'K', kC), Row(60001, 'K', kA)});
+  table.SetOverrides({{kCommandIdToggleSidebar, Custom('S', kC | kA)},
+                      {kCommandIdNewWindow, Custom('K', kC)}});
+  std::map<int, std::vector<PhiShellChord>> by_id;
+  for (const ReadOnlyBinding& binding : table.ReadOnlyBindings()) {
+    by_id[binding.id] = binding.keys;
+  }
+  // Toggle Sidebar left Ctrl+S: Chromium runs Save Page there now.
+  ASSERT_EQ(1u, by_id.count(kIdcSavePage));
+  EXPECT_EQ(1u, by_id[kIdcSavePage].size());
+  // Ctrl+K runs New Window: only Alt+K stays.
+  ASSERT_EQ(1u, by_id.count(60001));
+  EXPECT_EQ(1u, by_id[60001].size());
+  EXPECT_EQ(kA, by_id[60001][0].modifiers);
 }
 
 TEST(ShortcutTableKeyOfTest, AChromiumKeyThatARowOfTheClientTookRunsNothing) {

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -763,6 +764,52 @@ std::vector<int> ShortcutTable::OwnersOf(Chord chord) const {
   std::sort(owners.begin(), owners.end());
   owners.erase(std::unique(owners.begin(), owners.end()), owners.end());
   return owners;
+}
+
+bool ShortcutTable::ClientReplacesChromiumBinding(Chord chord, int id) const {
+  if (chord.vk == 0 || !IsChromiumId(id) || OverrideOf(id) ||
+      !ChromiumBinds(chord, id)) {
+    return false;
+  }
+  // The default table, whatever the overrides say: a row that moved away
+  // leaves the key unused by the command Chromium had on it.
+  for (const ClientRow& row : kClientRows) {
+    if (Same(row.keys[0], chord) || Same(row.keys[1], chord)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+std::vector<ReadOnlyBinding> ShortcutTable::ReadOnlyBindings() const {
+  std::map<int, std::vector<Chord>> keys_of;
+  // Chromium's commands that have no row: the keys Chromium itself runs.
+  for (const ChromiumAccelerator& accelerator : chromium_) {
+    const int id = accelerator.command;
+    if (!IsChromiumId(id) || IsAssignableChromiumId(id) ||
+        keys_of.count(id) > 0) {
+      continue;
+    }
+    std::vector<Chord>& keys = keys_of[id];
+    for (const Chord& key : KeysOf(id)) {
+      if (Resolve(key).kind == Answer::Kind::kNone) {
+        keys.push_back(key);
+      }
+    }
+  }
+  // The client's fixed commands, but Quit (Mac isSystemShortcut).
+  for (const ClientRow& row : kClientRows) {
+    if (row.fixed && row.id != 0 && row.id != kCommandIdQuit) {
+      keys_of[row.id] = KeysOf(row.id);
+    }
+  }
+  std::vector<ReadOnlyBinding> bindings;
+  for (auto& [id, keys] : keys_of) {
+    if (!keys.empty()) {
+      bindings.push_back({id, std::move(keys)});
+    }
+  }
+  return bindings;
 }
 
 }  // namespace phi_client

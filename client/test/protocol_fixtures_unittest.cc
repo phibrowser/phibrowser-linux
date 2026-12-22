@@ -2790,16 +2790,21 @@ TEST(SettingsFixturesTest, TheShortcutsStateIsTheFixture) {
   tools.command_id = 40004;
   tools.key = cap(73, true, true, true, "I");
   tools.overridden = true;
+  tools.conflicts = {{33002, {cap(73, true, true, true, "I")}}};
   SettingsShortcutRow space;
   space.command_id = 90010;
   space.key = cap(49, true, false, false, "1");
   space.space_name = "Work";
   view.shortcuts = {
       {"edit", {copy_url}}, {"view", {reload, tools}}, {"spaces", {space}}};
+  view.shortcuts_reserved = {
+      {34018, {cap(49, false, false, true, "1")}, false},
+      {40237, {cap(123, false, false, false, "F12")}, true}};
   EXPECT_TRUE(JsonEq(LoadCompact("client-to-settings", "state-shortcuts"),
                      MakeSettingsState(view)));
   // No list, no member: the other fixtures stay as they are.
   view.shortcuts.clear();
+  view.shortcuts_reserved.clear();
   EXPECT_EQ(MakeSettingsState(view).find("shortcuts"), std::string::npos);
 }
 

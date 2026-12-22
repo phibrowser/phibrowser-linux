@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -110,10 +111,57 @@ const std::vector<GroupSpec>& Groups() {
   return kGroups;
 }
 
-SettingsShortcutRow RowOf(const ShortcutTable& table, int id) {
+// Whether command `id` is the selection of a Space that is not listed: it
+// owns nothing (Mac shouldShow, ShortcutsViewModel.swift:379-385).
+bool IsAbsentSpace(int id, size_t space_count) {
+  const int index = id - kCommandIdSelectSpace0;
+  return index >= 0 && index < static_cast<int>(kMaxSpaceRows) &&
+         static_cast<size_t>(index) >= space_count;
+}
+
+// The other commands that have one of the keys of command `id`, by id, each
+// with the keys they share (Mac findConflictingCommands and conflicts(for:),
+// ShortcutsViewModel.swift:183-201, :371-377: every key of the command, both
+// ways). A Chromium command whose binding the client's default keys replace
+// owns nothing there, and the keys of such a command are not its own.
+std::vector<SettingsShortcutConflict> ConflictsOf(const ShortcutTable& table,
+                                                  int id,
+                                                  size_t space_count) {
+  std::map<int, std::vector<SettingsKeycap>> by_owner;
+  for (const PhiShellChord chord : table.KeysOf(id)) {
+    if (table.ClientReplacesChromiumBinding(chord, id)) {
+      continue;
+    }
+    for (const int owner : table.OwnersOf(chord)) {
+      if (owner == id || IsAbsentSpace(owner, space_count) ||
+          table.ClientReplacesChromiumBinding(chord, owner)) {
+        continue;
+      }
+      std::vector<SettingsKeycap>& keys = by_owner[owner];
+      const SettingsKeycap keycap = KeycapOf(chord);
+      if (std::find(keys.begin(), keys.end(), keycap) == keys.end()) {
+        keys.push_back(keycap);
+      }
+    }
+  }
+  std::vector<SettingsShortcutConflict> conflicts;
+  for (auto& [owner, keys] : by_owner) {
+    std::stable_sort(keys.begin(), keys.end(),
+                     [](const SettingsKeycap& a, const SettingsKeycap& b) {
+                       return SortText(a) < SortText(b);
+                     });
+    conflicts.push_back({owner, std::move(keys)});
+  }
+  return conflicts;
+}
+
+SettingsShortcutRow RowOf(const ShortcutTable& table,
+                          int id,
+                          size_t space_count) {
   SettingsShortcutRow row;
   row.command_id = id;
   row.overridden = table.OverrideOf(id) != nullptr;
+  row.conflicts = ConflictsOf(table, id, space_count);
   const std::vector<PhiShellChord> chords = table.KeysOf(id);
   if (chords.empty()) {
     return row;
@@ -160,18 +208,18 @@ SettingsKeycap KeycapOf(PhiShellChord chord) {
 std::vector<SettingsShortcutGroup> BuildShortcutGroups(
     const ShortcutTable& table,
     const std::vector<std::string>& space_names) {
+  const size_t space_count = std::min(space_names.size(), kMaxSpaceRows);
   std::vector<SettingsShortcutGroup> groups;
   for (const GroupSpec& spec : Groups()) {
     SettingsShortcutGroup group;
     group.id = spec.id;
     for (int id : spec.commands) {
-      group.rows.push_back(RowOf(table, id));
+      group.rows.push_back(RowOf(table, id, space_count));
     }
     if (group.id == "spaces") {
-      const size_t count = std::min(space_names.size(), kMaxSpaceRows);
-      for (size_t i = 0; i < count; ++i) {
-        SettingsShortcutRow row =
-            RowOf(table, kCommandIdSelectSpace0 + static_cast<int>(i));
+      for (size_t i = 0; i < space_count; ++i) {
+        SettingsShortcutRow row = RowOf(
+            table, kCommandIdSelectSpace0 + static_cast<int>(i), space_count);
         row.space_name = space_names[i];
         group.rows.push_back(std::move(row));
       }
@@ -179,6 +227,27 @@ std::vector<SettingsShortcutGroup> BuildShortcutGroups(
     groups.push_back(std::move(group));
   }
   return groups;
+}
+
+std::vector<SettingsReservedShortcut> BuildReservedShortcuts(
+    const ShortcutTable& table,
+    const std::vector<std::string>& space_names) {
+  const size_t space_count = std::min(space_names.size(), kMaxSpaceRows);
+  std::vector<SettingsReservedShortcut> lines;
+  for (const ReadOnlyBinding& binding : table.ReadOnlyBindings()) {
+    SettingsReservedShortcut line;
+    line.command_id = binding.id;
+    for (const PhiShellChord chord : binding.keys) {
+      line.keys.push_back(KeycapOf(chord));
+    }
+    std::stable_sort(line.keys.begin(), line.keys.end(),
+                     [](const SettingsKeycap& a, const SettingsKeycap& b) {
+                       return SortText(a) < SortText(b);
+                     });
+    line.conflicts = !ConflictsOf(table, binding.id, space_count).empty();
+    lines.push_back(std::move(line));
+  }
+  return lines;
 }
 
 bool HasShortcutRow(const std::vector<SettingsShortcutGroup>& groups, int id) {
