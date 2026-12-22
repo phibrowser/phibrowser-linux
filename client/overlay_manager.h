@@ -565,6 +565,10 @@ class OverlayManager {
   // The input panel's row before the page says how high its box is (Mac
   // OmniBoxViewController.swift:89).
   static constexpr int kInputRowHeight = 57;
+  // The panel's box at its tallest: the row plus five suggestion rows with
+  // their paddings (the page's listHeight). A centred panel is placed as if
+  // it were this high.
+  static constexpr int kMaxInputHeight = kInputRowHeight + 226;
   // What the input panel's shadow needs around its box.
   static const OverlayMargin kInputMargin;
 

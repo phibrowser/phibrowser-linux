@@ -34,9 +34,8 @@ namespace phi_client {
 
 namespace {
 
-// Mac OmniBoxViewController.swift:18 (box width) and :89 (row height).
+// Mac OmniBoxViewController.swift:18 (box width).
 constexpr int kPanelWidth = 680;
-constexpr int kPanelHeight = 57;
 constexpr int kPanelMargin = 16;
 
 // URLProcessor.swift:21-22: phi://x goes to the framework as chrome://x.
@@ -226,13 +225,18 @@ void AddressPanelUi::OpenPanel(phi_framework::ShellId shell,
     panel.y = request.y;
     panel.width = request.width;
   } else {
-    // Ctrl+L: centred in the page area (Mac :737-785).
+    // Ctrl+L: centred across the page area. Vertically the top edge is where
+    // a panel at its full height would be centred, so an empty panel sits
+    // above the middle and grows downward; in an area lower than that, the
+    // top edge is the area's top (Mac :779-781).
     const OverlayRect area = host_.Overlay().ContentArea(shell);
     const int available = area.width > 0 ? area.width : kPanelWidth;
     panel.width =
         std::min(kPanelWidth, std::max(1, available - 2 * kPanelMargin));
     panel.x = area.x + (available - panel.width) / 2;
-    panel.y = area.height > 0 ? area.y + (area.height - kPanelHeight) / 2
+    const int full_height =
+        std::min(OverlayManager::kMaxInputHeight, area.height);
+    panel.y = area.height > 0 ? area.y + (area.height - full_height) / 2
                               : kPanelMargin;
   }
   // Asked after the call above, which may have called the client back: 0

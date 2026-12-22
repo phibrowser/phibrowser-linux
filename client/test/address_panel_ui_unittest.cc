@@ -22,6 +22,7 @@
 #include "client/address_panel_ui.h"
 #include "client/overlay_content.h"
 #include "client/overlay_manager.h"
+#include "client/overlay_port.h"
 #include "client/shell_json.h"
 #include "client/tab_state.h"
 #include "client/test/fake_feature_host.h"
@@ -304,6 +305,60 @@ TEST_F(AddressPanelUiTest, ARowIntoANewTabIsHandedOnForPlacement) {
   EXPECT_EQ(host_.tabs.CountCalls("omnibox_open " + B(kBrowser) + " 0 current"),
             1);
   EXPECT_TRUE(host_.placed_since.empty());
+}
+
+// The centred panel (Ctrl+L, a new tab) keeps its top edge where a panel at
+// its full height would be centred (Mac OmniBoxContainerViewController.swift:
+// 779-781): an empty panel sits above the middle and only grows downward.
+// 283 is the page's input row (57) plus five suggestion rows (226), which
+// the page tests pin on their side.
+TEST_F(AddressPanelUiTest, TheCentredPanelTopIsWhereAFullPanelWouldBeCentred) {
+  EXPECT_EQ(OverlayManager::kMaxInputHeight, 283);
+  panel_.OpenForNewTab(kShell);
+  const OverlayRect box = port_.shows.back().rect;
+  // Area {260, 40, 740, 560}: 40 + (560 - 283) / 2.
+  EXPECT_EQ(box.y, 40 + (560 - 283) / 2);
+  EXPECT_EQ(box.width, 680);
+  EXPECT_EQ(box.x, 260 + (740 - 680) / 2);
+}
+
+TEST_F(AddressPanelUiTest, TheCentredPanelTopStaysWhileSuggestionsCome) {
+  panel_.OpenForNewTab(kShell);
+  const int top = port_.shows.back().rect.y;
+  host_.Overlay().OnOverlayMessage(
+      kShell, R"({"v":1,"type":"input_size","id":1,"height":283})");
+  EXPECT_EQ(port_.shows.back().rect.y, top);
+  EXPECT_EQ(port_.shows.back().rect.height, 283);
+}
+
+TEST_F(AddressPanelUiTest, ALowAreaPutsTheCentredPanelAtItsTop) {
+  host_.Overlay().SetContentArea(kShell, {260, 40, 740, 200});
+  panel_.OpenForNewTab(kShell);
+  EXPECT_EQ(port_.shows.back().rect.y, 40);
+}
+
+TEST_F(AddressPanelUiTest, TheBarsPanelStaysUnderTheBar) {
+  OpenUnderTheBar();
+  const OverlayRect box = port_.shows.back().rect;
+  EXPECT_EQ(box.x, 8);
+  EXPECT_EQ(box.y, 96);
+  EXPECT_EQ(box.width, 460);
+}
+
+// Ctrl+L in the layout whose bar is in the header: the page sends the
+// header bar's rectangle, so the panel is anchored under it like a click on
+// the bar, not centred. Only a request without a width is centred.
+TEST_F(AddressPanelUiTest, ACtrlLRequestWithTheHeaderBarsRectIsNotCentred) {
+  PageAction request;
+  request.kind = PageActionKind::kAddressPanel;
+  request.x = 300;
+  request.y = 52;
+  request.width = 520;
+  panel_.Open(kShell, request);
+  const OverlayRect box = port_.shows.back().rect;
+  EXPECT_EQ(box.x, 300);
+  EXPECT_EQ(box.y, 52);
+  EXPECT_EQ(box.width, 520);
 }
 
 TEST_F(AddressPanelUiTest, AnOpenPanelIsNotOwedAgain) {

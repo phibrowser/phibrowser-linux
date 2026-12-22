@@ -1547,7 +1547,7 @@ TEST_F(AddressPanelTest, CtrlLOpensItCentredInThePageArea) {
       shell,
       R"({"v":1,"type":"content_rect","x":260,"y":40,"width":740,"height":560})");
   Send(shell, Panel("", 0, 0, 0));
-  EXPECT_TRUE(PostedOpenInput("\"x\":290,\"y\":291,\"width\":680"));
+  EXPECT_TRUE(PostedOpenInput("\"x\":290,\"y\":178,\"width\":680"));
 }
 
 TEST_F(AddressPanelTest,
@@ -2133,7 +2133,7 @@ TEST_F(NewTabOmniboxTest, CtrlTOpensTheEmptyPanelCentredAndNoTab) {
   CtrlT(shell);
   EXPECT_TRUE(commands_.calls.empty());
   EXPECT_TRUE(controller_.overlay().InputPanelOpen(shell));
-  EXPECT_TRUE(PostedOpenInput("\"x\":290,\"y\":291,\"width\":680"));
+  EXPECT_TRUE(PostedOpenInput("\"x\":290,\"y\":178,\"width\":680"));
   EXPECT_TRUE(PostedOpenInput("\"text\":\"\""));
 }
 
@@ -2205,7 +2205,7 @@ TEST_F(NewTabOmniboxTest, AnEmptyNewWindowOpensThePanelOnceItsAreaIsKnown) {
       R"({"v":1,"type":"content_rect","x":260,"y":40,"width":740,"height":560})");
   host_.RunTasks();
   EXPECT_TRUE(controller_.overlay().InputPanelOpen(shell));
-  EXPECT_TRUE(PostedOpenInput("\"x\":290,\"y\":291,\"width\":680"));
+  EXPECT_TRUE(PostedOpenInput("\"x\":290,\"y\":178,\"width\":680"));
   // Only once.
   port_.posts.clear();
   Send(
