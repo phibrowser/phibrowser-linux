@@ -1645,13 +1645,13 @@ body {
   background: transparent;
 }
 
-/* Shown under the pointer (Mac SideTabView.swift:109) or when the button itself has the keyboard; opacity, so the keyboard reaches it. A row that merely holds the keyboard (a click leaves it there) does not show it. */
+/* Shown under the pointer (Mac SideTabView.swift:109) or when the button itself has the keyboard; opacity, so the keyboard reaches it. A row that merely holds the keyboard (a click leaves it there) does not show it.
+   Hidden, the button is collapsed to no width and takes the row's gap back with a negative margin, so the title runs to the content edge; Mac moves the title's limit left only while the button shows (SideTabView.swift:251-266). A zero-width button still takes the keyboard. No transition: the title changes width at once, as on Mac. */
 .tab-close {
+  width: 0;
+  margin-left: -8px;
+  overflow: hidden;
   opacity: 0;
-}
-
-.tab-close:focus-visible {
-  opacity: 1;
 }
 
 .tab-mute:hover,
@@ -1659,7 +1659,10 @@ body {
   background: var(--row-hover);
 }
 
+.tab-close:focus-visible,
 .tab-row:hover .tab-close {
+  width: 24px;
+  margin-left: 0;
   opacity: 1;
 }
 

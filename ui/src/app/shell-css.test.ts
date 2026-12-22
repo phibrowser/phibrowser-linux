@@ -220,10 +220,22 @@ describe('shell.css', () => {
 
   it('shows the close button only under the pointer (Mac SideTabView.swift:109), or when the button itself has the keyboard; hidden by opacity so the keyboard still reaches it', () => {
     expect(rule('.tab-close')).toContain('opacity: 0');
-    expect(rule('.tab-row:hover .tab-close')).toContain('opacity: 1');
-    expect(rule('.tab-close:focus-visible')).toContain('opacity: 1');
+    expect(rule('.tab-close:focus-visible,\n.tab-row:hover .tab-close')).toContain('opacity: 1');
     expect(css).not.toMatch(/focus-within[^{]*\.tab-close/);
     expect(css).not.toMatch(/\.tab-close\s*\{[^}]*(display: none|visibility)/);
+  });
+
+  it('gives a hidden close button no room, so the title ends at the content edge (Mac SideTabView.swift:251-266); it takes its 24 and the 8 gap only while shown, at once', () => {
+    const hidden = rule('.tab-close');
+    expect(hidden).toContain('width: 0');
+    expect(hidden).toContain('margin-left: -8px');
+    expect(hidden).toContain('overflow: hidden');
+    expect(hidden).not.toMatch(/transition/);
+    const shown = rule('.tab-close:focus-visible,\n.tab-row:hover .tab-close');
+    expect(shown).toContain('width: 24px');
+    expect(shown).toContain('margin-left: 0');
+    expect(shown).toContain('opacity: 1');
+    expect(shown).not.toMatch(/transition/);
   });
 
   it('scales the favicon of an unloaded row to 0.8 and dims nothing (Mac TabContentView.swift:30-56)', () => {
