@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
 import {
+  Fragment,
   useEffect,
   useId,
   useMemo,
@@ -701,7 +702,16 @@ export function ShortcutsPane({
                   {visibleLines.map((line) => (
                     <div key={line.commandId} className="shortcut-reserved-row">
                       <span className="shortcut-reserved-name">{line.name}</span>
-                      <span className="shortcut-reserved-keys">{line.keys}</span>
+                      <span className="shortcut-reserved-keys">
+                        {line.keys.split(', ').map((chord, index, all) => (
+                          <Fragment key={chord}>
+                            <span className="shortcut-chord">
+                              {index < all.length - 1 ? `${chord},` : chord}
+                            </span>
+                            {index < all.length - 1 && ' '}
+                          </Fragment>
+                        ))}
+                      </span>
                     </div>
                   ))}
                 </div>

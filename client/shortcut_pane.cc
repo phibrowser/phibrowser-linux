@@ -50,9 +50,22 @@ constexpr NamedKey kNamedKeys[] = {
     {0x28, "Down"},
     {0x2D, "Insert"},
     {0x2E, "Delete"},
-    {0x60, "Num 0"},
-    {0x6B, "Num +"},
-    {0x6D, "Num -"},
+    {0x12, "Alt"},  // The Alt keys by themselves (Chromium focuses the
+    {0xA4, "Alt"},  // menu bar on them), whichever side.
+    {0xA5, "Alt"},
+    {0x2A, "Print"},
+    {0x60, "Numpad 0"},
+    {0x61, "Numpad 1"},
+    {0x62, "Numpad 2"},
+    {0x63, "Numpad 3"},
+    {0x64, "Numpad 4"},
+    {0x65, "Numpad 5"},
+    {0x66, "Numpad 6"},
+    {0x67, "Numpad 7"},
+    {0x68, "Numpad 8"},
+    {0x69, "Numpad 9"},
+    {0x6B, "Numpad +"},
+    {0x6D, "Numpad -"},
     {0xBA, ";"},
     {0xBB, "="},
     {0xBC, ","},
@@ -207,8 +220,11 @@ SettingsShortcutRow RowOf(const ShortcutTable& table,
   // (ShortcutRecordingSection.swift:18-20).
   for (size_t i = 1; i < chords.size(); ++i) {
     SettingsKeycap alias = KeycapOf(chords[i]);
-    if (alias == *row.key || std::find(row.aliases.begin(), row.aliases.end(),
-                                       alias) != row.aliases.end()) {
+    const auto reads_the_same = [&alias](const SettingsKeycap& other) {
+      return SortText(other) == SortText(alias);
+    };
+    if (reads_the_same(*row.key) ||
+        std::any_of(row.aliases.begin(), row.aliases.end(), reads_the_same)) {
       continue;
     }
     row.aliases.push_back(std::move(alias));
@@ -280,6 +296,13 @@ std::vector<SettingsReservedShortcut> BuildReservedShortcuts(
                      [](const SettingsKeycap& a, const SettingsKeycap& b) {
                        return SortText(a) < SortText(b);
                      });
+    // Keys that read the same (the Alt keys) show once.
+    line.keys.erase(
+        std::unique(line.keys.begin(), line.keys.end(),
+                    [](const SettingsKeycap& a, const SettingsKeycap& b) {
+                      return SortText(a) == SortText(b);
+                    }),
+        line.keys.end());
     line.conflicts = !ConflictsOf(table, binding.id, space_count).empty();
     lines.push_back(std::move(line));
   }

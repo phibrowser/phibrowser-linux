@@ -144,15 +144,15 @@ TEST(ShortcutPaneTest, ZoomAliasesHaveNames) {
   } rows[] = {
       {38001,
        Cap(0xBB, true, false, false, "="),
-       {Cap(0x6B, true, false, false, "Num +"),
+       {Cap(0x6B, true, false, false, "Numpad +"),
         Cap(0xBB, true, true, false, "=")}},
       {38003,
        Cap(0xBD, true, false, false, "-"),
-       {Cap(0x6D, true, false, false, "Num -"),
+       {Cap(0x6D, true, false, false, "Numpad -"),
         Cap(0xBD, true, true, false, "-")}},
       {38002,
        Cap('0', true, false, false, "0"),
-       {Cap(0x60, true, false, false, "Num 0")}},
+       {Cap(0x60, true, false, false, "Numpad 0")}},
   };
   for (const auto& wanted : rows) {
     const SettingsShortcutRow* row = RowOf(groups, wanted.id);
@@ -376,6 +376,39 @@ TEST(ShortcutPaneTest, NoDefaultKeyIsNamedKeyAndANumber) {
         EXPECT_FALSE(raw(alias)) << row.command_id << " " << alias.key;
       }
     }
+  }
+}
+
+TEST(ShortcutPaneTest, KeyNamesOfTheNumpadAltAndPrintKeys) {
+  for (int digit = 0; digit <= 9; ++digit) {
+    EXPECT_EQ(KeycapOf({0x60 + digit, 0}).key,
+              "Numpad " + std::to_string(digit));
+  }
+  EXPECT_EQ(KeycapOf({0x6B, 0}).key, "Numpad +");
+  EXPECT_EQ(KeycapOf({0x6D, 0}).key, "Numpad -");
+  EXPECT_EQ(KeycapOf({0x12, 0}).key, "Alt");
+  EXPECT_EQ(KeycapOf({0xA4, 0}).key, "Alt");
+  EXPECT_EQ(KeycapOf({0xA5, 0}).key, "Alt");
+  EXPECT_EQ(KeycapOf({0x2A, 0}).key, "Print");
+}
+
+// Every key code of Chromium's accelerator table that can be bound on Linux
+// (chrome/browser/ui/accelerator_table.cc of the framework: the key of each
+// row, the non-ChromeOS and non-Mac parts, with the dedicated keys), plus the
+// keys of the client's own commands (key_commands.h).
+TEST(ShortcutPaneTest, EveryKeyOfTheAcceleratorTableHasAName) {
+  const int codes[] = {
+      0x08, 0x09, 0x1B, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2A,
+      0x2E, 0x12, 0xA4, 0xA5, 0x60, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67,
+      0x68, 0x69, 0x6B, 0x6D, 0x70, 0x71, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77,
+      0x78, 0x79, 0x7A, 0x7B, 0xBB, 0xBC, 0xBD, 0xBE, 0xBF, 0xDC, 0xA6, 0xA7,
+      0xA8, 0xA9, 0xAA, 0xAB, 0xAC, 0xEB, 0xEC, 0xB0, 0xB1, 0xB2, 0xB3,
+  };
+  for (const int vk : codes) {
+    const std::string name = KeycapOf({vk, 0}).key;
+    const bool raw = name.size() > 3 && name.compare(0, 3, "Key") == 0 &&
+                     name[3] >= '0' && name[3] <= '9';
+    EXPECT_FALSE(raw) << vk << " " << name;
   }
 }
 
@@ -604,6 +637,22 @@ TEST(ShortcutPaneTest, TheReadOnlyListLeavesOutKeysTheClientTook) {
   for (size_t i = 1; i < lines.size(); ++i) {
     EXPECT_LT(lines[i - 1].command_id, lines[i].command_id);
   }
+}
+
+TEST(ShortcutPaneTest, AReadOnlyLineShowsKeysThatReadTheSameOnce) {
+  std::vector<ChromiumAccelerator> rows = ExportRows();
+  rows.push_back({60010, {0x12, 0}, false});
+  rows.push_back({60010, {0xA4, 0}, false});
+  rows.push_back({60010, {0xA5, 0}, false});
+  rows.push_back({60010, {0x79, 0}, false});
+  const ShortcutTable table(rows);
+  const std::vector<SettingsReservedShortcut> lines =
+      BuildReservedShortcuts(table, {});
+  const SettingsReservedShortcut* line = LineOf(lines, 60010);
+  ASSERT_NE(nullptr, line);
+  ASSERT_EQ(2u, line->keys.size());
+  EXPECT_EQ("Alt", line->keys[0].key);
+  EXPECT_EQ("F10", line->keys[1].key);
 }
 
 TEST(ShortcutPaneTest, AReadOnlyLineConflictsOnAnyOfItsKeys) {

@@ -2192,14 +2192,22 @@ body {
   gap: 8px;
 }
 
+/* The name never gets narrower than its widest word; the keys wrap between
+   chords, inside their own column. */
 .shortcut-reserved-name {
-  min-width: 0;
+  min-width: min-content;
 }
 
 .shortcut-reserved-keys {
-  flex: none;
+  min-width: 0;
+  max-width: 58%;
+  flex: 0 1 auto;
   color: var(--muted);
   text-align: end;
+}
+
+.shortcut-chord {
+  white-space: nowrap;
 }
 
 .shortcut-conflicts {

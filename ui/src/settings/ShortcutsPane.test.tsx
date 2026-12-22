@@ -938,6 +938,17 @@ describe('conflicts and the read-only section', () => {
     expect(selected()).toEqual(before);
   });
 
+  it('puts each key of a read-only line in an element of its own, so a long list wraps between keys', () => {
+    open({ shortcuts: withConflicts, shortcutsReserved: RESERVED });
+    const keys = reservedSection()
+      .querySelectorAll('.shortcut-reserved-row')[1]!
+      .querySelector('.shortcut-reserved-keys')!;
+    expect([...keys.querySelectorAll('.shortcut-chord')].map((chord) => chord.textContent)).toEqual(
+      ['Alt+1,', 'Alt+2'],
+    );
+    expect(keys.textContent).toBe('Alt+1, Alt+2');
+  });
+
   it('ends the filter menu with the section\u2019s title and shows that section alone', () => {
     open({ shortcuts: withConflicts, shortcutsReserved: RESERVED });
     fireEvent.click(filterButton());
