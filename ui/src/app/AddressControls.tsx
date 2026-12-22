@@ -7,11 +7,13 @@ import { badgeColour } from '../shared/extension-colour';
 import { useCopied } from '../overlay/useCopied';
 import { copyToClipboard } from './clipboard';
 import { t } from './i18n';
+import { forcePinnedLast } from './extension-drag';
 import { useShownPinned } from './extension-placement';
 import { ExtensionsMenuButton } from './ExtensionsMenuButton';
 import { CheckIcon, LinkIcon, PuzzleIcon, ReaderIcon } from './icons';
 import { keepPageKeyboard } from './press-keyboard';
 import { SiteMenuButton } from './SiteMenuButton';
+import { useExtensionDrag } from './use-extension-drag';
 
 /**
  * Copies the page's address (Mac SideAddressBar.swift:28-54, :591-600): the
@@ -112,19 +114,25 @@ function boxOf(rect: DOMRect) {
  * at the pointer (PinnedTabViewController.swift:1124-1131). A press focuses
  * no button, and a left one gives the web page its keyboard back as the right
  * and middle ones do (press-keyboard.ts): the client decides what the click
- * does.
+ * does. A `draggable` one leaves the press to the browser, which starts a drag
+ * only then and gives the button the focus: its row takes that away.
  */
 export function ExtensionButton({
   client,
   item,
   className = 'address-control',
   menuAt = 'below',
+  draggable = false,
+  hidden = false,
   onMouseDown,
 }: {
   readonly client: ClientStore;
   readonly item: ExtensionItem;
   readonly className?: string;
   readonly menuAt?: 'below' | 'pointer';
+  readonly draggable?: boolean;
+  /** Its slot is empty: it is being dragged. */
+  readonly hidden?: boolean;
   readonly onMouseDown?: (event: React.MouseEvent) => void;
 }) {
   const menuPoint = (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -144,9 +152,12 @@ export function ExtensionButton({
       aria-label={item.name}
       title={item.name}
       data-grayscale={item.grayscale}
+      data-extension-id={item.id}
+      draggable={draggable}
+      style={hidden ? { opacity: 0 } : undefined}
       onMouseDown={(event) => {
         if (event.button === 0) {
-          event.preventDefault();
+          if (!draggable) event.preventDefault();
           keepPageKeyboard(client, event.nativeEvent, { left: true });
         }
         onMouseDown?.(event);
@@ -170,7 +181,7 @@ export function ExtensionButton({
         {item.icon === '' ? (
           <PuzzleIcon />
         ) : (
-          <img className="extension-icon" src={item.icon} alt="" />
+          <img className="extension-icon" src={item.icon} alt="" draggable={false} />
         )}
         {item.badge_text !== '' && (
           <span
@@ -185,6 +196,45 @@ export function ExtensionButton({
         )}
       </span>
     </button>
+  );
+}
+
+/**
+ * The pinned extensions' icons in the address row, which a drag reorders. None
+ * can be dragged in an Incognito window or Space, nor one pinned by policy, and
+ * those stay at the end (Mac SideAddressBar.swift:619, ExtensionManager.swift:135-141,
+ * :475).
+ */
+function ExtensionIcons({
+  client,
+  onDragging,
+}: {
+  readonly client: ClientStore;
+  readonly onDragging: (dragging: boolean) => void;
+}) {
+  const extensions = useSyncExternalStore(client.subscribe, () => client.getState().extensions);
+  const incognito = useSyncExternalStore(client.subscribe, () => {
+    const { window, spaces } = client.getState();
+    const current = spaces?.items.find((space) => space.id === spaces.current);
+    return window?.mode === 'incognito' || current?.kind === 'incognito';
+  });
+  const group = useRef<HTMLDivElement>(null);
+  const { pinned, hidden } = useExtensionDrag({ client, group, extensions, onDragging });
+  const reorders = !incognito && forcePinnedLast(pinned);
+  return (
+    <div ref={group} className="extension-icons">
+      {pinned
+        .filter((item) => item.visible)
+        .map((item) => (
+          <ExtensionButton
+            key={item.id}
+            client={client}
+            item={item}
+            draggable={reorders && !item.force_pinned}
+            hidden={item.id === hidden}
+          />
+        ))}
+    </div>
   );
 }
 
@@ -236,8 +286,11 @@ export function AddressControls({
       }),
     [client],
   );
-  // From the keyboard only: a mouse press does not focus a control.
+  // From the keyboard only: the focus of a press on an icon that can be dragged does not count.
   const [focusInside, setFocusInside] = useState(false);
+  // An icon of the row is dragged: the browser says at the start that the pointer left the page,
+  // and a row that is not shown takes no drop.
+  const [dragging, setDragging] = useState(false);
 
   // Listeners, not React props: the row itself is not a control.
   useEffect(() => {
@@ -252,13 +305,28 @@ export function AddressControls({
       setPointerInside(false);
     };
     // A press focuses no control (the focus would keep the row shown), and a
-    // right or middle one leaves the web page the keyboard.
+    // right or middle one leaves the web page the keyboard. Only a left one on
+    // an icon that can be dragged is the browser's: it starts no drag otherwise.
     const press = (event: MouseEvent) => {
-      event.preventDefault();
+      const dragged =
+        event.button === 0 &&
+        event.target instanceof Element &&
+        event.target.closest('.extension-action[draggable="true"]');
+      if (!dragged) event.preventDefault();
       keepPageKeyboard(client, event);
     };
-    const focusIn = () => {
-      setFocusInside(true);
+    // The focus such a press gives the icon does not count and goes when the
+    // press is over, not before: Blink drops a press whose focus moves on while
+    // it is being set.
+    const byKeyboard = (target: Element) => target.matches(':focus-visible');
+    const pressOver = () => {
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && element.contains(focused) && !byKeyboard(focused)) {
+        focused.blur();
+      }
+    };
+    const focusIn = (event: FocusEvent) => {
+      if (event.target instanceof Element && byKeyboard(event.target)) setFocusInside(true);
     };
     const focusOut = (event: FocusEvent) => {
       const next = event.relatedTarget;
@@ -269,12 +337,16 @@ export function AddressControls({
     element.addEventListener('mousedown', press);
     element.addEventListener('focusin', focusIn);
     element.addEventListener('focusout', focusOut);
+    window.addEventListener('pointerup', pressOver);
+    window.addEventListener('pointercancel', pressOver);
     return () => {
       scope.removeEventListener('pointerenter', enter);
       scope.removeEventListener('pointerleave', leave);
       element.removeEventListener('mousedown', press);
       element.removeEventListener('focusin', focusIn);
       element.removeEventListener('focusout', focusOut);
+      window.removeEventListener('pointerup', pressOver);
+      window.removeEventListener('pointercancel', pressOver);
     };
   }, [client, balanced]);
 
@@ -303,7 +375,8 @@ export function AddressControls({
   }, [extraButtons]);
 
   // The focus is a Linux addition, for the keyboard.
-  const shown = !placeholder && (pointerInside || focusInside || popupOpen || siteMenuOpen);
+  const shown =
+    !placeholder && (pointerInside || focusInside || popupOpen || siteMenuOpen || dragging);
   return (
     <div
       ref={row}
@@ -312,9 +385,7 @@ export function AddressControls({
       data-extension-count={listed}
       inert={!shown}
     >
-      {extensions.map((item) => (
-        <ExtensionButton key={item.id} client={client} item={item} />
-      ))}
+      {extensions.length > 0 && <ExtensionIcons client={client} onDragging={setDragging} />}
       {readable && <ReaderButton client={client} />}
       <CopyLinkButton client={client} />
       {balanced && <SiteMenuButton client={client} open={siteMenuOpen} />}

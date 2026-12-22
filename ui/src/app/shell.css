@@ -771,6 +771,12 @@ body {
   pointer-events: auto;
 }
 
+/* The extensions' icons, apart as the row's controls: what a dragged one can be dropped on. */
+.extension-icons {
+  display: flex;
+  gap: 2px;
+}
+
 /* Mac SideAddressBar.swift:28-42. */
 .address-control {
   display: grid;

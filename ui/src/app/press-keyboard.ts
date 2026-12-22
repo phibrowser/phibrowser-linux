@@ -12,6 +12,11 @@ window.addEventListener('focus', (event) => {
   shellFocusedAt = event.timeStamp;
 });
 
+/** Whether `press` took the keyboard from the web page (keepPageKeyboard says how it is told). */
+export function tookKeyboard(press: Pick<MouseEvent, 'timeStamp'>): boolean {
+  return shellFocusedAt >= press.timeStamp;
+}
+
 /**
  * A right or middle press on a row of the sidebar (a tab row, a bookmark
  * row, a pinned cell) does not take the keyboard from the web page. Mac: the
@@ -36,6 +41,6 @@ export function keepPageKeyboard(
   // action that opens nothing must not take the keyboard, and one that opens
   // Chromium's popup gives it back where it was when the popup closes).
   if (event.button !== 1 && event.button !== 2 && !(left && event.button === 0)) return;
-  if (shellFocusedAt < event.timeStamp) return;
+  if (!tookKeyboard(event)) return;
   client.send({ type: 'focus_content' });
 }
