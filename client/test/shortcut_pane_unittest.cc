@@ -311,8 +311,76 @@ TEST(ShortcutPaneTest, KeyNamesOfPunctuationAreTheUsKeysOwnCharacter) {
   }
 }
 
+TEST(ShortcutPaneTest, TheKeyboardsDedicatedKeysHaveNames) {
+  const std::pair<int, const char*> named[] = {
+      {0xA6, "Back Key"},
+      {0xA7, "Forward Key"},
+      {0xA8, "Refresh Key"},
+      {0xA9, "Stop Key"},
+      {0xAA, "Search Key"},
+      {0xAB, "Favorites Key"},
+      {0xAC, "Home Key"},
+      {0xEB, "New Key"},
+      {0xEC, "Close Key"},
+      {0xB0, "Media Next Track"},
+      {0xB1, "Media Previous Track"},
+      {0xB2, "Media Stop"},
+      {0xB3, "Media Play/Pause"},
+  };
+  for (const auto& [vk, name] : named) {
+    EXPECT_EQ(KeycapOf({vk, 0}).key, name) << vk;
+  }
+}
+
+// Chromium's own table as the framework reports it for the dedicated keys.
+ShortcutTable TableWithBrowserKeys() {
+  return ShortcutTable({{kCommandIdNewTab, {0xEB, 0}, true},
+                        {kCommandIdCloseTab, {0xEC, 0}, true},
+                        {kCommandIdReload, {0xA8, 0}, true},
+                        {kCommandIdBack, {0xA6, 0}, true},
+                        {kCommandIdForward, {0xA7, 0}, true}});
+}
+
+TEST(ShortcutPaneTest, TheRowsOfTheBrowserKeysShowTheirNamesAsAliases) {
+  const std::vector<SettingsShortcutGroup> groups =
+      BuildShortcutGroups(TableWithBrowserKeys(), {});
+  const std::pair<int, const char*> expected[] = {
+      {kCommandIdNewTab, "New Key"},      {kCommandIdCloseTab, "Close Key"},
+      {kCommandIdReload, "Refresh Key"},  {kCommandIdBack, "Back Key"},
+      {kCommandIdForward, "Forward Key"},
+  };
+  for (const auto& [command, name] : expected) {
+    const SettingsShortcutRow* row = RowOf(groups, command);
+    ASSERT_NE(row, nullptr) << command;
+    bool found = false;
+    for (const SettingsKeycap& alias : row->aliases) {
+      found |= alias.key == name;
+    }
+    EXPECT_TRUE(found) << command;
+  }
+}
+
+TEST(ShortcutPaneTest, NoDefaultKeyIsNamedKeyAndANumber) {
+  const std::vector<SettingsShortcutGroup> groups =
+      BuildShortcutGroups(TableWithBrowserKeys(), {});
+  auto raw = [](const SettingsKeycap& cap) {
+    return cap.key.size() > 3 && cap.key.compare(0, 3, "Key") == 0 &&
+           cap.key[3] >= '0' && cap.key[3] <= '9';
+  };
+  for (const SettingsShortcutGroup& group : groups) {
+    for (const SettingsShortcutRow& row : group.rows) {
+      if (row.key) {
+        EXPECT_FALSE(raw(*row.key)) << row.command_id;
+      }
+      for (const SettingsKeycap& alias : row.aliases) {
+        EXPECT_FALSE(raw(alias)) << row.command_id << " " << alias.key;
+      }
+    }
+  }
+}
+
 TEST(ShortcutPaneTest, AKeyWithNoNameIsKeyAndItsCode) {
-  EXPECT_EQ(KeycapOf({0xA6, 0}).key, "Key166");
+  EXPECT_EQ(KeycapOf({0xE8, 0}).key, "Key232");
   EXPECT_EQ(KeycapOf({0x1B, 0}).key, "Esc");
 }
 
