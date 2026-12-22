@@ -203,6 +203,8 @@ export interface ExtensionItem {
   readonly enabled: boolean;
   /** The icon is shown desaturated. */
   readonly grayscale: boolean;
+  /** Pinned by policy: stays at the end of the pinned ones and never moves. */
+  readonly force_pinned: boolean;
   /** The client's `/exticon/...` resource, "" for none yet. */
   readonly icon: string;
 }
@@ -1009,6 +1011,17 @@ export interface ExtensionContextMessage {
   readonly y: number;
 }
 /**
+ * Page -> client: a pinned extension's icon was dragged to another place among the pinned ones and
+ * dropped: `extension` is to stand right before `target`, or right after it with `after`. An anchor
+ * and not an index: the client also counts the pinned extensions the page is not given.
+ */
+export interface ExtensionMoveMessage {
+  readonly type: 'extension_move';
+  readonly extension: string;
+  readonly target: string;
+  readonly after: boolean;
+}
+/**
  * Page -> client: the extensions menu button's box, sent when it changes and is not empty; the
  * anchor of Chromium's bubbles that hang off its toolbar (rule 49), also while the row is faded.
  */
@@ -1377,6 +1390,7 @@ export type PageMessage =
   | ExtensionsPressMessage
   | ExtensionActionMessage
   | ExtensionContextMessage
+  | ExtensionMoveMessage
   | ExtensionsButtonMessage
   | IconPickerAnchorMessage
   | ThemePickerAnchorMessage
@@ -1740,6 +1754,7 @@ function parseExtensionItem(raw: unknown): ExtensionItem | null {
     visible,
     enabled,
     grayscale,
+    force_pinned,
     icon,
   } = raw;
   if (
@@ -1756,6 +1771,7 @@ function parseExtensionItem(raw: unknown): ExtensionItem | null {
     typeof visible !== 'boolean' ||
     typeof enabled !== 'boolean' ||
     typeof grayscale !== 'boolean' ||
+    typeof force_pinned !== 'boolean' ||
     typeof icon !== 'string' ||
     (icon !== '' && !icon.startsWith('/exticon/'))
   ) {
@@ -1772,6 +1788,7 @@ function parseExtensionItem(raw: unknown): ExtensionItem | null {
     visible,
     enabled,
     grayscale,
+    force_pinned,
     icon,
   };
 }

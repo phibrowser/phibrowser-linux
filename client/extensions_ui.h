@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -139,6 +140,13 @@ class ExtensionsUi {
                  const std::string& id,
                  int32_t x,
                  int32_t y);
+  // A pinned icon dragged next to another and dropped: `action.extension` goes
+  // right before or after `action.target` in the profile's pinned order, the
+  // extensions the page is not given counted too (Mac ExtensionManager.swift:
+  // 92-127, :501-515). The new order comes with OnExtensionsChanged; a move
+  // that is refused or changes nothing sends the slice again as it is, on
+  // which the page drops the order it previews.
+  void OnMove(phi_framework::ShellId shell, const PageAction& action);
   // The "..." menu's row of `id`, picked while `browser` was presented.
   void RunFromMenu(phi_framework::ShellId shell,
                    int64_t browser,
@@ -169,10 +177,18 @@ class ExtensionsUi {
     std::string closed_id;  // the popup the shell's activation closed.
     int64_t closed_at = 0;
   };
+  // A place of the profile's pinned order (Mac PinnedExtensionOrderItem).
+  struct PinnedPlace {
+    std::string id;
+    bool force_pinned = false;
+  };
   struct WindowExtensions {
     // The page's slice: the list was read at least once (`read`), for the
     // Browser `read_for` (-1: never read).
     std::vector<ExtensionItem> items;
+    // The whole pinned order of the same read: also the pinned extensions
+    // that are not shown, which `items` leaves out.
+    std::vector<PinnedPlace> pinned;
     bool read = false;
     int64_t read_for = -1;
     // The extensions menu button's box as the page last gave it,
@@ -238,6 +254,13 @@ class ExtensionsUi {
   // null when there is none (or no tab backend). Used before any call out.
   const ExtensionItem* PresentedItem(phi_framework::ShellId shell,
                                      const std::string& id);
+  // The pinned ones of `rows` (every row of a read) in their order (Mac
+  // ExtensionManager.swift:339-343).
+  static std::vector<PinnedPlace> PinnedOrder(std::vector<ExtensionItem> rows);
+  // The place in the pinned order that `action` (OnMove) gives its extension;
+  // none when it may not move so, or stays where it is.
+  std::optional<int32_t> MoveIndex(phi_framework::ShellId shell,
+                                   const PageAction& action);
   void Trigger(phi_framework::ShellId shell,
                const std::string& id,
                const OverlayRect& anchor);

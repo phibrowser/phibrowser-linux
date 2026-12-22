@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -176,6 +177,18 @@ void ExtensionsUi::Sync(phi_framework::ShellId shell) {
   busy_ = false;
 }
 
+std::vector<ExtensionsUi::PinnedPlace> ExtensionsUi::PinnedOrder(
+    std::vector<ExtensionItem> rows) {
+  std::erase_if(rows, [](const ExtensionItem& row) { return !row.pinned; });
+  std::ranges::stable_sort(rows, {}, &ExtensionItem::pinned_index);
+  std::vector<PinnedPlace> order;
+  order.reserve(rows.size());
+  for (const ExtensionItem& row : rows) {
+    order.push_back({row.id, row.force_pinned});
+  }
+  return order;
+}
+
 void ExtensionsUi::Read(phi_framework::ShellId shell) {
   if (!host_.Tabs() || !Find(shell)) {
     return;
@@ -183,10 +196,11 @@ void ExtensionsUi::Read(phi_framework::ShellId shell) {
   // A Space whose Browser has not come yet (or none at all) has none.
   const int64_t browser = host_.PresentedBrowser(shell);
   std::vector<ExtensionItem> items;
+  std::vector<PinnedPlace> pinned;
   if (browser != 0) {
-    items = ShownExtensions(
-        ParseExtensionList(host_.Tabs()->ExtensionsJson(browser)),
-        kCanaryChannel);
+    items = ParseExtensionList(host_.Tabs()->ExtensionsJson(browser));
+    pinned = PinnedOrder(items);
+    items = ShownExtensions(std::move(items), kCanaryChannel);
     for (ExtensionItem& item : items) {
       FaviconBitmap icon;
       TabBackend* tabs = host_.Tabs();
@@ -203,6 +217,8 @@ void ExtensionsUi::Read(phi_framework::ShellId shell) {
   }
   state->read_for = browser;
   state->read = true;
+  // Also when the shown items are the same: one not shown may have changed.
+  state->pinned = std::move(pinned);
   if (items == state->items) {
     return;
   }
@@ -634,6 +650,47 @@ void ExtensionsUi::OnContext(phi_framework::ShellId shell,
   if (PresentedItem(shell, id)) {
     ShowMenu(shell, id, x, y);
   }
+}
+
+std::optional<int32_t> ExtensionsUi::MoveIndex(phi_framework::ShellId shell,
+                                               const PageAction& action) {
+  // Not in an incognito window or an Incognito Space (Mac
+  // ExtensionManager.swift:475), and only between icons the page shows.
+  const ExtensionItem* dragged = PresentedItem(shell, action.extension);
+  const ExtensionItem* target = PresentedItem(shell, action.target);
+  if (!dragged || !target || dragged == target || !dragged->pinned ||
+      !target->pinned || dragged->force_pinned || target->force_pinned ||
+      !host_.KeepsProfileData(shell)) {
+    return std::nullopt;
+  }
+  // Those pinned by policy are one block at the end: an order of another
+  // shape is left alone, as by Mac (isForcePinnedSuffix, :135-141).
+  const std::vector<PinnedPlace>& order = Find(shell)->pinned;
+  if (!std::ranges::is_partitioned(order, std::logical_not<>(),
+                                   &PinnedPlace::force_pinned)) {
+    return std::nullopt;
+  }
+  const auto from =
+      std::ranges::find(order, action.extension, &PinnedPlace::id);
+  const auto to = std::ranges::find(order, action.target, &PinnedPlace::id);
+  // The index counts without the dragged one, as it is after the move.
+  const auto index =
+      to - order.begin() + (action.after ? 1 : 0) - (from < to ? 1 : 0);
+  if (index == from - order.begin()) {
+    return std::nullopt;
+  }
+  return static_cast<int32_t>(index);
+}
+
+void ExtensionsUi::OnMove(phi_framework::ShellId shell,
+                          const PageAction& action) {
+  const std::optional<int32_t> index = MoveIndex(shell, action);
+  if (!index) {
+    host_.SendStateSlice(shell, StateSlices::kExtensions);
+    return;
+  }
+  host_.MovePinnedExtension(host_.PresentedBrowser(shell), action.extension,
+                            *index);
 }
 
 void ExtensionsUi::OnCellPress(phi_framework::ShellId shell,

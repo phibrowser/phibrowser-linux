@@ -1068,6 +1068,41 @@ TEST_F(PageActionTest, SpaceMoveNeedsASpaceAndAStringBefore) {
       R"({"v":1,"type":"space_move","space_id":"A","before_space_id":null})");
 }
 
+// A drag of a pinned extension's icon: the extension, the one it is to stand
+// next to, and the side (protocol/README.md, "Slice extensions").
+TEST_F(PageActionTest, ExtensionMoveCarriesTheExtensionTheTargetAndTheSide) {
+  ASSERT_TRUE(
+      Parse(R"({"v":1,"type":"extension_move","extension":"a","target":"b",)"
+            R"("after":true})"));
+  EXPECT_EQ(PageActionKind::kExtensionMove, action_.kind);
+  EXPECT_EQ("a", action_.extension);
+  EXPECT_EQ("b", action_.target);
+  EXPECT_TRUE(action_.after);
+  ASSERT_TRUE(
+      Parse(R"({"v":1,"type":"extension_move","extension":"a","target":"b",)"
+            R"("after":false})"));
+  EXPECT_FALSE(action_.after);
+}
+
+TEST_F(PageActionTest, ExtensionMoveNeedsTwoIdsAndABooleanSide) {
+  ExpectRejected(
+      R"({"v":1,"type":"extension_move","target":"b","after":true})");
+  ExpectRejected(
+      R"({"v":1,"type":"extension_move","extension":"a","after":true})");
+  ExpectRejected(
+      R"({"v":1,"type":"extension_move","extension":"a","target":"b"})");
+  for (const char* members : {R"("extension":"","target":"b","after":true)",
+                              R"("extension":"a","target":"","after":true)",
+                              R"("extension":1,"target":"b","after":true)",
+                              R"("extension":"a","target":1,"after":true)",
+                              R"("extension":"a","target":"b","after":1)",
+                              R"("extension":"a","target":"b","after":"true")",
+                              R"("extension":"a","target":"b","after":null)"}) {
+    ExpectRejected(std::string(R"({"v":1,"type":"extension_move",)") + members +
+                   "}");
+  }
+}
+
 // A drag of a pinned cell: its record and the one it is to stand before, ""
 // for after the last one (protocol/README.md, "Slice pinned").
 TEST_F(PageActionTest, PinMoveCarriesTheRecordAndTheOneItGoesBefore) {

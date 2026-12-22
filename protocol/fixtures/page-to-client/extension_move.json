@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "type": "extension_move",
+  "extension": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "target": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "after": true
+}

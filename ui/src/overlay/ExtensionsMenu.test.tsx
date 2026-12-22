@@ -32,6 +32,7 @@ function ext(n: number, over: Partial<ExtensionItem> = {}): ExtensionItem {
     visible: true,
     enabled: true,
     grayscale: false,
+    force_pinned: false,
     icon: '',
     ...over,
   };

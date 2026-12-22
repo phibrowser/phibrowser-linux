@@ -634,7 +634,15 @@ class FakeShellHost : public phi_framework::PhiLinuxShellHost {
   }
   std::string chromium_accelerators;
   int accelerator_reads = 0;
-  void MovePinnedExtension(int64_t, const char*, int32_t) override {}
+  // Rule 68 (version 34): each move asked, as "window:id:index".
+  void MovePinnedExtension(int64_t window_id,
+                           const char* extension_id,
+                           int32_t new_index) override {
+    extension_moves.push_back(std::to_string(window_id) + ":" +
+                              (extension_id ? extension_id : "") + ":" +
+                              std::to_string(new_index));
+  }
+  std::vector<std::string> extension_moves;
   bool PostToOverlay(phi_framework::ShellId shell,
                      const char* json_utf8) override {
     if (CountIfDead(shell)) {

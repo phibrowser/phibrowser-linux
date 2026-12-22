@@ -32,7 +32,7 @@ std::vector<std::string> Ids(const std::vector<ExtensionItem>& items) {
 TEST(ExtensionListTest, ARowOfTheFrameworkIsRead) {
   const std::vector<ExtensionItem> items = ParseExtensionList(
       R"([{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"Exp Popup",)"
-      R"("version":"1.0","pinned":true,"pinnedIndex":0,"forcePinned":false,)"
+      R"("version":"1.0","pinned":true,"pinnedIndex":0,"forcePinned":true,)"
       R"("badgeText":"7","badgeBackground":"#FFFF0000",)"
       R"("badgeTextColor":"#FF202124","visible":true,"enabled":false,)"
       R"("grayscale":true}])");
@@ -48,6 +48,7 @@ TEST(ExtensionListTest, ARowOfTheFrameworkIsRead) {
   expected.visible = true;
   expected.enabled = false;
   expected.grayscale = true;
+  expected.force_pinned = true;
   EXPECT_EQ(expected, items[0]);
 }
 
@@ -60,6 +61,7 @@ TEST(ExtensionListTest, MissingFlagsTakeTheirDefaults) {
   EXPECT_TRUE(items[0].visible);
   EXPECT_TRUE(items[0].enabled);
   EXPECT_FALSE(items[0].grayscale);
+  EXPECT_FALSE(items[0].force_pinned);
   EXPECT_EQ("", items[0].badge_text);
   // No badge colour (the experiment: "" without a badge).
   EXPECT_EQ("", items[0].badge_background);

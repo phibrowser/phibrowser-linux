@@ -253,6 +253,9 @@ enum class PageActionKind {
   kTabPin,
   // space_id, before_space_id: a Space dragged to another place in the strip.
   kSpaceMove,
+  // extension, target, after: a pinned extension's icon dragged to another
+  // place among the pinned ones.
+  kExtensionMove,
 };
 
 struct PageAction {
@@ -308,8 +311,13 @@ struct PageAction {
   // kAppMenu: the button is at the Balanced web header's right end:
   // the menu ends at the button's right edge, not starts at its left.
   bool right = false;
-  // kExtensionAction, kExtensionContext: the extension's id, not empty.
+  // kExtensionAction, kExtensionContext, kExtensionMove: the extension's id,
+  // not empty.
   std::string extension;
+  // kExtensionMove: the pinned extension that `extension` is to stand next to
+  // (not empty), and on which side of it.
+  std::string target;
+  bool after = false;
   // kExtensionAction: where the action's context menu opens when it is
   // disabled.
   int32_t menu_x = 0;

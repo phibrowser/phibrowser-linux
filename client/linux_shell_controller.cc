@@ -363,6 +363,11 @@ class LinuxShellController::FeatureHost final : public ShellFeatureHost {
         shell, browser, id.c_str(), anchor.x, anchor.y, anchor.width,
         anchor.height);
   }
+  void MovePinnedExtension(int64_t browser,
+                           const std::string& id,
+                           int32_t index) override {
+    controller_->host_->MovePinnedExtension(browser, id.c_str(), index);
+  }
   void ShowExtensionContextMenu(phi_framework::ShellId shell,
                                 int64_t browser,
                                 const std::string& id,
@@ -8866,6 +8871,9 @@ void LinuxShellController::HandleAction(phi_framework::ShellId shell,
     case PageActionKind::kExtensionContext:
       extensions_ui_.OnContext(shell, action.extension, action.x, action.y);
       return;
+    case PageActionKind::kExtensionMove:
+      extensions_ui_.OnMove(shell, action);
+      return;
     case PageActionKind::kExtensionsButton:
       extensions_ui_.OnButtonReported(
           shell, {action.x, action.y, action.width, action.height});
@@ -9033,6 +9041,7 @@ void LinuxShellController::HandleAction(phi_framework::ShellId shell,
     case PageActionKind::kExtensionsPress:
     case PageActionKind::kExtensionAction:
     case PageActionKind::kExtensionContext:
+    case PageActionKind::kExtensionMove:
     case PageActionKind::kExtensionsButton:
     case PageActionKind::kSearchTabs:
     case PageActionKind::kSearchTabsPress:

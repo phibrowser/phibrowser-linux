@@ -145,6 +145,9 @@ constexpr ActionRow kActions[] = {
     {PageActionKind::kExtensionsPress, false},
     {PageActionKind::kExtensionAction, false},
     {PageActionKind::kExtensionContext, false},
+    // A drag of a pinned icon: Mac's reorder has no agent check, and it does
+    // not run on the agent's page.
+    {PageActionKind::kExtensionMove, true},
     {PageActionKind::kExtensionsButton, true},
     {PageActionKind::kPinClick, false},
     {PageActionKind::kPinReturn, false},

@@ -953,6 +953,7 @@ describe('OverlayApp extensions popup', () => {
     visible: true,
     enabled: true,
     grayscale: false,
+    force_pinned: false,
     icon: '',
   };
   const open = () => ({

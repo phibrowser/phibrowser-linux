@@ -260,6 +260,10 @@ bool AgentLockAllowsPageAction(const PageAction& action,
     // A drag in the Space strip: Mac's reorder checks its store only
     // (SpaceManager.swift:7591-7593).
     case PageActionKind::kSpaceMove:
+    // A drag of a pinned extension's icon: Mac's reorder has no agent check
+    // (ExtensionManager.swift:501-515), and unlike the extensions' actions
+    // it does not run on the agent's page.
+    case PageActionKind::kExtensionMove:
       return true;
   }
   return false;

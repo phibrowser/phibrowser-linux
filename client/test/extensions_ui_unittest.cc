@@ -57,6 +57,15 @@ std::string Row(const char* id, bool enabled = true) {
          (enabled ? "true" : "false") + ",\"grayscale\":false}";
 }
 
+// The same, for the pinned order: pinned at `index`, by policy when `forced`,
+// or not pinned at all (-1).
+std::string PinnedRow(const std::string& id, int index, bool forced = false) {
+  return "{\"id\":\"" + id +
+         "\",\"name\":\"N\",\"pinned\":" + (index < 0 ? "false" : "true") +
+         ",\"pinnedIndex\":" + std::to_string(index) +
+         ",\"forcePinned\":" + (forced ? "true" : "false") + "}";
+}
+
 class ExtensionsUiTest : public testing::Test {
  protected:
   ExtensionsUiTest()
@@ -274,6 +283,185 @@ TEST_F(ExtensionsUiTest, ADeactivationInsideTheTriggerIsThatActionsPopup) {
   host_.now_ms += 60;
   Click(kA);  // the click of the press that closed it
   EXPECT_EQ(host_.triggers.size(), 1u);
+}
+
+// --- a pinned icon dragged to another place ---------------------------------
+//
+// The page names the icon the dragged one was dropped next to and the side;
+// the module finds the place in the profile's whole pinned order (Mac
+// ExtensionManager.swift:92-127, resolve).
+
+class ExtensionMoveTest : public ExtensionsUiTest {
+ protected:
+  // Letters for ids: 'h' is one of Phi's own extensions, which no page is
+  // given (Mac ExtensionManager.swift:323-327).
+  static std::string Id(char letter) {
+    return letter == 'h' ? "fenmfiepnpdlhplemgijlimpbebebljo"
+                         : std::string(32, letter);
+  }
+  // Browser 100's extensions: the letters of `pinned` in that order, a
+  // capital one pinned by policy, and `p`, which is not pinned.
+  void Pin(const std::string& pinned) {
+    std::string rows = PinnedRow(Id('p'), -1);
+    for (size_t i = 0; i < pinned.size(); ++i) {
+      const bool forced = pinned[i] >= 'A' && pinned[i] <= 'Z';
+      const char letter =
+          forced ? static_cast<char>(pinned[i] - 'A' + 'a') : pinned[i];
+      rows += "," + PinnedRow(Id(letter), static_cast<int>(i), forced);
+    }
+    host_.tabs.extensions_json[100] = "[" + rows + "]";
+    extensions_->OnExtensionsChanged({kShell});
+    host_.slices_sent.clear();
+  }
+  void Move(char extension, bool after, char target) {
+    PageAction action;
+    action.kind = PageActionKind::kExtensionMove;
+    action.extension = Id(extension);
+    action.target = Id(target);
+    action.after = after;
+    extensions_->OnMove(kShell, action);
+  }
+  // Nothing was asked of the framework, and the page got its slice again:
+  // it drops the order it previewed.
+  void ExpectRefused(const std::string& what) {
+    EXPECT_TRUE(host_.extension_moves.empty()) << what;
+    EXPECT_EQ(host_.slices_sent, (std::vector<ShellId>{kShell})) << what;
+    host_.extension_moves.clear();
+    host_.slices_sent.clear();
+  }
+};
+
+TEST_F(ExtensionMoveTest, TheIndexCountsEveryPinnedExtension) {
+  constexpr bool kBefore = false;
+  constexpr bool kAfter = true;
+  struct Case {
+    const char* pinned;
+    char extension;
+    bool after;
+    char target;
+    int index;
+  };
+  for (const Case& c : {
+           Case{"abc", 'c', kBefore, 'a', 0},
+           Case{"abc", 'a', kAfter, 'c', 2},
+           Case{"abc", 'a', kBefore, 'c', 1},
+           Case{"abc", 'c', kAfter, 'a', 1},
+           // One the page is not given has its place in the order.
+           Case{"ahbc", 'a', kAfter, 'b', 2},
+           Case{"ahbc", 'c', kBefore, 'a', 0},
+           Case{"habc", 'c', kBefore, 'a', 1},
+           // Those pinned by policy stay behind it.
+           Case{"abF", 'a', kAfter, 'b', 1},
+       }) {
+    Pin(c.pinned);
+    Move(c.extension, c.after, c.target);
+    EXPECT_EQ(host_.extension_moves,
+              (std::vector<std::string>{"100 " + Id(c.extension) + " " +
+                                        std::to_string(c.index)}))
+        << c.pinned << ' ' << c.extension << (c.after ? " after " : " before ")
+        << c.target;
+    host_.extension_moves.clear();
+  }
+}
+
+TEST_F(ExtensionMoveTest, AMoveThatMayNotBeSendsTheSliceAgain) {
+  struct Case {
+    const char* what;
+    const char* pinned;
+    char extension;
+    bool after;
+    char target;
+  };
+  for (const Case& c : {
+           Case{"the order stays: before the next", "abc", 'a', false, 'b'},
+           Case{"the order stays: after the previous", "abc", 'b', true, 'a'},
+           Case{"next to itself", "abc", 'a', true, 'a'},
+           Case{"dragged: unknown", "abc", 'd', true, 'a'},
+           Case{"dragged: not pinned", "abc", 'p', true, 'a'},
+           Case{"dragged: not shown", "ahb", 'h', true, 'b'},
+           Case{"dragged: by policy", "abFG", 'f', false, 'a'},
+           Case{"target: unknown", "abc", 'a', true, 'd'},
+           Case{"target: not pinned", "abc", 'a', true, 'p'},
+           Case{"target: not shown", "ahb", 'b', false, 'h'},
+           Case{"target: by policy", "abF", 'a', false, 'f'},
+           Case{"one by policy among the others", "aFbc", 'c', false, 'b'},
+       }) {
+    Pin(c.pinned);
+    Move(c.extension, c.after, c.target);
+    ExpectRefused(c.what);
+  }
+}
+
+TEST_F(ExtensionMoveTest, WithNoListOfThePresentedBrowserNothingMoves) {
+  Pin("abc");
+  host_.presented[kShell] = 200;  // Its list is not read yet.
+  Move('c', false, 'a');
+  ExpectRefused("the list of another Browser");
+  host_.presented[kShell] = 0;
+  Move('c', false, 'a');
+  ExpectRefused("no Browser");
+}
+
+// Mac ExtensionManager.swift:475: no reorder in an Incognito window, here an
+// Incognito Space too.
+TEST_F(ExtensionMoveTest, OffTheRecordNothingMoves) {
+  Pin("abc");
+  host_.keeps_no_data.insert(kShell);
+  Move('c', false, 'a');
+  ExpectRefused("off the record");
+}
+
+// The page keeps the dropped order until the next slice, so none with the old
+// order may follow a move that was asked.
+TEST_F(ExtensionMoveTest, TheNewOrderComesWithTheFrameworksNotice) {
+  Pin("abc");
+  Move('c', false, 'a');
+  ASSERT_EQ(host_.extension_moves.size(), 1u);
+  EXPECT_TRUE(host_.slices_sent.empty());
+  // A read that was under way still has the old order.
+  extensions_->OnExtensionsChanged({kShell});
+  EXPECT_TRUE(host_.slices_sent.empty());
+  host_.tabs.extensions_json[100] = "[" + PinnedRow(Id('c'), 0) + "," +
+                                    PinnedRow(Id('a'), 1) + "," +
+                                    PinnedRow(Id('b'), 2) + "]";
+  extensions_->OnExtensionsChanged({kShell});
+  EXPECT_EQ(host_.slices_sent, (std::vector<ShellId>{kShell}));
+  EXPECT_EQ(Ids(), (std::vector<std::string>{Id('c'), Id('a'), Id('b')}));
+}
+
+// The framework may tell of the new order, or the window may go, before the
+// call returns.
+TEST_F(ExtensionMoveTest, AMoveThatCallsBackLeavesNothingBehind) {
+  Pin("abc");
+  host_.on_extension_move = [this] {
+    host_.tabs.extensions_json[100] = "[" + PinnedRow(Id('b'), 0) + "," +
+                                      PinnedRow(Id('a'), 1) + "," +
+                                      PinnedRow(Id('c'), 2) + "]";
+    extensions_->OnExtensionsChanged({kShell});
+  };
+  Move('b', false, 'a');
+  EXPECT_EQ(host_.slices_sent, (std::vector<ShellId>{kShell}));
+  EXPECT_EQ(Ids(), (std::vector<std::string>{Id('b'), Id('a'), Id('c')}));
+  host_.slices_sent.clear();
+  host_.on_extension_move = [this] { CloseWindow(); };
+  Move('c', false, 'b');
+  EXPECT_EQ(host_.extension_moves.size(), 2u);
+  EXPECT_TRUE(host_.slices_sent.empty());
+  EXPECT_FALSE(extensions_->HasList(kShell));
+}
+
+// A change of an extension the page is not given sends no slice, and still
+// counts for the next move.
+TEST_F(ExtensionMoveTest, AChangeOnlyOfOneNotShownIsKept) {
+  Pin("habc");
+  host_.tabs.extensions_json[100] =
+      "[" + PinnedRow(Id('p'), -1) + "," + PinnedRow(Id('h'), 0, true) + "," +
+      PinnedRow(Id('a'), 1) + "," + PinnedRow(Id('b'), 2) + "," +
+      PinnedRow(Id('c'), 3) + "]";
+  extensions_->OnExtensionsChanged({kShell});
+  ASSERT_TRUE(host_.slices_sent.empty());
+  Move('c', false, 'a');
+  ExpectRefused("one by policy before the others");
 }
 
 TEST_F(ExtensionsUiTest, TheWindowGoingDuringATriggerKeepsNothingOfIt) {

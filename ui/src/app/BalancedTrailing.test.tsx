@@ -112,6 +112,7 @@ const item = (name: string, index: number, over: Partial<ExtensionItem> = {}): E
   visible: true,
   enabled: true,
   grayscale: false,
+  force_pinned: false,
   icon: '',
   ...over,
 });

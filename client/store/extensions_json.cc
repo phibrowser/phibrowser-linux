@@ -85,6 +85,7 @@ std::vector<ExtensionItem> ParseExtensionList(std::string_view json) {
     item.visible = Flag(*row, "visible", true);
     item.enabled = Flag(*row, "enabled", true);
     item.grayscale = Flag(*row, "grayscale", false);
+    item.force_pinned = Flag(*row, "forcePinned", false);
     items.push_back(std::move(item));
   }
   return items;

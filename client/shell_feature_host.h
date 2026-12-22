@@ -88,6 +88,12 @@ class ShellFeatureHost {
                                       int64_t browser,
                                       const std::string& id,
                                       const OverlayRect& anchor) = 0;
+  // Moves the pinned extension `id` to `index` of the pinned list of the
+  // profile of the Browser `browser`, every pinned extension counted (shell
+  // rule 68). The new order comes with OnExtensionsChanged, later.
+  virtual void MovePinnedExtension(int64_t browser,
+                                   const std::string& id,
+                                   int32_t index) = 0;
   // Opens the context menu of the extension `id` at (x, y); its completion
   // names `request` (ExtensionsUi::OnMenuClosed, shell rule 49).
   virtual void ShowExtensionContextMenu(phi_framework::ShellId shell,

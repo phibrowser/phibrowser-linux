@@ -669,6 +669,7 @@ TEST(ProtocolFixturesTest, PageToClientFixturesAreTheOnesTheClientKnows) {
                                    "extensions_press",
                                    "extension_action",
                                    "extension_context",
+                                   "extension_move",
                                    "extensions_button",
                                    "split_style",
                                    "notification_accept",
@@ -946,6 +947,7 @@ TEST(ProtocolFixturesTest, ExtensionsStateIsTheFixture) {
   popup.badge_text = "7";
   popup.badge_background = "#FFFF0000";
   popup.badge_text_color = "#FF202124";
+  popup.force_pinned = true;
   popup.icon = "/exticon/3/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/2718.png";
   ExtensionItem cmd;
   cmd.id = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -4207,6 +4209,11 @@ TEST(ProtocolFixturesTest, TheExtensionPressFixturesAreRead) {
   EXPECT_EQ(std::string(32, 'a'), action.extension);
   EXPECT_EQ(180, action.x);
   EXPECT_EQ(76, action.y);
+  action = ReadAction("extension_move");
+  EXPECT_EQ(PageActionKind::kExtensionMove, action.kind);
+  EXPECT_EQ(std::string(32, 'a'), action.extension);
+  EXPECT_EQ(std::string(32, 'b'), action.target);
+  EXPECT_TRUE(action.after);
   ASSERT_TRUE(ParsePageAction(
       LoadCompact("page-to-client", "extensions_button"), &action));
   EXPECT_EQ(PageActionKind::kExtensionsButton, action.kind);

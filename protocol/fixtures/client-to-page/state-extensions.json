@@ -15,6 +15,7 @@
           "visible": true,
           "enabled": true,
           "grayscale": false,
+          "force_pinned": true,
           "icon": "/exticon/3/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/2718.png"
         },
         {
@@ -28,6 +29,7 @@
           "visible": false,
           "enabled": false,
           "grayscale": true,
+          "force_pinned": false,
           "icon": ""
         }
       ]

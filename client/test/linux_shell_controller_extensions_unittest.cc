@@ -723,6 +723,18 @@ TEST_F(ExtensionPressTest, ALeftClickRunsTheActionUnderTheIcon) {
   EXPECT_TRUE(host_.extension_menus.empty());
 }
 
+// Mac ExtensionManager.swift:501-515: a dropped icon's move reaches the
+// framework for the Browser the window presents.
+TEST_F(ExtensionPressTest, ADroppedIconMovesInThePresentedBrowsersOrder) {
+  backend_.extensions_json[100] =
+      List({Row(kA, "Alpha", true, 0), Row(kB, "Beta", true, 1)});
+  const ShellId shell = Start();
+  Page(shell, std::string(R"({"v":1,"type":"extension_move","extension":")") +
+                  kA + R"(","target":")" + kB + R"(","after":true})");
+  EXPECT_EQ(std::vector<std::string>{std::string("100:") + kA + ":1"},
+            host_.extension_moves);
+}
+
 // Mac: SideAddressBar.swift:621-631, PinnedTabViewController.swift:1110-1115:
 // the list's `enabled` decides, not the grey look (`grayscale`).
 TEST_F(ExtensionPressTest, ADisabledActionOpensItsMenuInstead) {

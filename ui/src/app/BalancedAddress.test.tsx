@@ -108,6 +108,7 @@ const pinned = (id: string, index: number): ExtensionItem => ({
   visible: true,
   enabled: true,
   grayscale: false,
+  force_pinned: false,
   icon: '',
 });
 

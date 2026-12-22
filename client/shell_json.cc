@@ -313,7 +313,7 @@ void ReadTopLevelMember(const std::string& key,
   if (key == "prevent_inline" || key == "switch_tab" || key == "site" ||
       key == "left" || key == "pinned" || key == "checked" || key == "ctrl" ||
       key == "shift" || key == "alt" || key == "meta" || key == "collapsed" ||
-      key == "footer" || key == "dark" || key == "right" ||
+      key == "after" || key == "footer" || key == "dark" || key == "right" ||
       key == "register_new" || key == "add_as_new") {
     if (value.is_bool()) {
       top->bools[key] = value.GetBool();
@@ -2076,6 +2076,7 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
        false, false, false, true, false, false, false, true},
       {"extension_context", PageActionKind::kExtensionContext, false, false,
        false, false, false, true},
+      {"extension_move", PageActionKind::kExtensionMove, false, false, false},
       {"extensions_button", PageActionKind::kExtensionsButton, false, false,
        false, false, false, true, false, false, false, true},
       {"notification_accept", PageActionKind::kNotificationAccept, false, false,
@@ -2143,10 +2144,15 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
       return false;
     }
     const auto extension = top.strings.find("extension");
-    const bool icon_press = type.kind == PageActionKind::kExtensionAction ||
-                            type.kind == PageActionKind::kExtensionContext;
-    if ((icon_press &&
+    const bool move = type.kind == PageActionKind::kExtensionMove;
+    const bool names_extension =
+        type.kind == PageActionKind::kExtensionAction ||
+        type.kind == PageActionKind::kExtensionContext || move;
+    const auto target = top.strings.find("target");
+    if ((names_extension &&
          (extension == top.strings.end() || extension->second.empty())) ||
+        (move && (target == top.strings.end() || target->second.empty() ||
+                  !top.bools.count("after"))) ||
         (type.kind == PageActionKind::kExtensionAction &&
          !(top.rect_valid[3] && top.menu_valid[0] && top.menu_valid[1])) ||
         (type.kind == PageActionKind::kExtensionsButton &&
@@ -2219,8 +2225,12 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
       const auto left = top.bools.find("left");
       result.left = left != top.bools.end() && left->second;
     }
-    if (icon_press) {
+    if (names_extension) {
       result.extension = extension->second;
+    }
+    if (move) {
+      result.target = target->second;
+      result.after = top.bools.at("after");
     }
     if (type.kind == PageActionKind::kExtensionAction) {
       result.height = top.rect[3];
@@ -2586,6 +2596,7 @@ base::ListValue ExtensionItemsList(const std::vector<ExtensionItem>& items) {
                     .Set("visible", item.visible)
                     .Set("enabled", item.enabled)
                     .Set("grayscale", item.grayscale)
+                    .Set("force_pinned", item.force_pinned)
                     .Set("icon", item.icon));
   }
   return list;

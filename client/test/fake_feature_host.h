@@ -96,6 +96,17 @@ class FakeFeatureHost : public ShellFeatureHost {
       once();
     }
   }
+  void MovePinnedExtension(int64_t browser,
+                           const std::string& id,
+                           int32_t index) override {
+    extension_moves.push_back(std::to_string(browser) + " " + id + " " +
+                              std::to_string(index));
+    if (on_extension_move) {
+      std::function<void()> once = std::move(on_extension_move);
+      on_extension_move = nullptr;
+      once();
+    }
+  }
   void ShowExtensionContextMenu(phi_framework::ShellId shell,
                                 int64_t browser,
                                 const std::string& id,
@@ -344,6 +355,10 @@ class FakeFeatureHost : public ShellFeatureHost {
   std::vector<std::pair<phi_framework::ShellId, StateSlices>> slice_log;
   std::vector<phi_framework::ShellId> slices_sent;
   std::vector<std::string> triggers;
+  // MovePinnedExtension calls: "<browser> <id> <index>".
+  std::vector<std::string> extension_moves;
+  // Called once at the next move, inside it.
+  std::function<void()> on_extension_move;
   std::vector<uint64_t> menus;
   std::function<void()> on_trigger;
   // Called once at the next slice sent, with it.

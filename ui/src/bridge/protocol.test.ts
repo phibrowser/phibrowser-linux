@@ -1084,6 +1084,7 @@ describe('client -> page fixtures', () => {
               visible: true,
               enabled: true,
               grayscale: false,
+              force_pinned: true,
               icon: '/exticon/3/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/2718.png',
             },
             {
@@ -1097,6 +1098,7 @@ describe('client -> page fixtures', () => {
               visible: false,
               enabled: false,
               grayscale: true,
+              force_pinned: false,
               icon: '',
             },
           ],
@@ -1117,6 +1119,7 @@ describe('client -> page fixtures', () => {
       visible: true,
       enabled: true,
       grayscale: false,
+      force_pinned: false,
       icon: '',
     };
     const msg = (items: unknown) =>
@@ -1134,6 +1137,7 @@ describe('client -> page fixtures', () => {
     expect(parseClientMessage(msg([{ ...item, visible: 0 }]))).toBeNull();
     expect(parseClientMessage(msg([{ ...item, enabled: 0 }]))).toBeNull();
     expect(parseClientMessage(msg([{ ...item, grayscale: 0 }]))).toBeNull();
+    expect(parseClientMessage(msg([{ ...item, force_pinned: 0 }]))).toBeNull();
     // The icon is the client's resource or nothing.
     expect(parseClientMessage(msg([{ ...item, icon: 'https://x/i.png' }]))).toBeNull();
     expect(parseClientMessage(msg([{ ...item, icon: 7 }]))).toBeNull();
@@ -1370,6 +1374,12 @@ describe('page -> client fixtures', () => {
       menu_y: 76,
     },
     extension_context: { type: 'extension_context', extension: 'a'.repeat(32), x: 180, y: 76 },
+    extension_move: {
+      type: 'extension_move',
+      extension: 'a'.repeat(32),
+      target: 'b'.repeat(32),
+      after: true,
+    },
     extensions_button: {
       type: 'extensions_button',
       x: 228,

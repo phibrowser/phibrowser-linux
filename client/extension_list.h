@@ -26,6 +26,8 @@ struct ExtensionItem {
   bool visible = true;
   bool enabled = true;
   bool grayscale = false;
+  // Pinned by policy: it stays at the end of the pinned ones and never moves.
+  bool force_pinned = false;
   // Where the page loads the icon from (the shell controller fills it:
   // "/exticon/<shell>/<id>/<revision>.png"); "" for none yet.
   std::string icon;
@@ -36,9 +38,9 @@ struct ExtensionItem {
 // The rows of `json` (the framework's ListExtensionsJson). Not a JSON list:
 // none. A row that is not an object, has no valid id (32 letters a..p, what
 // the icon path carries) or no string name is skipped; a missing flag takes
-// its default (pinned false, visible and enabled true, grayscale false), a
-// missing or malformed pinnedIndex -1. In client/store/extensions_json.cc
-// (the core's JSON reader).
+// its default (pinned and force_pinned false, visible and enabled true,
+// grayscale false), a missing or malformed pinnedIndex -1. In
+// client/store/extensions_json.cc (the core's JSON reader).
 std::vector<ExtensionItem> ParseExtensionList(std::string_view json);
 
 // Phi's own extensions, which Mac's sidebar never shows: all four in a

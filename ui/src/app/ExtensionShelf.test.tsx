@@ -43,6 +43,7 @@ const pinned = (
   visible: true,
   enabled: true,
   grayscale: false,
+  force_pinned: false,
   icon: `/exticon/3/${id.repeat(32)}/1.png`,
   ...over,
 });
