@@ -833,6 +833,17 @@ TEST(AreaMenu, DeleteSpaceIsGreyWithOneSpaceAndEverythingElseStaysOn) {
   EXPECT_TRUE(Find(BuildAreaMenu(true, 0, 0).items, "delete_space")->enabled);
 }
 
+// Mac AppController+Menu.swift:2364-2394: the row is there only with more than
+// one Space.
+TEST(AreaMenu, HasNoChangeIconRowWithOneSpace) {
+  const MenuSpec one = BuildAreaMenu(false, 0, 0, {}, "", false, true,
+                                     kDefaultLayoutMode, {}, false);
+  EXPECT_EQ(Ids(one),
+            (StrList{"new_tab", "reopen_closed_tab", "-", "new_folder", "-",
+                     "layout_mode", "-", "new_space", "rename_space",
+                     "edit_theme", "change_profile", "delete_space"}));
+}
+
 // Mac enables the row only when IDC_RESTORE_TAB is enabled
 // (TabAreaContextMenuHelper.swift:25-28, :147-160).
 TEST(AreaMenu, ReopenClosedTabIsGreyWhenThereIsNothingToReopen) {

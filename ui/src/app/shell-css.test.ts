@@ -54,6 +54,11 @@ describe('shell.css', () => {
     expect(rule('.row.address')).toContain('height: 32px');
   });
 
+  it('puts the address bar 12 under the navigation row without the Space strip, 8 under it with one (Mac SidebarHeaderView.swift:50-64)', () => {
+    expect(rule('.header')).toContain('gap: 8px');
+    expect(rule(".header[data-space-row='hidden']")).toContain('gap: 12px');
+  });
+
   it('keeps the sidebar between 193 and 500 (Mac MainSplitViewController.swift:9-10)', () => {
     const sidebar = rule('.sidebar');
     expect(sidebar).toContain('width: var(--sidebar-width)');

@@ -4,6 +4,8 @@
 // The Space strip.
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ComponentProps } from 'react';
+import { useRealPointerMove } from './real-pointer-move';
 import { SpaceStrip } from './SpaceStrip';
 import { centerScrollLeft } from './strip-scroll';
 import { makeClient } from './test-helpers';
@@ -36,9 +38,14 @@ const state = (current: string, items: readonly SpaceItem[] = ABC) => ({
   spaces: { items, current, profiles: [] },
 });
 
+/** The strip in the component that stays and watches the pointer, as the Sidebar does. */
+function Strip(props: Omit<ComponentProps<typeof SpaceStrip>, 'realMove'>) {
+  return <SpaceStrip {...props} realMove={useRealPointerMove()} />;
+}
+
 function setup(draft: { icon: string; theme: string } | null = null, onAdd = vi.fn()) {
   const utils = makeClient();
-  const view = render(<SpaceStrip client={utils.client} draft={draft} onAdd={onAdd} />);
+  const view = render(<Strip client={utils.client} draft={draft} onAdd={onAdd} />);
   return { ...utils, onAdd, view };
 }
 
@@ -248,7 +255,7 @@ describe('the hover card', () => {
     const utils = makeClient();
     sent = utils.bridge.sent;
     render(
-      <SpaceStrip
+      <Strip
         client={utils.client}
         draft={null}
         onAdd={vi.fn()}

@@ -960,7 +960,8 @@ MenuSpec BuildAreaMenu(bool can_delete,
                        bool can_change_profile,
                        bool can_reopen,
                        LayoutMode layout_mode,
-                       const KeyTextFn& key_text) {
+                       const KeyTextFn& key_text,
+                       bool several_spaces) {
   MenuSpec menu;
   menu.x = x;
   menu.y = y;
@@ -995,8 +996,10 @@ MenuSpec BuildAreaMenu(bool can_delete,
   menu.items.push_back(
       Item(menu_id::kRenameSpace,
            i18n::T("app.activeSpaceContextMenu.renameSpaceAction")));
-  menu.items.push_back(
-      Item(menu_id::kChangeIcon, i18n::T("app.spacesMenu.changeIcon")));
+  if (several_spaces) {
+    menu.items.push_back(
+        Item(menu_id::kChangeIcon, i18n::T("app.spacesMenu.changeIcon")));
+  }
   menu.items.push_back(
       Item(menu_id::kEditTheme, i18n::T("linux.tabAreaContextMenu.editTheme")));
   menu.items.push_back(

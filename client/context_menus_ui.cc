@@ -229,9 +229,10 @@ void ContextMenusUi::OpenAreaMenu(phi_framework::ShellId shell, int x, int y) {
   const bool can_reopen =
       browser == 0 ||
       (commands && commands->IsChromiumCommandEnabled(browser, kIdcRestoreTab));
-  MenuSpec menu = BuildAreaMenu(
-      can_delete, x, y, host_.Profiles(), space.profile_id, can_change_profile,
-      can_reopen, host_.CurrentLayoutMode(), host_.KeyTexts());
+  MenuSpec menu =
+      BuildAreaMenu(can_delete, x, y, host_.Profiles(), space.profile_id,
+                    can_change_profile, can_reopen, host_.CurrentLayoutMode(),
+                    host_.KeyTexts(), spaces.size() > 1);
   if (!host_.TakesPartInSpaces(shell)) {
     DropSpaceRows(&menu);
   }

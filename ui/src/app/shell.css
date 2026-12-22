@@ -123,6 +123,11 @@ body {
   gap: 12px;
 }
 
+/* One Space, no Space strip: the address bar is 12 under the navigation row (Mac SidebarHeaderView.swift:51, makeAddressViewConstraints). */
+.header[data-space-row='hidden'] {
+  gap: 12px;
+}
+
 .row {
   display: flex;
   align-items: center;

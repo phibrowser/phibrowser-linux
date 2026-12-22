@@ -303,17 +303,15 @@ describe('the row of pinned extensions above the pinned tabs', () => {
     const { shelf, emit } = setup();
     emit({
       spaces: {
-        items: [
-          {
-            id: 'a',
-            name: 'Alpha',
-            color: '#000000',
-            icon: 'phi:phi-icon-mail',
-            theme: '',
-            profile: '',
-            profile_id: 'Default',
-          },
-        ],
+        items: ['Alpha', 'Beta'].map((name) => ({
+          id: name === 'Alpha' ? 'a' : 'b',
+          name,
+          color: '#000000',
+          icon: 'phi:phi-icon-mail',
+          theme: '',
+          profile: '',
+          profile_id: 'Default',
+        })),
         current: 'a',
         profiles: [],
       },

@@ -76,6 +76,16 @@ function setup() {
   return { bridge, client, emitState, rects, widths, ...utils };
 }
 
+const TWO_SPACES = ['a', 'b'].map((id) => ({
+  id,
+  name: `Space ${id}`,
+  color: '#000000',
+  icon: 'phi:phi-icon-mail',
+  theme: '',
+  profile: '',
+  profile_id: 'Default',
+}));
+
 describe('layout', () => {
   it('has a sidebar and a content area, the sidebar first', () => {
     setup();
@@ -99,7 +109,8 @@ describe('layout', () => {
   });
 
   it('puts the navigation row, the Space strip and the address bar in the header, in that order', () => {
-    setup();
+    const { emitState } = setup();
+    emitState({ spaces: { items: TWO_SPACES, current: 'a', profiles: [] } });
     const header = screen.getByRole('region', { name: 'Header' });
     const rows = ['Navigation', 'Spaces', 'Address bar'].map((name) =>
       within(header).getByRole('group', { name }),
@@ -111,12 +122,10 @@ describe('layout', () => {
     }
   });
 
-  it('has no bottom bar, and no controls in the Space strip (before the client sends Spaces) and the pinned region', () => {
+  it('has no bottom bar, no Space strip before the client sends Spaces, and no controls in the pinned region', () => {
     setup();
     expect(screen.queryByRole('contentinfo')).toBeNull();
-    expect(within(screen.getByRole('group', { name: 'Spaces' })).queryAllByRole('button')).toEqual(
-      [],
-    );
+    expect(screen.queryByRole('group', { name: 'Spaces' })).toBeNull();
     expect(
       within(screen.getByRole('region', { name: 'Pinned tabs' })).queryAllByRole('button'),
     ).toEqual([]);

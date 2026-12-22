@@ -165,7 +165,12 @@ describe('where the bar is', () => {
   });
 
   it('keeps the Space strip, 12 under the head row, as the last row of the header', () => {
-    const { sidebar } = setup(BAL);
+    const item = { color: '#000000', icon: '', theme: '', profile: '', profile_id: 'Default' };
+    const items = [
+      { ...item, id: 'a', name: 'A' },
+      { ...item, id: 'b', name: 'B' },
+    ];
+    const { sidebar } = setup({ ...BAL, spaces: { items, current: 'a', profiles: [] } });
     const head = sidebar().querySelector('section.header')!;
     expect(head.getAttribute('data-layout')).toBe('balanced');
     expect([...head.children].map((child) => child.className)).toEqual([

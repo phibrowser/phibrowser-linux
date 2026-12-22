@@ -1,7 +1,15 @@
 // Copyright 2026 Phinomenon Inc.
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react';
 import { AddressRow } from './AddressRow';
 import { askAreaMenu } from './area-menu';
 import { CreateSpaceForm } from './CreateSpaceForm';
@@ -14,9 +22,11 @@ import { NavButtons } from './NavButtons';
 import { SearchTabsButton } from './SearchTabsButton';
 import { SidebarToggleButton } from './SidebarToggleButton';
 import { NotificationCard } from './NotificationCard';
+import { answerPicker } from './picker-anchor';
 import { PinnedGrid } from './PinnedGrid';
 import { keepPageKeyboard } from './press-keyboard';
 import { SidebarFooter } from './SidebarFooter';
+import { useRealPointerMove } from './real-pointer-move';
 import { SpaceStrip, type CardLook } from './SpaceStrip';
 import { t } from './i18n';
 import { TabList } from './TabList';
@@ -31,6 +41,11 @@ import {
 
 /** The gap between the header's rows (Mac SidebarHeaderView.swift:47-51). */
 const SPACE_ROW_GAP = 8;
+/** The gap above the Space row in the Balanced layout (shell.css). */
+const BALANCED_SPACE_ROW_GAP = 12;
+/** An item of the Space row: 24 square, in the middle of the 32 high row (shell.css). */
+const SPACE_ITEM = 24;
+const SPACE_ITEM_INSET = 4;
 
 /** The step of an arrow key on the edge, in DIPs. */
 const KEY_STEP = 16;
@@ -221,11 +236,41 @@ export function Sidebar({
   hidden = false,
   onEdgeDrag,
 }: SidebarProps) {
+  const open = draft !== null;
+  // One Space leaves nothing to switch to: the row is there with a second one,
+  // or while a Space is being made (Mac SidebarHeaderView.swift:516-548,
+  // SidebarViewController.swift:1429-1434, :1563-1567).
+  const several = useSyncExternalStore(
+    client.subscribe,
+    () => (client.getState().spaces?.items.length ?? 0) > 1,
+  );
+  const showsSpaces = inSpaces && (several || open);
+  const realMove = useRealPointerMove();
+  const withoutSpaces = inSpaces && !showsSpaces;
+  // Edit Theme is in the menus with one Space too: with no item to hang from
+  // it opens where the only Space's item would be.
+  const navigation = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!withoutSpaces) return;
+    return client.subscribeEvents((event) => {
+      if (event.type !== 'open_icon_picker' && event.type !== 'open_theme_picker') return;
+      const above = navigation.current?.getBoundingClientRect();
+      const current = client.getState().spaces?.current;
+      if (!above || current === undefined) return;
+      const top =
+        above.bottom + (balanced ? BALANCED_SPACE_ROW_GAP : SPACE_ROW_GAP) + SPACE_ITEM_INSET;
+      answerPicker(client, event.type, current, {
+        left: above.left,
+        top,
+        right: above.left + SPACE_ITEM,
+        bottom: top + SPACE_ITEM,
+      });
+    });
+  }, [client, withoutSpaces, balanced]);
   // The form covers the sidebar from just under the Space strip.
   const spacesRow = useRef<HTMLDivElement>(null);
   const formLayer = useRef<HTMLDivElement>(null);
   const [formTop, setFormTop] = useState(0);
-  const open = draft !== null;
   // The menu of the empty tab area: a tab row has its own menu, so
   // what this takes is the empty area. A listener, not a React prop:
   // the region is a landmark, not a control.
@@ -278,11 +323,13 @@ export function Sidebar({
         className="header"
         aria-label={t('linux.app.sidebar.headerRegionName')}
         data-layout={balanced ? 'balanced' : 'performance'}
+        data-space-row={withoutSpaces ? 'hidden' : undefined}
       >
         <div
           className="row navigation"
           role="group"
           aria-label={t('linux.app.sidebar.navigationRegionName')}
+          ref={navigation}
         >
           {frame && !(hidden && balanced) && (
             <WindowButtons client={client} frame={frame} side="leading" />
@@ -301,7 +348,7 @@ export function Sidebar({
             </>
           )}
         </div>
-        {inSpaces && (
+        {showsSpaces && (
           <div
             className="row spaces"
             role="group"
@@ -312,6 +359,7 @@ export function Sidebar({
               client={client}
               draft={draft}
               onAdd={onOpenForm}
+              realMove={realMove}
               {...(cardLook ? { cardLook } : {})}
             />
           </div>

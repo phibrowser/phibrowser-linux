@@ -316,7 +316,9 @@ MenuItem ChangeProfileItem(const std::vector<ProfileInfo>& profiles,
 // (Chromium says IDC_RESTORE_TAB is enabled: Mac TabAreaContextMenuHelper.
 // swift:25-28, :147-160). The "Layout Mode" submenu (Mac :46-54,
 // :279-294) follows the folder section: Balanced and Performance, `layout_mode`
-// ticked (Comfortable is not built).
+// ticked (Comfortable is not built). Change Icon is there only with
+// `several_spaces` (Mac AppController+Menu.swift:2364-2394; an agent Space and
+// an Incognito Space count).
 MenuSpec BuildAreaMenu(bool can_delete,
                        int x,
                        int y,
@@ -325,7 +327,8 @@ MenuSpec BuildAreaMenu(bool can_delete,
                        bool can_change_profile = false,
                        bool can_reopen = true,
                        LayoutMode layout_mode = kDefaultLayoutMode,
-                       const KeyTextFn& key_text = {});
+                       const KeyTextFn& key_text = {},
+                       bool several_spaces = true);
 
 // Ends the menu of the empty area: a separator and "Bottom Buttons", whose
 // rows Profile, Downloads and, for a signed-in user, Feedback are ticked while

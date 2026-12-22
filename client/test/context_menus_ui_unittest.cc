@@ -612,6 +612,16 @@ TEST_F(ContextMenusUiTest, EachRowOfTheAreaMenuBecomesItsCommand) {
   }
 }
 
+// Mac AppController+Menu.swift:2364 counts every Space of the strip.
+TEST_F(ContextMenusUiTest, TheAreaMenuHasChangeIconOnlyWithASecondSpace) {
+  menus_.OpenAreaMenu(kShell, 50, 600);
+  EXPECT_TRUE(Lists("change_icon"));
+  host_.space_list = {Space("s2", "Default")};
+  menus_.OpenAreaMenu(kShell, 50, 600);
+  EXPECT_FALSE(Lists("change_icon"));
+  EXPECT_TRUE(Lists("edit_theme"));
+}
+
 TEST_F(ContextMenusUiTest,
        EachRowOfTheOverflowAndProfileMenusBecomesItsCommand) {
   menus_.OpenOverflowMenu(kShell, 10, 10);

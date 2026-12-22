@@ -8,12 +8,14 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type RefObject,
 } from 'react';
 import type { ClientStore, SpaceItem } from '../bridge';
 import { isAgentImage } from '../bridge/agent-images';
 import { AgentMark } from '../shared/AgentMark';
 import { PhiIcon } from './PhiIcon';
 import { showsProfile } from './hover-card-content';
+import { answerPicker } from './picker-anchor';
 import { t } from './i18n';
 import type { CreateDraft } from './create-draft';
 import { STEP, centerScrollLeft } from './strip-scroll';
@@ -37,6 +39,8 @@ interface SpaceStripProps {
   readonly draft: CreateDraft | null;
   /** The + button. */
   readonly onAdd: () => void;
+  /** Whether the page's latest pointer move was real (useRealPointerMove). */
+  readonly realMove: RefObject<boolean>;
   /**
    * The hover card's colours: the window theme's accent for the window's appearance, and that
    * appearance (Mac SpacesStripView.swift:2697-2700). Pure's light accent without a window.
@@ -56,9 +60,15 @@ const DEFAULT_LOOK: CardLook = { accent: '#3aa4d5', dark: false };
 /**
  * The Space strip: one 24 square item per Space, icon only, the
  * current one on a selection block, a mouse down switches. Mac
- * SpacesStripView (19-mac-space-strip-details section 1). Always shown.
+ * SpacesStripView (19-mac-space-strip-details section 1). The Sidebar says when it is shown.
  */
-export function SpaceStrip({ client, draft, onAdd, cardLook = DEFAULT_LOOK }: SpaceStripProps) {
+export function SpaceStrip({
+  client,
+  draft,
+  onAdd,
+  realMove,
+  cardLook = DEFAULT_LOOK,
+}: SpaceStripProps) {
   const spaces = useSyncExternalStore(client.subscribe, () => client.getState().spaces);
   const viewport = useRef<HTMLDivElement>(null);
   const wheelRest = useRef(0);
@@ -74,27 +84,6 @@ export function SpaceStrip({ client, draft, onAdd, cardLook = DEFAULT_LOOK }: Sp
   // (Mac starts it on the pointer's hover, SpacesStripView.swift:1457-1464,
   // and presents it only under the real pointer, :2935-2937).
   const unmoved = useRef<string | null>(null);
-  // Where this page last saw the pointer, and whether the latest move was
-  // real: it moved, or it is somewhere else than last seen (the first move
-  // after the pointer comes back from another surface has no movement). A
-  // page that has never seen the pointer takes a move with no movement as not
-  // real.
-  const lastSeen = useRef<Point | null>(null);
-  const realMove = useRef(false);
-  useEffect(() => {
-    const onMove = (event: PointerEvent) => {
-      const last = lastSeen.current;
-      realMove.current =
-        event.movementX !== 0 ||
-        event.movementY !== 0 ||
-        (last !== null && (last.x !== event.clientX || last.y !== event.clientY));
-      lastSeen.current = { x: event.clientX, y: event.clientY };
-    };
-    document.addEventListener('pointermove', onMove, true);
-    return () => {
-      document.removeEventListener('pointermove', onMove, true);
-    };
-  }, []);
   // The pointer's last position over an item; the card opens there.
   const pointer = useRef<Point>({ x: 0, y: 0 });
   const [ends, setEnds] = useState({ start: false, end: false, over: false });
@@ -152,11 +141,8 @@ export function SpaceStrip({ client, draft, onAdd, cardLook = DEFAULT_LOOK }: Sp
     };
   }, [measureEnds, count]);
 
-  // The menus' Change Icon... and Edit Theme: the
-  // pickers are the overlay's; the page says where the current Space's item
-  // is, for which Space, and how large the client area is, with the action of
-  // the picker that asked. No current item (the form is open): no answer, and
-  // no picker.
+  // The menus' Change Icon... and Edit Theme hang from the current Space's
+  // item. No current item (the form is open): no answer, and no picker.
   useEffect(
     () =>
       client.subscribeEvents((event) => {
@@ -173,19 +159,12 @@ export function SpaceStrip({ client, draft, onAdd, cardLook = DEFAULT_LOOK }: Sp
         if (event.type !== 'open_icon_picker' && event.type !== 'open_theme_picker') return;
         const item = viewport.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
         if (!item) return;
-        const box = item.getBoundingClientRect();
-        const x = Math.max(0, Math.round(box.left));
-        const y = Math.max(0, Math.round(box.top));
-        client.send({
-          type: event.type === 'open_icon_picker' ? 'icon_picker' : 'theme_picker',
-          space_id: item.dataset['spaceId'] ?? '',
-          x,
-          y,
-          width: Math.max(0, Math.round(box.right) - x),
-          height: Math.max(0, Math.round(box.bottom) - y),
-          view_width: window.innerWidth,
-          view_height: window.innerHeight,
-        });
+        answerPicker(
+          client,
+          event.type,
+          item.dataset['spaceId'] ?? '',
+          item.getBoundingClientRect(),
+        );
       }),
     [client, stopTimer],
   );
@@ -216,6 +195,20 @@ export function SpaceStrip({ client, draft, onAdd, cardLook = DEFAULT_LOOK }: Sp
       client.send({ type: 'space_card_hide' });
     };
   }, [client, cardName, cardProfile, cardIndex, accent, dark, cardX, cardY]);
+
+  // The strip goes when one Space is left: what had the keyboard in it gives
+  // it back to the web page. Read before the elements leave the document.
+  const strip = useRef<HTMLDivElement>(null);
+  const drawn = items !== undefined;
+  useLayoutEffect(() => {
+    const element = strip.current;
+    if (!drawn || !element) return;
+    return () => {
+      if (document.hasFocus() && element.contains(document.activeElement)) {
+        client.send({ type: 'focus_content' });
+      }
+    };
+  }, [client, drawn]);
 
   if (!items) return null;
 
@@ -337,7 +330,7 @@ export function SpaceStrip({ client, draft, onAdd, cardLook = DEFAULT_LOOK }: Sp
   });
 
   return (
-    <div className="space-strip">
+    <div className="space-strip" ref={strip}>
       <div
         className="space-viewport"
         ref={viewport}
