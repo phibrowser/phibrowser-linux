@@ -19,6 +19,7 @@
 
 #include "base/values.h"
 #include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
+#include "client/json_write.h"
 #include "client/linux_shell_controller.h"
 #include "client/profile_list.h"
 #include "client/space_model.h"
@@ -150,6 +151,14 @@ class IncognitoSpaceTest : public testing::Test {
   void Page(ShellId shell, const std::string& json) {
     controller_.OnShellPageMessage(shell, json.c_str());
     host_.RunTasks();
+  }
+  // The first window's page: `space` was dropped before `before` in the strip.
+  void Move(const std::string& space, const std::string& before) {
+    Page(first_, WriteJson(base::DictValue()
+                               .Set("v", 1)
+                               .Set("type", "space_move")
+                               .Set("space_id", space)
+                               .Set("before_space_id", before)));
   }
   // The last spaces slice posted to `shell`'s page; nullopt for none.
   std::optional<base::Value> LastSpacesSlice(ShellId shell) {

@@ -1042,7 +1042,7 @@ TEST_F(PageActionTest, TabMoveNeedsAPlainNonNegativeBefore) {
 }
 
 // A drag in the Space strip: the Space and the one it is to stand before, ""
-// for after the last stored one (protocol/README.md, "Slice spaces").
+// for after the last one (protocol/README.md, "Slice spaces").
 TEST_F(PageActionTest, SpaceMoveCarriesTheSpaceAndTheOneItGoesBefore) {
   ASSERT_TRUE(Parse(
       R"({"v":1,"type":"space_move","space_id":"A","before_space_id":"C"})"));

@@ -168,9 +168,9 @@ class SettingsActions : public SyncPaneActions {
                            const std::string& name) = 0;
   // The user dragged the row of Space `space_id` to another place in the
   // Spaces pane (Mac SpaceManager.swift:7585-7614): before
-  // `before_space_id`, or after the last stored Space when that is "". The
-  // rule is the Space strip's (LinuxShellController::MoveSpace); the window
-  // is refreshed whatever came of it.
+  // `before_space_id`, or after the last stored Space when that is ""
+  // (LinuxShellController::MoveSpace: the Incognito Spaces keep their places);
+  // the window is refreshed whatever came of it.
   virtual void MoveSpace(const std::string& space_id,
                          const std::string& before_space_id) = 0;
   // The user confirmed the deletion of Space `space_id` in the Spaces pane

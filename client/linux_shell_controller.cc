@@ -8744,7 +8744,7 @@ void LinuxShellController::HandleAction(phi_framework::ShellId shell,
     return;
   }
   if (action.kind == PageActionKind::kSpaceMove) {
-    MoveSpace(action.space_id, action.before_space_id);
+    MoveSpaceInStrip(action.space_id, action.before_space_id);
     return;
   }
   switch (action.kind) {

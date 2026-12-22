@@ -18,6 +18,7 @@
 
 #include "base/values.h"
 #include "chrome/browser/phinomenon/phi_framework/phi_framework_api.h"
+#include "client/shell_json.h"
 #include "client/space_model.h"
 #include "client/tab_state.h"
 #include "client/test/framework_driver.h"
@@ -497,29 +498,150 @@ TEST_F(IncognitoSpaceTest, AWindowThatMovesOnAfterTheRequestKeepsTheSpace) {
   EXPECT_EQ(PresentedIn(first_), 200);
 }
 
-// A move in the strip is of stored Spaces only: one that names an Incognito
-// Space moves nothing and is answered with the list as it is.
-TEST_F(IncognitoSpaceTest, AMoveThatNamesOneMovesNothing) {
+// --- Its place in the strip ------------------------------------------------
+// A drag gives every Incognito Space its index in the whole order (Mac
+// SpaceManager.swift:7591-7614, :9245-9255); the store gets the stored Spaces'
+// order alone, and only when that changed. GuardedSource fails on its id.
+
+TEST_F(IncognitoSpaceTest, DraggedToTheFrontItStaysThereAndNothingIsStored) {
+  Start();
+  const ShellId second = framework_.ChromiumBrowser(300);
+  host_.RunTasks();
+  controller_.OnShellPageReady(second);
+  host_.RunTasks();
+  NewIncognitoSpace(first_, 100);
+  Arrives(200);
+  host_.posts.clear();
+  Move(kFirst, "default-space");
+  const std::vector<std::string> moved = {kFirst, "default-space", "s2", "s3"};
+  EXPECT_EQ(SpaceIds(first_), moved);
+  EXPECT_EQ(SpaceIds(second), moved);
+  EXPECT_TRUE(source_.reorders.empty());
+  // The position keys follow, and a switch away and back moves nothing.
+  Key(first_, 200, kVk1 + 1, kCtrl);
+  EXPECT_EQ(CurrentOf(first_), "default-space");
+  Key(first_, 100, kVk1, kCtrl);
+  EXPECT_EQ(CurrentOf(first_), kFirst);
+  EXPECT_EQ(SpaceIds(first_), moved);
+  // The store changes: the index stays, whoever is beside it.
+  source_.spaces = {StyledSpace("s3"), StyledSpace("default-space")};
+  source_.FireStoreChanged({.spaces = true});
+  host_.RunTasks();
+  EXPECT_EQ(SpaceIds(first_),
+            (std::vector<std::string>{kFirst, "s3", "default-space"}));
+}
+
+TEST_F(IncognitoSpaceTest, AStoredSpaceIsDraggedPastIt) {
   Start();
   NewIncognitoSpace(first_, 100);
-  const std::vector<std::string> before = SpaceIds(first_);
-  ASSERT_EQ(before,
-            (std::vector<std::string>{"default-space", "s2", "s3", kFirst}));
-  for (const char* members :
-       {R"("space_id":"space.incognito.1","before_space_id":"s2")",
-        R"("space_id":"space.incognito.1","before_space_id":"")",
-        R"("space_id":"s2","before_space_id":"space.incognito.1")"}) {
-    SCOPED_TRACE(members);
-    host_.posts.clear();
-    Page(first_, std::string(R"({"v":1,"type":"space_move",)") + members + "}");
-    EXPECT_EQ(SpaceIds(first_), before);
-  }
-  EXPECT_TRUE(source_.reorders.empty());
-  // After the last stored Space is still before the Incognito Space.
-  Page(first_,
-       R"({"v":1,"type":"space_move","space_id":"s2","before_space_id":""})");
+  Arrives(200);
+  // Last of all is after the Incognito Space; the stored order is the same.
+  Move("s3", "");
   EXPECT_EQ(SpaceIds(first_),
-            (std::vector<std::string>{"default-space", "s3", "s2", kFirst}));
+            (std::vector<std::string>{"default-space", "s2", kFirst, "s3"}));
+  EXPECT_TRUE(source_.reorders.empty());
+  Move("s2", kFirst);  // Where it is.
+  EXPECT_TRUE(source_.reorders.empty());
+  // Now the stored order changes too, and the store gets it alone.
+  Move("s3", "default-space");
+  EXPECT_EQ(SpaceIds(first_),
+            (std::vector<std::string>{"s3", "default-space", "s2", kFirst}));
+  Move("default-space", "");
+  EXPECT_EQ(SpaceIds(first_),
+            (std::vector<std::string>{"s3", "s2", kFirst, "default-space"}));
+  EXPECT_EQ(source_.reorders,
+            (std::vector<std::string>{"reorder s3 default-space s2",
+                                      "reorder s3 s2 default-space"}));
+}
+
+TEST_F(IncognitoSpaceTest, AMoveThatNamesNoListedSpaceGivesItNoPlace) {
+  Start();
+  NewIncognitoSpace(first_, 100);
+  Arrives(200);
+  Move(kFirst, "agentspace-1");
+  Move("agentspace-1", kFirst);
+  Move(kFirst, "space.incognito.9");
+  Move(kFirst, kFirst);
+  Move(kFirst, "");
+  // It still stands after every stored Space, also a new one.
+  source_.spaces.push_back(StyledSpace("s4"));
+  source_.FireStoreChanged({.spaces = true});
+  host_.RunTasks();
+  EXPECT_EQ(SpaceIds(first_), (std::vector<std::string>{"default-space", "s2",
+                                                        "s3", "s4", kFirst}));
+  EXPECT_TRUE(source_.reorders.empty());
+  Move(kFirst, "s4");
+  EXPECT_EQ(SpaceIds(first_), (std::vector<std::string>{"default-space", "s2",
+                                                        "s3", kFirst, "s4"}));
+}
+
+// The Settings window lists the stored Spaces only, so its move leaves the
+// Incognito Spaces' places alone, and "" is after the last stored one.
+TEST_F(IncognitoSpaceTest, AMoveInTheSettingsLeavesItsPlaceAlone) {
+  Start();
+  NewIncognitoSpace(first_, 100);
+  Arrives(200);
+  Move(kFirst, "s2");
+  controller_.MoveSpace("default-space", "");
+  EXPECT_EQ(SpaceIds(first_),
+            (std::vector<std::string>{"s2", kFirst, "s3", "default-space"}));
+  controller_.MoveSpace(kFirst, "s2");
+  controller_.MoveSpace("s3", kFirst);
+  EXPECT_EQ(SpaceIds(first_),
+            (std::vector<std::string>{"s2", kFirst, "s3", "default-space"}));
+  EXPECT_EQ(source_.reorders,
+            std::vector<std::string>{"reorder s2 s3 default-space"});
+}
+
+// A store that refuses keeps its order; the Incognito Space keeps the index
+// (Mac records it before the write, SpaceManager.swift:7601-7610).
+TEST_F(IncognitoSpaceTest, ItKeepsItsIndexWhenTheStoreRefusesTheOrder) {
+  Start();
+  NewIncognitoSpace(first_, 100);
+  Arrives(200);
+  source_.store_refuses = true;
+  testing::internal::CaptureStderr();
+  Move("default-space", "");
+  testing::internal::GetCapturedStderr();
+  EXPECT_EQ(source_.reorders.size(), 1u);
+  EXPECT_EQ(SpaceIds(first_),
+            (std::vector<std::string>{"default-space", "s2", kFirst, "s3"}));
+}
+
+// The default role is never an Incognito Space's: with no holder recorded and
+// no built-in Space, it is the first stored one (Mac currentDefaultSpaceId
+// reads userSpaces, SpaceManager.swift:1200-1240, :503-505).
+TEST_F(IncognitoSpaceTest, InFrontItIsNotTheDefaultSpace) {
+  source_.spaces = {StyledSpace("s2"), StyledSpace("s3")};
+  Start();
+  NewIncognitoSpace(first_, 100);
+  Arrives(200);
+  Move(kFirst, "s2");
+  ASSERT_EQ(SpaceIds(first_), (std::vector<std::string>{kFirst, "s2", "s3"}));
+  EXPECT_EQ(controller_.DefaultSpaceForSettings(), "s2");
+}
+
+// The "Go to Space" rows of the Shortcuts pane name the Space each key opens.
+TEST_F(IncognitoSpaceTest, TheShortcutRowsFollowItsPlace) {
+  Start();
+  NewIncognitoSpace(first_, 100);
+  Arrives(200);
+  Move(kFirst, "s2");
+  std::vector<std::string> names;
+  for (const SettingsShortcutGroup& group :
+       controller_.ShortcutGroupsForSettings()) {
+    for (const SettingsShortcutRow& row : group.rows) {
+      if (!row.space_name.empty()) {
+        names.push_back(row.space_name);
+      }
+    }
+  }
+  std::vector<std::string> listed;
+  for (const char* id : {"default-space", kFirst, "s2", "s3"}) {
+    listed.push_back(id == std::string(kFirst) ? "Incognito"
+                                               : StyledSpace(id).name);
+  }
+  EXPECT_EQ(names, listed);
 }
 
 // Its row in the strip's "more Spaces" list carries no profile name

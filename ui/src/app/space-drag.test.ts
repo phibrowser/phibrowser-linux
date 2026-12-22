@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { SpaceItem } from '../bridge';
-import { pipAt, spaceOrder, storedAfter, wholePips } from './space-drag';
+import { movableAfter, pipAt, spaceOrder, wholePips } from './space-drag';
 
 /** A stored Space per capital, an Incognito one for "i", an agent's for "g". */
 const spaces = (ids: string): SpaceItem[] =>
@@ -78,8 +78,11 @@ describe('the order shown', () => {
     ['ABCD', 'D', 0, 'DABC'],
     ['ABCD', 'B', 3, 'ACDB'],
     ['ABCD', 'B', 9, 'ACDB'],
-    // Incognito and agent Spaces keep their places after the stored ones.
-    ['ABCig', 'A', 4, 'BCAig'],
+    // An Incognito Space moves and is passed; an agent one is not.
+    ['ABig', 'i', 0, 'iABg'],
+    ['iABg', 'A', 0, 'AiBg'],
+    ['ABig', 'A', 3, 'BiAg'],
+    ['ABigg', 'i', 9, 'ABigg'],
   ])('%s with %s at %i is %s', (items, id, index, order) => {
     expect(ids(spaceOrder(spaces(items), id, index))).toBe(order);
   });
@@ -87,15 +90,17 @@ describe('the order shown', () => {
   it('is the same list when nothing changes', () => {
     const items = spaces('ABCig');
     expect(spaceOrder(items, 'B', 1)).toBe(items);
-    expect(spaceOrder(items, 'C', 4)).toBe(items);
+    expect(spaceOrder(items, 'i', 4)).toBe(items);
     expect(spaceOrder(items, 'X', 1)).toBe(items);
   });
 });
 
 describe('the Space a move goes before', () => {
-  it('is the next stored one, "" when none follows', () => {
-    expect(storedAfter(spaces('CABD'), 'C')).toBe('A');
-    expect(storedAfter(spaces('ABD'), 'D')).toBe('');
-    expect(storedAfter(spaces('ABig'), 'B')).toBe('');
+  it('is the next one, an Incognito one too, "" when none or an agent one follows', () => {
+    expect(movableAfter(spaces('CABD'), 'C')).toBe('A');
+    expect(movableAfter(spaces('ABD'), 'D')).toBe('');
+    expect(movableAfter(spaces('AiBg'), 'A')).toBe('i');
+    expect(movableAfter(spaces('AiBg'), 'i')).toBe('B');
+    expect(movableAfter(spaces('AiBg'), 'B')).toBe('');
   });
 });

@@ -190,6 +190,23 @@ TEST_F(UrlRuleEdgesTest, OnlyTheFirstIncognitoSpaceIsAliased) {
   EXPECT_EQ(200, Alias());
 }
 
+// A drag that puts another one first moves the alias and a hit's target with
+// it (the strip's order, Mac SpaceManager.swift:8549-8552, :9008-9010).
+TEST_F(UrlRuleEdgesTest, TheIncognitoSpaceDraggedInFrontIsTheFirst) {
+  Start();
+  NewIncognitoSpace(first_, 100);
+  Arrives(200);
+  NewIncognitoSpace(first_, 200);
+  Arrives(250);
+  ASSERT_EQ(0, Alias());
+  Move(kSecond, kFirst);
+  EXPECT_EQ(250, Alias());
+  Key(first_, 250, kVk1, kCtrl);
+  ASSERT_EQ(CurrentOf(first_), "default-space");
+  Hit(kIncognitoTarget, 100);
+  EXPECT_EQ(CurrentOf(first_), kSecond);
+}
+
 // Two Phi windows show the first Incognito Space: the window used last wins
 // (Mac takes the key slot first, :8310-8316; re-pushed when it becomes key,
 // :5896-5901).

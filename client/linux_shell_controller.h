@@ -594,7 +594,7 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // currentDefaultSpaceId).
   std::string DefaultSpaceForSettings() const { return DefaultSpaceId(); }
   // The Shortcuts pane's groups: the shortcut table's keys and the listed
-  // Spaces' names (stored Spaces, then Incognito ones).
+  // Spaces' names (stored and Incognito ones, in the strip's order).
   std::vector<SettingsShortcutGroup> ShortcutGroupsForSettings() const;
   // The pane's read-only section (the same table and Spaces).
   std::vector<SettingsReservedShortcut> ReservedShortcutsForSettings() const;
@@ -641,14 +641,13 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // 7327-7349, 8506-8516).
   void ChangeSpaceProfileForSettings(const std::string& space_id,
                                      const std::string& profile_id);
-  // Moves the stored Space `space_id` before the stored Space
-  // `before_space_id`, or after the last stored one when that is "" (Mac
-  // SpaceManager.reorder, SpaceManager.swift:7591-7614). Any other id moves
-  // nothing: an unknown one, an agent Space's, and an Incognito Space's, whose
-  // place Mac keeps on its runtime record and this client does not yet. Every
-  // Phi window that shows Spaces gets the stored order in any case, also when
-  // nothing moved or the store refused: a page that shows the order the user
-  // dropped follows it.
+  // The Settings window's list, which has the stored Spaces only: moves the
+  // stored Space `space_id` before the stored Space `before_space_id`, or
+  // after the last stored one when that is "" (Mac SpaceManager.reorder,
+  // SpaceManager.swift:7591-7614). Any other id moves nothing, and the
+  // Incognito Spaces keep their places. Every Phi window that shows Spaces
+  // gets the order that holds in any case, also when nothing moved or the
+  // store refused: a page that shows the order the user dropped follows it.
   void MoveSpace(const std::string& space_id,
                  const std::string& before_space_id);
   // The settings window's new Space (Mac
@@ -1585,6 +1584,18 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // when its Browser cannot be asked for. Its id, "" when it was undone or
   // not made.
   std::string NewIncognitoSpace(phi_framework::ShellId shell);
+  // The page's strip: moves the stored or Incognito Space `space_id` before
+  // such a Space `before_space_id`, or after the last of them when that is "".
+  // Each Incognito Space gets its index in that order as its place; the store
+  // gets the order of the stored ones, when that changed (Mac
+  // SpaceManager.reorder, SpaceManager.swift:7591-7614). Any other id, an
+  // agent Space's too, moves nothing. The windows are answered as by
+  // MoveSpace.
+  void MoveSpaceInStrip(const std::string& space_id,
+                        const std::string& before_space_id);
+  // Writes `order`, the ids of the stored Spaces, when it is not the one that
+  // holds, and sends every window the list that holds then.
+  void StoreSpaceOrder(const std::vector<std::string>& order);
   // The page's new-Space form: makes the Space in the
   // store after the window's current one, tells every window the new list,
   // switches this window to it, and answers the form with a

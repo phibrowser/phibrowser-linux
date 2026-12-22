@@ -277,7 +277,7 @@ struct PageAction {
   std::string text;      // kNavigate, kBmRename, unescaped.
   std::string space_id;  // kSpaceSelect, kSpaceMove, unescaped, not empty.
   // kSpaceMove: the Space `space_id` is to stand before, "" for after the last
-  // stored one.
+  // one that is not an agent Space.
   std::string before_space_id;
   // kSpaceCreate, unescaped; `name` may be empty (the client then names the
   // Space), the others are not checked here.

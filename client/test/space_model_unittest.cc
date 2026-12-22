@@ -123,7 +123,7 @@ TEST(SpaceModelTest, RemoveShellDropsOnlyItsInstances) {
 // --- Incognito Spaces --------------------------------------------------------
 // Runtime records beside the stored list (Mac incognitoSpaces,
 // SpaceManager.swift:181-185); the combined list is the stored Spaces, then
-// the Incognito Spaces by number (:9004-9012).
+// the Incognito Spaces by number until they are placed (:9245-9255).
 
 std::vector<std::string> ListedIds(const SpaceModel& model) {
   std::vector<std::string> ids;
@@ -224,6 +224,74 @@ TEST(SpaceModelIncognitoTest, ThePositionAndNeighbourKeysCountThem) {
   EXPECT_EQ(model.PreviousId("a"), two);
   EXPECT_EQ(model.PreviousId(one), "c");
   EXPECT_EQ(model.PreviousId("zzz"), two);
+}
+
+// A place among the listed Spaces, given by a drag in the strip: an index in
+// the whole order (Mac SpaceManager.swift:7601-7605).
+TEST(SpaceModelIncognitoTest, APlacedOneStandsAtItsIndexAndTheKeysFollow) {
+  SpaceModel model;
+  model.SetSpaces({S("a"), S("b")});
+  const std::string one = model.AddIncognitoSpace();
+  model.PlaceIncognitoSpaces({one, "a", "b"});
+  EXPECT_EQ(ListedIds(model), (std::vector<std::string>{one, "a", "b"}));
+  EXPECT_EQ(model.IdAtPosition(0), one);
+  EXPECT_EQ(model.IdAtPosition(2), "b");
+  EXPECT_EQ(model.NextId(one), "a");
+  EXPECT_EQ(model.NextId("b"), one);
+  EXPECT_EQ(model.PreviousId("a"), one);
+  EXPECT_EQ(model.spaces(), (std::vector<SpaceInfo>{S("a"), S("b")}));
+  // One made later has no place: after the others (:9252).
+  const std::string two = model.AddIncognitoSpace();
+  EXPECT_EQ(ListedIds(model), (std::vector<std::string>{one, "a", "b", two}));
+}
+
+TEST(SpaceModelIncognitoTest, EveryOneOfThePlacedOrderGetsItsIndex) {
+  SpaceModel model = Three();
+  const std::string one = model.AddIncognitoSpace();
+  const std::string two = model.AddIncognitoSpace();
+  model.PlaceIncognitoSpaces({"a", two, "b", one, "c"});
+  EXPECT_EQ(ListedIds(model),
+            (std::vector<std::string>{"a", two, "b", one, "c"}));
+  // One the order does not name keeps its place.
+  model.PlaceIncognitoSpaces({two, "a"});
+  EXPECT_EQ(ListedIds(model),
+            (std::vector<std::string>{two, "a", "b", one, "c"}));
+  // On the same index the lower number is inserted first, so the other one
+  // stands before it (:9245-9254).
+  model.PlaceIncognitoSpaces({one});
+  EXPECT_EQ(ListedIds(model),
+            (std::vector<std::string>{two, one, "a", "b", "c"}));
+}
+
+// The place is an index, whatever the stored Spaces around it become; past
+// the end it is the end (:9253).
+TEST(SpaceModelIncognitoTest, APlaceOutlivesAnotherStoredList) {
+  SpaceModel model = Three();
+  const std::string one = model.AddIncognitoSpace();
+  model.PlaceIncognitoSpaces({"a", "b", one, "c"});
+  model.SetSpaces({S("c"), S("x"), S("a"), S("b")});
+  EXPECT_EQ(ListedIds(model),
+            (std::vector<std::string>{"c", "x", one, "a", "b"}));
+  model.SetSpaces({S("c")});
+  EXPECT_EQ(ListedIds(model), (std::vector<std::string>{"c", one}));
+  model.SetSpaces({S("a"), S("b"), S("c")});
+  EXPECT_EQ(ListedIds(model), (std::vector<std::string>{"a", "b", one, "c"}));
+  EXPECT_TRUE(model.SetIncognitoSpaceIcon(one, "phi:phi-icon-mail"));
+  EXPECT_EQ(model.IdAtPosition(2), one);
+}
+
+TEST(SpaceModelIncognitoTest, APlaceGoesWithItsSpace) {
+  SpaceModel model = Three();
+  const std::string one = model.AddIncognitoSpace();
+  model.PlaceIncognitoSpaces({one});
+  EXPECT_TRUE(model.RemoveIncognitoSpace(one));
+  const std::string next = model.AddIncognitoSpace();
+  EXPECT_EQ(ListedIds(model), (std::vector<std::string>{"a", "b", "c", next}));
+  model.PlaceIncognitoSpaces({next});
+  EXPECT_EQ(model.IdAtPosition(0), next);
+  model.ClearIncognitoSpaces();
+  const std::string last = model.AddIncognitoSpace();
+  EXPECT_EQ(ListedIds(model), (std::vector<std::string>{"a", "b", "c", last}));
 }
 
 }  // namespace

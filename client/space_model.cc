@@ -3,9 +3,11 @@
 
 #include "client/space_model.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -131,6 +133,16 @@ bool SpaceModel::SetIncognitoSpaceIcon(const std::string& space_id,
   return false;
 }
 
+void SpaceModel::PlaceIncognitoSpaces(const std::vector<std::string>& order) {
+  for (IncognitoSpace& space : incognito_) {
+    const auto at = std::ranges::find(order, space.id);
+    if (at != order.end()) {
+      space.place = static_cast<size_t>(at - order.begin());
+    }
+  }
+  Relist();
+}
+
 void SpaceModel::ClearIncognitoSpaces() {
   incognito_.clear();
   Relist();
@@ -138,7 +150,14 @@ void SpaceModel::ClearIncognitoSpaces() {
 
 void SpaceModel::Relist() {
   listed_ = spaces_;
-  for (const IncognitoSpace& space : incognito_) {
+  // Inserted by place, those without one last, and by number where that is
+  // the same: of two with one place the higher number then stands first, as on
+  // Mac.
+  std::vector<IncognitoSpace> ordered = incognito_;
+  std::ranges::stable_sort(ordered, {}, [](const IncognitoSpace& space) {
+    return space.place.value_or(std::numeric_limits<size_t>::max());
+  });
+  for (const IncognitoSpace& space : ordered) {
     SpaceInfo info;
     info.id = space.id;
     info.name =
@@ -150,7 +169,10 @@ void SpaceModel::Relist() {
     info.icon = space.icon;
     info.profile_id = kIncognitoSpaceProfileId;
     // No profile name; no theme: an Incognito Space has none.
-    listed_.push_back(std::move(info));
+    const size_t at =
+        std::min(space.place.value_or(listed_.size()), listed_.size());
+    listed_.insert(listed_.begin() + static_cast<std::ptrdiff_t>(at),
+                   std::move(info));
   }
 }
 

@@ -154,14 +154,17 @@ afterEach(() => {
 });
 
 describe('which pips can be dragged', () => {
-  it('are the stored ones, no Incognito or agent one', () => {
-    const { pips } = setup('ABig');
-    expect(draggable(pips())).toEqual(['true', 'true', 'false', 'false']);
+  it('are the stored and the Incognito ones, no agent one', () => {
+    const { pips, emit } = setup('ABig');
+    expect(draggable(pips())).toEqual(['true', 'true', 'true', 'false']);
+    // One stored Space and an Incognito one are two that can change places.
+    emit(state('Ai'));
+    expect(draggable(pips())).toEqual(['true', 'true']);
   });
 
-  it('are none while one Space is stored, or the create form is open', () => {
-    const { pips, emit, setDraft, view } = setup('Aig');
-    expect(draggable(pips())).toEqual(['false', 'false', 'false']);
+  it('are none while one Space could move, or the create form is open', () => {
+    const { pips, emit, setDraft, view } = setup('Ag');
+    expect(draggable(pips())).toEqual(['false', 'false']);
     emit(state('AB'));
     expect(draggable(pips())).toEqual(['true', 'true']);
     setDraft(DRAFT);
@@ -233,9 +236,9 @@ describe('the start of a drag', () => {
   });
 
   it('is refused for a press that was on no pip that can be dragged', () => {
-    const { press, begin, pip, viewport, send, order } = setup('ABi');
+    const { press, begin, pip, viewport, send, order } = setup('ABg');
     const data = new Transfer();
-    for (const target of [viewport(), pip('i')]) {
+    for (const target of [viewport(), pip('g')]) {
       press(target);
       expect(begin(viewport(), data)).toBe(false);
     }
@@ -243,7 +246,7 @@ describe('the start of a drag', () => {
     expect(begin(pip('A'), data)).toBe(false);
     expect(data.types).toEqual([]);
     expect(send('dragOver', over(1), data)).toBe(true);
-    expect(order()).toBe('ABi');
+    expect(order()).toBe('ABg');
   });
 
   it('takes the hover card away and stops one that was to come', () => {
@@ -299,13 +302,23 @@ describe('a drag over the strip', () => {
     }
   });
 
-  it('leaves Incognito and agent Spaces in their places', () => {
-    const { start, send, order } = setup('ABCig');
+  it('leaves agent Spaces in their places', () => {
+    const { start, send, order } = setup('ABCg');
     const data = start('A');
     send('dragOver', over(1), data);
     expect(send('dragOver', over(3), data)).toBe(false);
-    send('dragOver', over(4), data);
-    expect(order()).toBe('BACig');
+    expect(order()).toBe('BACg');
+  });
+
+  it('moves an Incognito Space among the stored ones, and one of them past it', () => {
+    const { start, end, send, order } = setup('ABig');
+    const own = start('i');
+    send('dragOver', over(0), own);
+    expect(order()).toBe('iABg');
+    end('i', own);
+    expect(order()).toBe('ABig');
+    send('dragOver', over(2), start('A'));
+    expect(order()).toBe('BiAg');
   });
 
   it('finds the pips of a scrolled row, one that peeks too', () => {
@@ -429,12 +442,26 @@ describe('the drop', () => {
     expect(pip('A').style.opacity).toBe('');
   });
 
-  it('names no Space after the last stored one', () => {
+  it('names no Space before an agent one', () => {
     const { start, send, moves } = setup('ABCig');
     const data = start('A');
-    send('dragOver', over(2), data);
-    send('drop', over(2), data);
+    send('dragOver', over(3), data);
+    send('drop', over(3), data);
     expect(moves()).toEqual([{ type: 'space_move', space_id: 'A', before_space_id: '' }]);
+  });
+
+  it('names an Incognito Space, the dragged one or the one after it', () => {
+    const { start, end, send, moves, emit } = setup('ABi');
+    const own = start('i');
+    send('dragOver', over(1), own);
+    send('drop', over(1), own);
+    end('i', own);
+    expect(moves()).toEqual([{ type: 'space_move', space_id: 'i', before_space_id: 'B' }]);
+    emit(state('ABi'));
+    const data = start('A');
+    send('dragOver', over(1), data);
+    send('drop', over(1), data);
+    expect(moves()).toEqual([{ type: 'space_move', space_id: 'A', before_space_id: 'i' }]);
   });
 
   it('sends nothing when the order is the listed one', () => {

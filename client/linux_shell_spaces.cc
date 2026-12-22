@@ -376,14 +376,14 @@ void LinuxShellController::SendSpaceList() {
 
 namespace {
 
-// The ids of `stored` with `space_id` put before `before_space_id` (last when
-// that is ""); as they are when either names no stored Space or both the same.
-std::vector<std::string> MovedOrder(const std::vector<SpaceInfo>& stored,
+// The ids of `spaces` with `space_id` put before `before_space_id` (last when
+// that is ""); as they are when either names none of them or both the same.
+std::vector<std::string> MovedOrder(const std::vector<SpaceInfo>& spaces,
                                     const std::string& space_id,
                                     const std::string& before_space_id) {
   std::vector<std::string> ids;
-  ids.reserve(stored.size());
-  for (const SpaceInfo& space : stored) {
+  ids.reserve(spaces.size());
+  for (const SpaceInfo& space : spaces) {
     ids.push_back(space.id);
   }
   const auto moving = std::ranges::find(ids, space_id);
@@ -407,10 +407,30 @@ void LinuxShellController::MoveSpace(const std::string& space_id,
   if (!SpacesEnabled()) {
     return;
   }
-  const std::vector<SpaceInfo>& stored = space_model_.spaces();
-  const std::vector<std::string> order =
-      MovedOrder(stored, space_id, before_space_id);
-  if (!std::ranges::equal(order, stored, {}, {}, &SpaceInfo::id) &&
+  StoreSpaceOrder(MovedOrder(space_model_.spaces(), space_id, before_space_id));
+}
+
+void LinuxShellController::MoveSpaceInStrip(
+    const std::string& space_id,
+    const std::string& before_space_id) {
+  if (!SpacesEnabled()) {
+    return;
+  }
+  const std::vector<SpaceInfo>& listed = space_model_.listed();
+  std::vector<std::string> order =
+      MovedOrder(listed, space_id, before_space_id);
+  // Before the write, as on Mac: a list the store's change brings has them.
+  if (!std::ranges::equal(order, listed, {}, {}, &SpaceInfo::id)) {
+    space_model_.PlaceIncognitoSpaces(order);
+  }
+  std::erase_if(order, IsIncognitoSpaceId);
+  StoreSpaceOrder(order);
+}
+
+void LinuxShellController::StoreSpaceOrder(
+    const std::vector<std::string>& order) {
+  if (!std::ranges::equal(order, space_model_.spaces(), {}, {},
+                          &SpaceInfo::id) &&
       !spaces_->ReorderSpaces(order)) {
     std::fprintf(stderr, "[PhiClient] Space reorder refused by the store\n");
   }
@@ -457,9 +477,9 @@ void LinuxShellController::AskDeleteSpace(phi_framework::ShellId shell,
 }
 
 std::string LinuxShellController::DefaultSpaceId() const {
-  // Mac currentDefaultSpaceId (SpaceManager.swift:1150-1180): the recorded
+  // Mac currentDefaultSpaceId (SpaceManager.swift:1200-1240): the recorded
   // holder when the list has it, else the built-in default Space, else the
-  // first.
+  // first stored one, never an Incognito Space.
   std::string recorded = spaces_ ? spaces_->DefaultSpace() : "";
   if (!recorded.empty() && space_model_.Find(recorded)) {
     return recorded;
@@ -467,7 +487,7 @@ std::string LinuxShellController::DefaultSpaceId() const {
   if (space_model_.Find("default-space")) {
     return "default-space";
   }
-  return space_model_.IdAtPosition(0);
+  return IdAtPosition(space_model_.spaces(), 0);
 }
 
 SpaceHold LinuxShellController::SpaceHoldOf(const std::string& space_id) const {

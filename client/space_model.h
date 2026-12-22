@@ -132,9 +132,10 @@ class SpaceModel {
   // writes to the store or counts its Spaces reads this list only.
   void SetSpaces(std::vector<SpaceInfo> spaces);
   const std::vector<SpaceInfo>& spaces() const { return spaces_; }
-  // The Spaces as the windows show them: the stored ones, then the Incognito
-  // Spaces by number (Mac SpaceManager.swift:9004-9012). The page's list, the
-  // position and neighbour keys and Find read it.
+  // The Spaces as the windows show them: the stored ones with each Incognito
+  // Space at its place, after them by number until it has one (Mac
+  // SpaceManager.swift:9245-9255). The page's list, the position and neighbour
+  // keys and Find read it.
   const std::vector<SpaceInfo>& listed() const { return listed_; }
   // A Space of the combined list, null for none.
   const SpaceInfo* Find(const std::string& space_id) const;
@@ -154,6 +155,11 @@ class SpaceModel {
   // kept outside the store); false when `space_id` is no live one.
   bool SetIncognitoSpaceIcon(const std::string& space_id,
                              const std::string& icon);
+  // Gives each live Incognito Space of `order`, the ids of listed() in a new
+  // order, its index there as its place. It keeps that index while it lives,
+  // whatever the stored Spaces become, at most the end of the list (Mac
+  // SpaceManager.swift:7601-7605, :9253).
+  void PlaceIncognitoSpaces(const std::vector<std::string>& order);
   // Every Incognito Space goes (sign-out, another store: :8925-8927).
   void ClearIncognitoSpaces();
 
@@ -219,6 +225,8 @@ class SpaceModel {
     std::string id;
     int number;
     std::string icon;
+    // Its index in listed(), none until a drag gave it one.
+    std::optional<size_t> place = std::nullopt;
   };
   // Makes listed_ again from spaces_ and incognito_.
   void Relist();

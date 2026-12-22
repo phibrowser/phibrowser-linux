@@ -12,7 +12,7 @@ import {
 } from 'react';
 import type { ClientStore, SpaceItem, SpacesState } from '../bridge';
 import type { Point } from './hover-card-place';
-import { isStored, pipAt, SPACE_DRAG_TYPE, spaceOrder, storedAfter } from './space-drag';
+import { isMovable, movableAfter, pipAt, SPACE_DRAG_TYPE, spaceOrder } from './space-drag';
 import { STEP } from './strip-scroll';
 
 /**
@@ -67,7 +67,7 @@ export interface Landing extends Point {
 }
 
 /**
- * The strip as the source and the target of a stored Space's drag (HTML5 drag
+ * The strip as the source and the target of a Space's drag (HTML5 drag
  * and drop): the Spaces in the order to show, the one whose slot is to be
  * empty, whether a drag is on (until the drop or its end elsewhere) and the
  * last drop. The other pips make way as the pointer passes over them (Mac
@@ -209,7 +209,7 @@ export function useSpaceDrag({
       };
       const index = pipAt(view, order.length, event.clientX);
       const target = index === null ? undefined : order[index];
-      if (index === null || !target || !isStored(target) || target.id === dragged.id) return;
+      if (index === null || !target || !isMovable(target) || target.id === dragged.id) return;
       drag.current = { ...dragged, index };
       setPreview({ id: dragged.id, index });
     };
@@ -235,7 +235,7 @@ export function useSpaceDrag({
       client.send({
         type: 'space_move',
         space_id: dragged.id,
-        before_space_id: storedAfter(order, dragged.id),
+        before_space_id: movableAfter(order, dragged.id),
       });
       setPreview({ id: dragged.id, index: dragged.index, dropped: from });
     };

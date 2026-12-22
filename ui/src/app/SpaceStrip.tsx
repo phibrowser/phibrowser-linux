@@ -20,7 +20,7 @@ import { t } from './i18n';
 import type { CreateDraft } from './create-draft';
 import { STEP, centerScrollLeft } from './strip-scroll';
 import type { Point } from './hover-card-place';
-import { isStored, wholePips } from './space-drag';
+import { isMovable, wholePips } from './space-drag';
 import { useSpaceDrag, useSpaceLanding } from './use-space-drag';
 
 /** The pause before the hover card (SpacesStripView.swift:443). */
@@ -241,9 +241,9 @@ export function SpaceStrip({
   useSpaceLanding(viewport, landing);
 
   if (!shown) return null;
-  // Mac counts every pip (SpacesStripRowView.swift:527), and there an Incognito
-  // one moves too; here only stored Spaces do, so one alone has no other place.
-  const reorders = !creating && shown.filter(isStored).length > 1;
+  // Mac counts every pip (SpacesStripRowView.swift:527); here an agent one does
+  // not move, so one Space beside those has no other place.
+  const reorders = !creating && shown.filter(isMovable).length > 1;
 
   const showCardFor = (space: SpaceItem, index: number) => {
     setCard({ id: space.id, index, pointer: pointer.current });
@@ -318,7 +318,7 @@ export function SpaceStrip({
         aria-pressed={pressed}
         aria-disabled={creating ? true : undefined}
         data-space-id={space.id}
-        draggable={reorders && isStored(space) && index >= ends.first && index <= ends.last}
+        draggable={reorders && isMovable(space) && index >= ends.first && index <= ends.last}
         style={space.id === hidden ? { opacity: 0 } : undefined}
         onPointerDown={(event) => {
           onPointerDown(event, space);

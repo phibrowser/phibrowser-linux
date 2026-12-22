@@ -23,9 +23,12 @@ export interface StripView {
   readonly scrollLeft: number;
 }
 
-/** A Space of the store: the kinds with a place of their own come after them. */
-export function isStored(space: SpaceItem): boolean {
-  return space.kind === undefined;
+/**
+ * A Space that can change places: a stored or an Incognito one (Mac
+ * SpaceManager.swift:7591-7614). The agent Spaces come after them.
+ */
+export function isMovable(space: SpaceItem): boolean {
+  return space.kind !== 'agent';
 }
 
 /**
@@ -57,9 +60,9 @@ export function wholePips(view: Omit<StripView, 'left'>): {
 }
 
 /**
- * `items` with the Space `id` at `index` (at most the last stored one's place)
- * and those between shifted by one (Mac SpacesStripView.swift:295-301);
- * `items` itself when that changes nothing.
+ * `items` with the Space `id` at `index` (at most the last place before the
+ * agent Spaces) and those between shifted by one (Mac
+ * SpacesStripView.swift:295-301); `items` itself when that changes nothing.
  */
 export function spaceOrder(
   items: readonly SpaceItem[],
@@ -68,15 +71,15 @@ export function spaceOrder(
 ): readonly SpaceItem[] {
   const from = items.findIndex((item) => item.id === id);
   const source = items[from];
-  const to = Math.min(index, items.filter(isStored).length - 1);
+  const to = Math.min(index, items.filter(isMovable).length - 1);
   if (!source || to === from) return items;
   const order = items.filter((item) => item !== source);
   order.splice(to, 0, source);
   return order;
 }
 
-/** The id of the stored Space after `id` in `order`, "" when none follows. */
-export function storedAfter(order: readonly SpaceItem[], id: string): string {
+/** The id of the Space after `id` in `order`, "" when none but an agent one follows. */
+export function movableAfter(order: readonly SpaceItem[], id: string): string {
   const next = order[order.findIndex((item) => item.id === id) + 1];
-  return next && isStored(next) ? next.id : '';
+  return next && isMovable(next) ? next.id : '';
 }

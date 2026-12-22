@@ -110,6 +110,22 @@ TEST_F(IncognitoBrowsersTest, ElseTheOneAnyWindowShowsElseTheFirstInTheStrip) {
   EXPECT_EQ(BoundTo(400), kSecond);
 }
 
+// First in the strip is by the order a drag left.
+TEST_F(IncognitoBrowsersTest, TheFirstInTheStripIsTheOneDraggedInFront) {
+  Start();
+  controller_.OnShellActivated(first_);
+  NewIncognitoSpace(first_, 100);
+  Arrives(200);
+  NewIncognitoSpace(first_, 200);
+  Arrives(201);
+  Move(kSecond, "default-space");
+  Key(first_, 201, kVk1 + 1, kCtrl);  // default-space.
+  ASSERT_EQ(CurrentOf(first_), "default-space");
+  ASSERT_NE(framework_.IncognitoSpaceBrowser(300), 0);
+  host_.RunTasks();
+  EXPECT_EQ(BoundTo(300), kSecond);
+}
+
 // No Incognito Space is left (the last one closed while the Browser was on
 // its way). Mac keeps the window on the key window's Space (SM:4530-4533),
 // which would put the session's Browser in a stored Space. A Linux

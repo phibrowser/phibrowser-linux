@@ -825,9 +825,9 @@ export interface SpaceSelectMessage {
 }
 
 /**
- * Page -> client: a stored Space was dragged to another place in the strip:
- * `space_id` is to stand before the stored Space `before_space_id`, or after
- * the last stored one when that is "". The client answers every one with a
+ * Page -> client: a stored or Incognito Space was dragged to another place in
+ * the strip: `space_id` is to stand before such a Space `before_space_id`, or
+ * after the last of them when that is "". The client answers every one with a
  * spaces slice, whose order holds.
  */
 export interface SpaceMoveMessage {

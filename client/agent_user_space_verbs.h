@@ -52,8 +52,8 @@ struct AgentUserSpaceWindow {
 class AgentUserSpaces {
  public:
   virtual ~AgentUserSpaces() = default;
-  // Every Space a window can show, in the strip's order: the stored ones,
-  // the Incognito Spaces and the agent Spaces (Mac SpaceManager.spaces).
+  // Every Space a window can show, in the strip's order: the stored ones
+  // and the Incognito Spaces, then the agent Spaces (Mac SpaceManager.spaces).
   virtual std::vector<SpaceInfo> Spaces() const = 0;
   // The Space holding the default role (Mac currentDefaultSpaceId).
   virtual std::string DefaultSpaceId() const = 0;
