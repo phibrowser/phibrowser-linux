@@ -36,7 +36,7 @@ export interface DropUnit extends Span {
  * drop by halves, a group header in its upper half, the New Tab row (at the
  * top of the tab rows or at their bottom) as the slot next to it. The lower
  * half of a header and a member would join the group and a drop on the
- * bookmark section would make a bookmark: those are refused. `other` is a
+ * bookmark section would make a bookmark: nothing lands there. `other` is a
  * row of no unit kind above (a split's pane drawn as a row of its own).
  */
 export type DropTargetKind =
@@ -106,7 +106,7 @@ function slotOver(over: DropTarget, y: number, count: number): number | null {
  * Where the tab `source` lands with the pointer at `y`, or null where it
  * cannot: over a row as slotOver says; below every row, after the last unit
  * (Mac SidebarTabListViewController.swift:2093-2114). A slot that leaves the
- * tab where it is (just before or after it) is refused, so it shows no line
+ * tab where it is (just before or after it) is none, so it shows no line
  * (SidebarGroupDropResolver.swift:170-200). With `source` null what is dragged
  * comes from outside the list (a pinned cell): no slot is its own.
  */

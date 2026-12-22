@@ -157,18 +157,17 @@ describe('dragging a pinned cell', () => {
     expect(order()).toBe('ABCD');
   });
 
-  // A cell that made way puts another element under the pointer, and the event
-  // for a new element is a dragenter alone: one not accepted refuses a release
-  // that comes before the next dragover.
-  it('accepts the drag on the element that comes under the pointer', () => {
+  // The event for an element that comes under the pointer (one it moved onto, or
+  // a cell that made way) is a dragenter alone, and on Wayland nothing follows
+  // while the pointer rests.
+  it('takes the element that comes under the pointer as a dragover does', () => {
     const { start, send, order } = setup();
     const data = start('A');
     send('dragOver', OVER[2], data);
     data.dropEffect = 'none';
     expect(send('dragEnter', OVER[0], data)).toBe(false);
     expect(data.dropEffect).toBe('move');
-    // The place is a dragover's alone.
-    expect(order()).toBe('BCAD');
+    expect(order()).toBe('ABCD');
     const other = Object.assign(new Transfer(), { types: ['Files'] });
     expect(send('dragEnter', OVER[0], other)).toBe(true);
   });

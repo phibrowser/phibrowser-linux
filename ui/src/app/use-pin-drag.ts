@@ -124,17 +124,13 @@ export function usePinDrag(
       });
       source.current = { guid, frame };
     };
-    const accept = (event: DragEvent) => {
+    const onOver = (event: DragEvent) => {
       const dragged = dragOf(event);
-      if (!dragged || !event.dataTransfer) return null;
+      if (!dragged || !event.dataTransfer) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
-      return dragged;
-    };
-    const onOver = (event: DragEvent) => {
-      const dragged = accept(event);
       const box = node.querySelector('.pin-grid')?.getBoundingClientRect();
-      if (!dragged || !box) return;
+      if (!box) return;
       const now = latest.current;
       const isTab = dragged.kind === 'tab';
       // The places shown: a dragged tab's slot is one more than the cells.
@@ -152,13 +148,6 @@ export function usePinDrag(
       if (index === null || index === place.current) return;
       place.current = index;
       setPreview({ guid: isTab ? null : dragged.guid, index });
-    };
-    // The element under the pointer changes as the cells make way, and the event
-    // for a new one is a dragenter alone: refused, a release before the next
-    // dragover would not drop. A tab row that comes in gets its slot with it.
-    const onEnter = (event: DragEvent) => {
-      if (dragOf(event)?.kind === 'tab') onOver(event);
-      else accept(event);
     };
     // Fired between the grid's own cells too.
     const onLeave = (event: DragEvent) => {
@@ -200,7 +189,10 @@ export function usePinDrag(
       endSidebarDrag();
     };
     node.addEventListener('dragstart', onStart);
-    node.addEventListener('dragenter', onEnter);
+    // Blink's update for an element that comes under the pointer (as the cells
+    // make way, or by a quick move) is a dragenter alone, and on Wayland nothing
+    // follows while the pointer rests.
+    node.addEventListener('dragenter', onOver);
     node.addEventListener('dragover', onOver);
     node.addEventListener('dragleave', onLeave);
     node.addEventListener('drop', onDrop);
@@ -208,7 +200,7 @@ export function usePinDrag(
     return () => {
       stopHiding();
       node.removeEventListener('dragstart', onStart);
-      node.removeEventListener('dragenter', onEnter);
+      node.removeEventListener('dragenter', onOver);
       node.removeEventListener('dragover', onOver);
       node.removeEventListener('dragleave', onLeave);
       node.removeEventListener('drop', onDrop);

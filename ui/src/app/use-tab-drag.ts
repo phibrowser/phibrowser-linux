@@ -153,13 +153,17 @@ export function useTabDrag(
     const onOver = (event: DragEvent) => {
       const dragged = dragOf(event);
       if (!dragged || !event.dataTransfer) return;
-      setOver(true);
-      const source = dragged.kind === 'tab' ? dragged.id : null;
-      const next = dropSlot(measure(list), event.clientY, source);
-      show(next);
-      if (!next) return;
+      // Accepted everywhere over the list, also where nothing lands (no line;
+      // the drop then does nothing). The browser answers each update with the
+      // previous one's result, and a Wayland compositor decides the drop by
+      // the last answer it got, with no further update while the pointer
+      // rests: a refusal over the row's own place would cancel a drop on the
+      // slot the next update reached.
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
+      setOver(true);
+      const source = dragged.kind === 'tab' ? dragged.id : null;
+      show(dropSlot(measure(list), event.clientY, source));
     };
     // Fired between the list's own children too: only a point outside it
     // ends the line (a drag that leaves the page leaves at 0, 0).
@@ -188,9 +192,7 @@ export function useTabDrag(
     list.addEventListener('mousedown', onDown, true);
     list.addEventListener('dragstart', onStart);
     // Blink's update for an element the pointer has just come onto is a
-    // dragenter alone, and the browser answers the drag's source with the
-    // previous update's operation. If the list refused the dragenter, a
-    // release soon after it would not drop.
+    // dragenter alone: it is accepted as a dragover is (onOver).
     list.addEventListener('dragenter', onOver);
     list.addEventListener('dragover', onOver);
     list.addEventListener('dragleave', onLeave);

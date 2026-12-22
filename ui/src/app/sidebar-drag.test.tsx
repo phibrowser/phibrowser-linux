@@ -291,8 +291,8 @@ describe('a pinned cell dragged over the tab list', () => {
     expect(bridge.sent).toEqual([{ type: 'pin_unpin', guid: 'A', before: 0 }]);
   });
 
-  it('is refused over a group member', () => {
-    const { list, cell, line, send, start } = setup('AB', {
+  it('lands nothing over a group member', () => {
+    const { bridge, list, cell, line, send, start } = setup('AB', {
       tabs: {
         items: [makeTab(1, { group: 'g' }), makeTab(2)],
         groups: [{ id: 'g', title: '', color: 'blue', collapsed: false }],
@@ -300,9 +300,14 @@ describe('a pinned cell dragged over the tab list', () => {
     });
     const data = start(cell('A'));
     // The header is the first box, its member the second.
-    expect(send('dragOver', list, rowAt(1, 'upper'), data)).toBe(true);
-    expect(line()).toBeNull();
     expect(send('dragOver', list, rowAt(0, 'upper'), data)).toBe(false);
+    expect(line()).not.toBeNull();
+    // Accepted, as everywhere over the list; no line and no message.
+    expect(send('dragOver', list, rowAt(1, 'upper'), data)).toBe(false);
+    expect(line()).toBeNull();
+    bridge.sent.length = 0;
+    send('drop', list, rowAt(1, 'upper'), data);
+    expect(bridge.sent).toEqual([]);
   });
 
   it('takes the New Tab row out of its stuck place while it is over the list', () => {

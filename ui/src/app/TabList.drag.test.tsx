@@ -173,11 +173,16 @@ describe('dragging a tab row', () => {
     expect(line()?.style.top).toBe('107px');
   });
 
-  it("refuses the dragged tab's own slot: no line, not accepted", () => {
+  // The browser answers each update with the previous one's result, and the
+  // compositor drops by the answer it holds: a refusal here would still be the
+  // answer when the pointer has gone on to a slot.
+  it("accepts the drag over the dragged tab's own slot, with no line", () => {
     const { row, line } = setup();
     const { data } = start(row(2));
     expect(drag('dragOver', row(3), 100, data)).toBe(false);
-    expect(drag('dragOver', row(3), 74, data)).toBe(true);
+    data.dropEffect = 'none';
+    expect(drag('dragOver', row(3), 74, data)).toBe(false);
+    expect(data.dropEffect).toBe('move');
     expect(line()).toBeNull();
   });
 
@@ -199,6 +204,16 @@ describe('dragging a tab row', () => {
     expect(line()?.style.top).toBe('143px');
     expect(drag('drop', list, 300, data)).toBe(false);
     expect(bridge.sent).toContainEqual({ type: 'tab_move', id: 1, before: 0 });
+  });
+
+  it('accepts the last tab over the blank area below it, with no line and no move', () => {
+    const { row, line, list, bridge } = setup();
+    const { data } = start(row(4));
+    expect(drag('dragOver', list, 300, data)).toBe(false);
+    expect(line()).toBeNull();
+    bridge.sent.length = 0;
+    drag('drop', list, 300, data);
+    expect(bridge.sent).toEqual([]);
   });
 
   it('keeps the line while the pointer moves between rows and drops it outside the list', () => {
@@ -237,12 +252,14 @@ describe('dragging a tab row', () => {
     expect(bridge.sent).toEqual([{ type: 'tab_move', id: 2, before: 4 }]);
   });
 
-  it('refuses to enter a row where nothing can land, and takes the line away', () => {
+  it('accepts the entry to a row where nothing can land, and takes the line away', () => {
     const { row, line, bridge } = setup();
     const { data } = start(row(2));
     drag('dragEnter', row(3), 100, data);
     expect(line()).not.toBeNull();
-    expect(drag('dragEnter', row(2), 40, data)).toBe(true);
+    data.dropEffect = 'none';
+    expect(drag('dragEnter', row(2), 40, data)).toBe(false);
+    expect(data.dropEffect).toBe('move');
     expect(line()).toBeNull();
     bridge.sent.length = 0;
     drag('drop', row(2), 40, data);
@@ -375,14 +392,20 @@ describe('dropping a tab at the edges of the list', () => {
     },
   );
 
-  it("takes no drop on a group header's lower half or on a member", () => {
-    const { list, row, line } = setup(GROUPED, {
+  it("lands nothing on a group header's lower half or on a member", () => {
+    const { list, row, line, bridge } = setup(GROUPED, {
       groups: [{ id: 'g', title: '', color: 'blue', collapsed: false }],
     });
     const { data } = start(row(4));
-    expect(drag('dragOver', list.querySelector('.tab-group-header')!, 60, data)).toBe(true);
-    expect(drag('dragOver', row(2), 75, data)).toBe(true);
+    drag('dragOver', row(1), 10, data);
+    expect(line()).not.toBeNull();
+    // Accepted, as everywhere over the list; no line and no message.
+    expect(drag('dragOver', list.querySelector('.tab-group-header')!, 60, data)).toBe(false);
+    expect(drag('dragOver', row(2), 75, data)).toBe(false);
     expect(line()).toBeNull();
+    bridge.sent.length = 0;
+    drag('drop', row(2), 75, data);
+    expect(bridge.sent).toEqual([]);
   });
 
   const SPLIT = { splits: [{ id: 's', layout: 'vertical' as const, tabs: [2, 3] }] };
