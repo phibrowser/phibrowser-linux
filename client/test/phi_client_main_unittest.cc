@@ -78,6 +78,7 @@ TEST(PhiClientMainTest, ExportsWireTheDelegateToTheShell) {
           std::to_string(phi_framework::kPhiLinuxShellAbiVersion) +
           R"(},"sidebar":{"width":240},)"
           R"("placeholder":{"active":false},)"
+          R"("shortcut_keys":{"copy_url":"","reader_view":"Ctrl+Alt+R"},)"
           R"("tabs":{"items":[]},"nav":{"url":"","copy_url":"","title":"","not_secure":"","can_go_back":false,)"
           R"("can_go_forward":false,"loading":false,"reader":false,"page_color":"","progress":1},)"
           R"("pinned":{"items":[]},)"

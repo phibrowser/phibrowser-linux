@@ -153,8 +153,13 @@ describe('Copy Link', () => {
     vi.useRealTimers();
   });
 
-  it('has the tooltip "Copy Link"', () => {
-    expect(setup().button.title).toBe('Copy Link');
+  it('has the tooltip "Copy Link", with Copy URL\'s key when it has one', () => {
+    const { button, emit } = setup();
+    expect(button.title).toBe('Copy Link');
+    emit({ shortcut_keys: { reader_view: '', copy_url: 'Ctrl+Shift+U' } });
+    expect(button.title).toBe('Copy Link (Ctrl+Shift+U)');
+    emit({ shortcut_keys: { reader_view: '', copy_url: '' } });
+    expect(button.title).toBe('Copy Link');
   });
 
   // The client's string, the one the tab menu copies, not nav.url.
@@ -554,11 +559,18 @@ describe('the Reader View button', () => {
     expect(reader()!.nextElementSibling).toBe(button);
   });
 
-  // :93-100 with Linux's shortcut.
-  it('has the tooltip "Reader View" with its shortcut', () => {
+  // :93-100 with the user's key (CommandShortcutTooltipContent.swift:9-30: the title, the
+  // key only when the command has one).
+  it('has the tooltip "Reader View" with its shortcut as the client tells it', () => {
     const { emit } = setup();
     emit({ nav: { ...nav('https://example.com/a'), reader: true } });
+    expect(reader()!.title).toBe('Reader View');
+    emit({ shortcut_keys: { reader_view: 'Ctrl+Alt+R', copy_url: '' } });
     expect(reader()!.title).toBe('Reader View (Ctrl+Alt+R)');
+    emit({ shortcut_keys: { reader_view: 'Ctrl+F9', copy_url: '' } });
+    expect(reader()!.title).toBe('Reader View (Ctrl+F9)');
+    emit({ shortcut_keys: { reader_view: '', copy_url: '' } });
+    expect(reader()!.title).toBe('Reader View');
   });
 
   // :602-606: the toggle of the menu row and the shortcut.

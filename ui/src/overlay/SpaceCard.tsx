@@ -4,7 +4,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { OpenSpaceCardMessage } from '../bridge';
 import { ProfileCardGlyph } from '../app/icons';
-import { shortcutTokens } from '../app/hover-card-content';
+import { keycapTokens } from '../app/hover-card-content';
 import { placeHoverCard } from '../app/hover-card-place';
 import './space-card.css';
 
@@ -35,7 +35,7 @@ export function SpaceCard({ card, origin }: SpaceCardProps) {
     element.style.left = `${String(left)}px`;
     element.style.top = `${String(top)}px`;
   }, [card, origin]);
-  const tokens = shortcutTokens(card.index);
+  const tokens = keycapTokens(card.key);
   return (
     <div
       className="space-card"

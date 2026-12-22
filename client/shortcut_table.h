@@ -79,6 +79,7 @@ inline constexpr int kCommandIdToggleSidebar = 90000;
 inline constexpr int kCommandIdNextSpace = 90005;
 inline constexpr int kCommandIdPreviousSpace = 90006;
 inline constexpr int kCommandIdSelectSpace0 = 90010;  // Up to 90018.
+inline constexpr int kSpaceKeyCount = 9;  // The Spaces that have a key.
 inline constexpr int kCommandIdCopyUrl = 90020;
 inline constexpr int kCommandIdToggleReaderView = 90021;
 inline constexpr int kCommandIdNewIncognitoSpace = 90023;

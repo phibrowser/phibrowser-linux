@@ -216,9 +216,10 @@ void RemoveMenuItems(MenuSpec* menu, const std::vector<std::string>& ids);
 // current one, in list order; with none there is no Move to Space. `splits`
 // are the window's splits, and `pinned_focus` the pinned tab or the panes of
 // the live pinned split with the focus (RouteSplitWithCurrent), for the route
-// of the split row only. An empty
-// menu (no items) when `tab_id` is not in `tabs`, and for a tab of a split,
-// whose menu is BuildSplitMenu's.
+// of the split row only. `key_text` gives Copy URL's key for the Copy Link
+// row of the focused tab's menu (Mac Tab+Sidebar.swift:186-191, :637-643). An
+// empty menu (no items) when `tab_id` is not in `tabs`, and for a tab of a
+// split, whose menu is BuildSplitMenu's.
 MenuSpec BuildTabMenu(const std::vector<TabItem>& tabs,
                       int32_t tab_id,
                       const std::vector<SpaceInfo>& other_spaces,
@@ -227,7 +228,8 @@ MenuSpec BuildTabMenu(const std::vector<TabItem>& tabs,
                       const std::vector<BookmarkNode>& bookmarks = {},
                       const std::vector<TabGroup>& groups = {},
                       const std::vector<TabSplit>& splits = {},
-                      const std::vector<TabItem>& pinned_focus = {});
+                      const std::vector<TabItem>& pinned_focus = {},
+                      const KeyTextFn& key_text = {});
 
 // The menu of the tab `tab_id`, a pane of `split`, at (x, y) (Mac
 // Tab+Sidebar.swift:127-281, :408-415, :451-474): Duplicate Split, one Copy
@@ -248,7 +250,8 @@ MenuSpec BuildSplitMenu(const TabSplit& split,
                         int x,
                         int y,
                         const std::vector<TabGroup>& groups = {},
-                        const std::vector<BookmarkNode>& bookmarks = {});
+                        const std::vector<BookmarkNode>& bookmarks = {},
+                        const KeyTextFn& key_text = {});
 
 // The slot of `split`'s focused pane: the active tab of `tabs` when it is a
 // pane of `split` (Mac Tab+Sidebar.swift:226-228); split.tabs.size() when

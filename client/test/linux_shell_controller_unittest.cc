@@ -27,6 +27,7 @@ using phi_framework::ShellId;
 constexpr char kFullState[] =
     R"({"v":1,"type":"state","state":{"versions":{"framework_abi":10,)"
     R"("shell_abi":1},"sidebar":{"width":240},)"
+    R"("shortcut_keys":{"copy_url":"","reader_view":"Ctrl+Alt+R"},)"
     R"("placeholder":{"active":false}}})";
 constexpr char kWidth320[] =
     R"({"v":1,"type":"set_sidebar_width","width":320})";
@@ -217,6 +218,7 @@ TEST_F(LinuxShellControllerTest, SidebarWidthIsKeptAndAnsweredWithThatSlice) {
   EXPECT_TRUE(
       JsonEq(R"({"v":1,"type":"state","state":{"versions":{"framework_abi":10,)"
              R"("shell_abi":1},"sidebar":{"width":320},)"
+             R"("shortcut_keys":{"copy_url":"","reader_view":"Ctrl+Alt+R"},)"
              R"("placeholder":{"active":false}}})",
              host_.posts[1].json));
 }

@@ -1591,6 +1591,8 @@ LinuxShellController::Window& LinuxShellController::AddWindow(
     WindowMode mode) {
   auto window = std::make_unique<Window>();
   window->shell = shell;
+  base_state_.has_shortcut_keys = true;
+  base_state_.shortcut_keys = ShortcutKeysNow();
   window->state = base_state_;
   window->state.mode = mode;
   window->state.current_space = current_space;
@@ -4373,9 +4375,51 @@ void LinuxShellController::DeclareReservedKeys() {
   host_->SetReservedKeys(chords.data(), chords.size());
 }
 
+SpaceCardSpec LinuxShellController::SpaceCardOf(
+    const PageAction& action) const {
+  SpaceCardSpec card;
+  card.name = action.name;
+  card.profile = action.profile;
+  card.index = action.index;
+  card.accent = action.accent;
+  card.dark = action.dark;
+  card.x = action.x;
+  card.y = action.y;
+  if (action.index >= 0 && action.index < kSpaceKeyCount) {
+    if (const std::optional<phi_framework::PhiShellChord> chord =
+            shortcuts_.KeyOf(kCommandIdSelectSpace0 + action.index)) {
+      const SettingsKeycap keycap = KeycapOf(*chord);
+      card.key =
+          SpaceCardKey{keycap.ctrl, keycap.alt, keycap.shift, keycap.key};
+    }
+  }
+  return card;
+}
+
+ShortcutKeys LinuxShellController::ShortcutKeysNow() const {
+  return {KeyText(shortcuts_, kCommandIdToggleReaderView),
+          KeyText(shortcuts_, kCommandIdCopyUrl)};
+}
+
+void LinuxShellController::TellShortcutKeys() {
+  const ShortcutKeys keys = ShortcutKeysNow();
+  const bool changed =
+      !base_state_.has_shortcut_keys || base_state_.shortcut_keys != keys;
+  base_state_.has_shortcut_keys = true;
+  base_state_.shortcut_keys = keys;
+  for (auto& [shell, window] : windows_) {
+    window->state.has_shortcut_keys = true;
+    window->state.shortcut_keys = keys;
+    if (changed) {
+      SendState(*window, StateSlices::kShortcutKeys);
+    }
+  }
+}
+
 void LinuxShellController::SetShortcutOverrides(
     const ShortcutOverrides& overrides) {
   shortcuts_.SetOverrides(overrides);
+  TellShortcutKeys();
   // The Shortcuts pane shows the new keys (Mac rebuilds on
   // shortcutsDidChange, ShortcutsViewModel.swift:221-228).
   if (settings_) {
@@ -8844,9 +8888,7 @@ void LinuxShellController::HandleAction(phi_framework::ShellId shell,
       icon_picker_.OpenTheme(shell, action);
       return;
     case PageActionKind::kSpaceCard:
-      overlay_manager_.SetSpaceCard(
-          shell, {action.name, action.profile, action.index, action.accent,
-                  action.dark, action.x, action.y});
+      overlay_manager_.SetSpaceCard(shell, SpaceCardOf(action));
       return;
     case PageActionKind::kSpaceCardHide:
       overlay_manager_.ClearSpaceCard(shell);

@@ -386,12 +386,21 @@ struct HandoffCardSpec {
   bool operator==(const HandoffCardSpec&) const = default;
 };
 
+// The key that switches to a Space, as the hover card shows it: one keycap
+// for each modifier held (Ctrl, Alt, Shift in that order) and one for `name`.
+struct SpaceCardKey {
+  bool ctrl = false;
+  bool alt = false;
+  bool shift = false;
+  std::string name;
+  bool operator==(const SpaceCardKey&) const = default;
+};
 // The Space hover card (the shell page's Space strip; Mac SpaceHoverCard,
 // SpacesStripView.swift:2685-2700, :2724-2840): the Space's `name`, its
 // profile's name (`profile`, "" for none), its place in the strip (`index`,
-// from 0: the page draws Ctrl and index + 1 for the first nine), the window
-// theme's accent for the window's appearance (`accent`, "#rrggbb") and that
-// appearance (`dark`). (`x`, `y`) is the pointer when the card came up, in
+// from 0), the key that switches to it (`key`, none when it has none), the
+// window theme's accent for the window's appearance (`accent`, "#rrggbb") and
+// that appearance (`dark`). (`x`, `y`) is the pointer when the card came up, in
 // the client area (DIPs); the page places the card from it.
 struct SpaceCardSpec {
   std::string name;
@@ -401,6 +410,9 @@ struct SpaceCardSpec {
   bool dark = false;
   int32_t x = 0;
   int32_t y = 0;
+  // The key that switches to the Space in the user's table; none when the
+  // Space has no key (past the ninth, or cleared).
+  std::optional<SpaceCardKey> key;
   bool operator==(const SpaceCardSpec&) const = default;
 };
 

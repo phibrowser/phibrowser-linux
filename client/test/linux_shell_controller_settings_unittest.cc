@@ -480,6 +480,79 @@ TEST_F(SettingsControllerTest, NewShortcutOverridesSendOneStateWithTheKey) {
   EXPECT_NE(states[0].find("\"key\":\"E\""), std::string::npos);
 }
 
+// The posts to the Phi window's page that carry the keys its tooltips name.
+std::vector<std::string> ShortcutKeyPostsTo(const FakeShellHost& host,
+                                            ShellId shell,
+                                            size_t from) {
+  std::vector<std::string> posts;
+  for (size_t i = from; i < host.posts.size(); ++i) {
+    if (host.posts[i].shell == shell &&
+        host.posts[i].json.find("\"shortcut_keys\"") != std::string::npos) {
+      posts.push_back(host.posts[i].json);
+    }
+  }
+  return posts;
+}
+
+TEST_F(SettingsControllerTest, TheFullStateCarriesTheKeysTheTooltipsName) {
+  const ShellId phi = OpenWithInstance();
+  const size_t posts = host_.posts.size();
+  controller_.OnShellPageReady(phi);
+  const std::vector<std::string> states = ShortcutKeyPostsTo(host_, phi, posts);
+  ASSERT_EQ(states.size(), 1u);
+  // Reader View runs on Ctrl+Alt+R by default; Copy URL has no key.
+  EXPECT_NE(
+      states[0].find(
+          R"("shortcut_keys":{"copy_url":"","reader_view":"Ctrl+Alt+R"})"),
+      std::string::npos)
+      << states[0];
+}
+
+TEST_F(SettingsControllerTest, ANewKeyOfATooltipCommandGoesToEveryPhiWindow) {
+  const ShellId phi = OpenWithInstance();
+  controller_.OnShellPageReady(phi);
+  const size_t posts = host_.posts.size();
+  ShortcutOverride custom;
+  custom.kind = ShortcutOverride::Kind::kCustom;
+  custom.key = {'U', kC | phi_framework::kShellKeyShift};
+  controller_.SetShortcutOverrides({{kCommandIdCopyUrl, custom}});
+  host_.RunTasks();
+  const std::vector<std::string> states = ShortcutKeyPostsTo(host_, phi, posts);
+  ASSERT_EQ(states.size(), 1u);
+  EXPECT_NE(states[0].find(R"("copy_url":"Ctrl+Shift+U")"), std::string::npos);
+  // A key of another command, and the same keys again, send nothing more.
+  const size_t again = host_.posts.size();
+  ShortcutOverride reload;
+  reload.kind = ShortcutOverride::Kind::kCustom;
+  reload.key = {'E', kC | phi_framework::kShellKeyAlt};
+  controller_.SetShortcutOverrides(
+      {{kCommandIdCopyUrl, custom}, {kCommandIdReload, reload}});
+  host_.RunTasks();
+  EXPECT_TRUE(ShortcutKeyPostsTo(host_, phi, again).empty());
+  // A disabled Reader View key leaves the text empty.
+  controller_.SetShortcutOverrides(
+      {{kCommandIdCopyUrl, custom},
+       {kCommandIdToggleReaderView, ShortcutOverride()}});
+  host_.RunTasks();
+  const std::vector<std::string> cleared =
+      ShortcutKeyPostsTo(host_, phi, again);
+  ASSERT_EQ(cleared.size(), 1u);
+  EXPECT_NE(cleared[0].find(R"("reader_view":"")"), std::string::npos);
+}
+
+TEST_F(SettingsControllerTest, AWindowOpenedLaterStartsWithTheCurrentKeys) {
+  ShortcutOverride custom;
+  custom.kind = ShortcutOverride::Kind::kCustom;
+  custom.key = {'U', kC | phi_framework::kShellKeyShift};
+  controller_.SetShortcutOverrides({{kCommandIdCopyUrl, custom}});
+  const ShellId phi = OpenWithInstance();
+  const size_t posts = host_.posts.size();
+  controller_.OnShellPageReady(phi);
+  const std::vector<std::string> states = ShortcutKeyPostsTo(host_, phi, posts);
+  ASSERT_EQ(states.size(), 1u);
+  EXPECT_NE(states[0].find(R"("copy_url":"Ctrl+Shift+U")"), std::string::npos);
+}
+
 TEST_F(SettingsControllerTest,
        AStoreChangeOfTheSpacesSendsOneStateWithTheName) {
   const ShellId settings = SettingsUp(OpenWithInstance());

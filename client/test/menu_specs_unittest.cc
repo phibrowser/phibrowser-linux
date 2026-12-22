@@ -1682,6 +1682,38 @@ TEST(AreaMenu, RowsFollowTheTable) {
   EXPECT_EQ(Find(menu.items, "reopen_closed_tab")->shortcut, "");
 }
 
+// Mac gives a tab's Copy Link row Copy URL's key on the focused tab's menu
+// only (Tab+Sidebar.swift:186-191, :637-643).
+TEST(TabMenu, CopyLinkShowsCopyUrlsKeyOnTheFocusedTabOnly) {
+  const KeyTextFn keys = KeyTextsOf(
+      TableOfTheMenus({{kCommandIdCopyUrl,
+                        CustomKey('U', phi_framework::kShellKeyCtrl |
+                                           phi_framework::kShellKeyShift)}}));
+  std::vector<TabItem> tabs = Tabs({1, 2});
+  tabs[0].active = false;
+  tabs[1].active = true;
+  const MenuSpec focused =
+      BuildTabMenu(tabs, 2, {}, 0, 0, {}, {}, {}, {}, keys);
+  EXPECT_EQ(Find(focused.items, "copy_link")->shortcut, "Ctrl+Shift+U");
+  const MenuSpec other = BuildTabMenu(tabs, 1, {}, 0, 0, {}, {}, {}, {}, keys);
+  EXPECT_EQ(Find(other.items, "copy_link")->shortcut, "");
+  // No key given to Copy URL, or no table: no hint.
+  EXPECT_EQ(Find(BuildTabMenu(tabs, 2, {}, 0, 0).items, "copy_link")->shortcut,
+            "");
+}
+
+TEST(TabMenu, CopyLinkOfASplitMenuWithAnUnaddressedPaneFollowsToo) {
+  const KeyTextFn keys = KeyTextsOf(TableOfTheMenus(
+      {{kCommandIdCopyUrl, CustomKey('U', phi_framework::kShellKeyCtrl)}}));
+  std::vector<TabItem> tabs = Tabs({1, 2, 3});
+  tabs[0].active = true;
+  // A pane that is not in the list: the stand-in rows of `tab_id` show up.
+  const TabSplit split = Split({1, 99});
+  const MenuSpec menu =
+      BuildSplitMenu(split, tabs, tabs, 1, 0, 0, {}, {}, keys);
+  EXPECT_EQ(Find(menu.items, "copy_link")->shortcut, "Ctrl+U");
+}
+
 TEST(OverflowMenu, SpaceRowsFollowTheTable) {
   std::vector<SpaceInfo> spaces = {Space("s1", "A"), Space("s2", "B"),
                                    Space("s3", "C")};

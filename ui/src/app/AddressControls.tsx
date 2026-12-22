@@ -17,17 +17,25 @@ import { SiteMenuButton } from './SiteMenuButton';
  * Copies the page's address (Mac SideAddressBar.swift:28-54, :591-600): the
  * client's `copy_url`, the string the tab menu's Copy Link copies, written
  * here in the click (the client has no clipboard of its own on Linux). The
- * checkmark shows for 1 s whether or not there was anything to copy, as Mac's
- * button does (HoverableButton.swift:163-175).
+ * tooltip names Copy URL's key when it has one (:43-49). The checkmark shows for 1 s whether or
+ * not there was anything to copy, as Mac's button does (HoverableButton.swift:163-175).
  */
 function CopyLinkButton({ client }: { readonly client: ClientStore }) {
   const { copied, copy } = useCopied();
+  const key = useSyncExternalStore(
+    client.subscribe,
+    () => client.getState().shortcut_keys?.copy_url ?? '',
+  );
   return (
     <button
       type="button"
       className="address-control"
       aria-label={t('sidebar.addressBar.copyLinkButtonTooltip')}
-      title={t('sidebar.addressBar.copyLinkButtonTooltip')}
+      title={
+        key === ''
+          ? t('sidebar.addressBar.copyLinkButtonTooltip')
+          : t('linux.app.addressBar.copyLinkShortcutTooltip', key)
+      }
       data-copied={copied}
       onClick={() => {
         const text = client.getState().nav?.copy_url ?? '';
@@ -43,19 +51,28 @@ function CopyLinkButton({ client }: { readonly client: ClientStore }) {
 /**
  * Reader View's button (Mac SideAddressBar.swift:83-106): a
  * click is the toggle of the menu row and Ctrl+Alt+R (:602-606), for the
- * active tab; the client decides. The tooltip names Linux's shortcut (Mac's
- * names its own, :95-100). No "open" look: Mac's button has no state.
+ * active tab; the client decides. The tooltip names the user's key for it when it has one (Mac
+ * draws the title and the keycaps of the command's key, :95-100, CommandShortcutTooltipContent.
+ * swift:9-30; here the key follows the title in brackets). No "open" look: Mac's button has no state.
  * A left press takes no keyboard from the web page, as Mac's NSView button
  * takes no first responder: the reader that opens has it, and the page has
  * it again after a close (press-keyboard.ts, as the extension icons).
  */
 function ReaderButton({ client }: { readonly client: ClientStore }) {
+  const key = useSyncExternalStore(
+    client.subscribe,
+    () => client.getState().shortcut_keys?.reader_view ?? '',
+  );
   return (
     <button
       type="button"
       className="address-control"
       aria-label={t('sidebar.addressBar.readerViewButtonTooltip')}
-      title={t('linux.app.addressBar.readerViewShortcutTooltip')}
+      title={
+        key === ''
+          ? t('sidebar.addressBar.readerViewButtonTooltip')
+          : t('linux.app.addressBar.readerViewShortcutTooltip', key)
+      }
       onMouseDown={(event) => {
         if (event.button === 0) keepPageKeyboard(client, event.nativeEvent, { left: true });
       }}

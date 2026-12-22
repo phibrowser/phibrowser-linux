@@ -2682,6 +2682,13 @@ std::string MakeStateMessage(const ShellState& state, StateSlices slices) {
        state.has_always_show_url_path)) {
     body.Set("always_show_url_path", state.always_show_url_path);
   }
+  if ((all && state.has_shortcut_keys) ||
+      slices == StateSlices::kShortcutKeys) {
+    body.Set("shortcut_keys",
+             base::DictValue()
+                 .Set("reader_view", state.shortcut_keys.reader_view)
+                 .Set("copy_url", state.shortcut_keys.copy_url));
+  }
   if ((all && state.has_download_indicator) ||
       slices == StateSlices::kDownloadIndicator) {
     const DownloadIndicatorView& view = state.download_indicator;

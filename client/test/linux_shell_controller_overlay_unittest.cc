@@ -18,6 +18,7 @@
 #include "client/overlay_content.h"
 #include "client/overlay_json.h"
 #include "client/overlay_port.h"
+#include "client/shortcut_table.h"
 #include "client/space_host.h"
 #include "client/test/fake_command_host.h"
 #include "client/test/fake_overlay_port.h"
@@ -843,6 +844,44 @@ TEST_F(OverlayWiringTest, TheStripsCardIsShownAndHiddenInTheOverlay) {
   EXPECT_TRUE(opened);
   controller_.OnShellPageMessage(shell_, R"({"v":1,"type":"space_card_hide"})");
   EXPECT_FALSE(controller_.overlay().HasSpaceCard(shell_));
+}
+
+// The card carries the key of the Space's switch command in the user's
+// table: the default Ctrl and digit, a moved key, none past the ninth Space
+// and none for a cleared key (Mac SpacesStripView.swift:682, :700-707).
+TEST_F(OverlayWiringTest, TheStripsCardCarriesTheKeyOfItsSwitchCommand) {
+  Start();
+  auto shown = [&](int index) {
+    controller_.OnShellPageMessage(shell_,
+                                   R"({"v":1,"type":"space_card_hide"})");
+    port_.posts.clear();
+    const std::string message =
+        std::string(R"({"v":1,"type":"space_card","name":"G",)"
+                    R"("profile":"","index":)") +
+        std::to_string(index) +
+        R"(,"accent":"#3aa4d5","dark":false,"x":70,"y":50})";
+    controller_.OnShellPageMessage(shell_, message.c_str());
+    for (const auto& post : port_.posts) {
+      if (OverlayHas(post.json, R"({"kind":"space_card"})")) {
+        return post.json;
+      }
+    }
+    return std::string();
+  };
+  const std::string key_of_third =
+      R"("key":{"alt":false,"ctrl":true,"name":"3","shift":false})";
+  EXPECT_NE(std::string::npos, shown(2).find(key_of_third)) << shown(2);
+  EXPECT_EQ(std::string::npos, shown(9).find("\"key\""));
+  ShortcutOverride moved;
+  moved.kind = ShortcutOverride::Kind::kCustom;
+  moved.key = {'J', kCtrl | phi_framework::kShellKeyShift};
+  ShortcutOverride cleared;
+  controller_.SetShortcutOverrides({{kCommandIdSelectSpace0 + 1, moved},
+                                    {kCommandIdSelectSpace0 + 2, cleared}});
+  EXPECT_NE(std::string::npos,
+            shown(1).find(
+                R"("key":{"alt":false,"ctrl":true,"name":"J","shift":true})"));
+  EXPECT_EQ(std::string::npos, shown(2).find("\"key\""));
 }
 
 }  // namespace

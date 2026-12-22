@@ -273,6 +273,20 @@ TEST_F(OverlaySpaceCardTest, ACardTakenByAModalItemIsBackWhenItCloses) {
   EXPECT_TRUE(port_.shows.back().regions.empty());
 }
 
+TEST_F(OverlaySpaceCardTest, ACardWithAnotherKeyIsAnotherItem) {
+  manager_.SetSpaceCard(kShell, Spec());
+  const uint32_t first = CardId(TakePosts());
+  manager_.SetSpaceCard(kShell, Spec());
+  EXPECT_EQ(CardId(TakePosts()), 0u) << "the same card changes nothing";
+  SpaceCardSpec keyed = Spec();
+  keyed.key = SpaceCardKey{true, false, false, "3"};
+  manager_.SetSpaceCard(kShell, keyed);
+  const std::vector<std::string> posts = TakePosts();
+  const uint32_t second = CardId(posts);
+  ASSERT_NE(second, 0u);
+  EXPECT_NE(second, first);
+}
+
 TEST_F(OverlaySpaceCardTest, ACardAskedWhileAModalItemIsOpenShowsAfterIt) {
   const uint32_t dialog = manager_.OpenDialog(kShell, Dialog(), {});
   TakePosts();

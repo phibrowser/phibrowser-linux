@@ -1,7 +1,7 @@
 // Copyright 2026 Phinomenon Inc.
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
-import type { ProfileItem, SpaceItem } from '../bridge';
+import type { ProfileItem, SpaceCardKey, SpaceItem } from '../bridge';
 import { t } from './i18n';
 
 /**
@@ -16,14 +16,18 @@ export function showsProfile(space: SpaceItem, profiles: readonly ProfileItem[])
   return !(profiles.length === 1 && profiles[0]?.id === space.profile_id);
 }
 
-/** Ctrl+1 .. Ctrl+9 (Shortcuts.swift:708-716). */
-const SHORTCUT_COUNT = 9;
-
 /**
- * The keycaps of the Space's switch shortcut, one token each (Mac keycapTokens,
- * Shortcuts+Custom.swift:607-615: the modifiers, then the key): Ctrl and the digit for the
- * first nine Spaces (Shortcuts.swift:708-716), none after.
+ * The keycaps of the Space's switch key, one token each (Mac keycapTokens,
+ * Shortcuts+Custom.swift:607-618: the modifiers in Ctrl, Alt, Shift order, then the key): the
+ * key the client's table has for the Space (Mac SpacesStripView.swift:700-707), none when the
+ * card carries none.
  */
-export function shortcutTokens(index: number): readonly string[] {
-  return index < SHORTCUT_COUNT ? [t('linux.app.keycap.control'), String(index + 1)] : [];
+export function keycapTokens(key: SpaceCardKey | undefined): readonly string[] {
+  if (!key) return [];
+  const tokens: string[] = [];
+  if (key.ctrl) tokens.push(t('linux.app.keycap.control'));
+  if (key.alt) tokens.push(t('linux.app.keycap.alt'));
+  if (key.shift) tokens.push(t('linux.app.keycap.shift'));
+  tokens.push(key.name);
+  return tokens;
 }

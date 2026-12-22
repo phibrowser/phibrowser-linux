@@ -410,6 +410,15 @@ export interface OpenSpaceCardMessage {
   readonly index: number;
   readonly accent: string;
   readonly dark: boolean;
+  /** The key that switches to the Space in the user's table; none when it has none. */
+  readonly key?: SpaceCardKey;
+}
+/** A key as the Space card draws it: a keycap for each modifier held, then one for `name`. */
+export interface SpaceCardKey {
+  readonly ctrl: boolean;
+  readonly alt: boolean;
+  readonly shift: boolean;
+  readonly name: string;
 }
 /**
  * One card of the group overview: a member tab, its title ('' shows the url), favicon
@@ -767,6 +776,16 @@ function isCount(value: unknown): value is number {
 }
 function isInt(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value);
+}
+/** The Space card's key: three flags and a name; anything else is no key. */
+function parseSpaceCardKey(value: unknown): SpaceCardKey | null {
+  if (!isRecord(value)) return null;
+  const { ctrl, alt, shift, name } = value;
+  if (typeof ctrl !== 'boolean' || typeof alt !== 'boolean' || typeof shift !== 'boolean') {
+    return null;
+  }
+  if (typeof name !== 'string' || name === '') return null;
+  return { ctrl, alt, shift, name };
 }
 /** Anything but "on" and "off" is no row. */
 function contentBlockingRow(value: unknown): ContentBlockingRow {
@@ -1224,7 +1243,20 @@ function parseOpen(value: Record<string, unknown>): OverlayClientMessage | null 
     if (typeof name !== 'string' || typeof profile !== 'string') return null;
     if (typeof accent !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(accent)) return null;
     if (typeof dark !== 'boolean') return null;
-    return { type: 'open_space_card', id, x, y, name, profile, index, accent, dark };
+    const message: OpenSpaceCardMessage = {
+      type: 'open_space_card',
+      id,
+      x,
+      y,
+      name,
+      profile,
+      index,
+      accent,
+      dark,
+    };
+    if (!('key' in value)) return message;
+    const key = parseSpaceCardKey(value['key']);
+    return key ? { ...message, key } : null;
   }
   if (kind === 'group_overview') {
     const { x, y, width, height, group, name, title, color, cards } = value;

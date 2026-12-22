@@ -2,10 +2,10 @@
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
 // What the Space hover card says, as Mac's SpaceHoverCard has it
-// (SpacesStripView.swift:2709-2712 showsProfile; Shortcuts+Custom.swift:607
-// keycapTokens; Mac f616b194).
+// (SpacesStripView.swift:2709-2712 showsProfile, :700-707 the keycaps of the Space's key;
+// Shortcuts+Custom.swift:607-618 keycapTokens).
 import { describe, expect, it } from 'vitest';
-import { shortcutTokens, showsProfile } from './hover-card-content';
+import { keycapTokens, showsProfile } from './hover-card-content';
 import type { SpaceItem } from '../bridge';
 
 const space = (over: Partial<SpaceItem> = {}): SpaceItem => ({
@@ -56,14 +56,27 @@ describe('showsProfile', () => {
   });
 });
 
-describe('shortcutTokens', () => {
-  it('is Ctrl and the digit, one token each, for the first nine Spaces', () => {
-    expect(shortcutTokens(0)).toEqual(['Ctrl', '1']);
-    expect(shortcutTokens(8)).toEqual(['Ctrl', '9']);
+describe('keycapTokens', () => {
+  it('is one token for each modifier, in Ctrl, Alt, Shift order, then the key', () => {
+    expect(keycapTokens({ ctrl: true, alt: false, shift: false, name: '1' })).toEqual([
+      'Ctrl',
+      '1',
+    ]);
+    expect(keycapTokens({ ctrl: true, alt: true, shift: true, name: 'F9' })).toEqual([
+      'Ctrl',
+      'Alt',
+      'Shift',
+      'F9',
+    ]);
+    expect(keycapTokens({ ctrl: false, alt: true, shift: true, name: 'J' })).toEqual([
+      'Alt',
+      'Shift',
+      'J',
+    ]);
+    expect(keycapTokens({ ctrl: false, alt: false, shift: false, name: 'F5' })).toEqual(['F5']);
   });
 
-  it('is empty from the tenth Space on', () => {
-    expect(shortcutTokens(9)).toEqual([]);
-    expect(shortcutTokens(40)).toEqual([]);
+  it('is empty when the card carries no key', () => {
+    expect(keycapTokens(undefined)).toEqual([]);
   });
 });

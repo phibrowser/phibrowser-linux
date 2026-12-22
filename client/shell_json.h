@@ -1257,6 +1257,15 @@ struct DownloadIndicatorView {
 // bookmarks.
 enum class WindowMode { kNormal, kIncognito };
 
+// The key texts the page's tooltips name (the menus' "Ctrl+Shift+T"; "" when
+// the command has no key): Reader View's and Copy URL's.
+struct ShortcutKeys {
+  std::string reader_view;
+  std::string copy_url;
+
+  bool operator==(const ShortcutKeys&) const = default;
+};
+
 // The state the client keeps for the page.
 struct ShellState {
   uint32_t framework_abi = 0;
@@ -1325,6 +1334,11 @@ struct ShellState {
   // told it) and, in the full state, only while true.
   bool has_always_show_url_path = false;
   bool always_show_url_path = false;
+  // The keys the page's tooltips name, from the user's shortcut table:
+  // "shortcut_keys"; in a state message only when `has_shortcut_keys` (the
+  // client has told them).
+  bool has_shortcut_keys = false;
+  ShortcutKeys shortcut_keys;
   // The agents' notification cards; in a state message only
   // when `has_agent_notifications` (there has been a card).
   bool has_agent_notifications = false;
@@ -1379,6 +1393,7 @@ enum class StateSlices {
   kNewTabsAtTop,        // "new_tabs_at_top" only
   kLayoutMode,          // "layout_mode" only
   kAlwaysShowUrlPath,   // "always_show_url_path" only
+  kShortcutKeys,        // "shortcut_keys" only
   kAgentNotifications,  // "agent_notifications" only
   kContentFullscreen,   // "content_fullscreen" only
   kExtensions,          // "extensions" only

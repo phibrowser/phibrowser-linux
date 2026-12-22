@@ -130,6 +130,7 @@ TEST(ProtocolFixturesTest, ClientToPageFixturesAreTheOnesTheClientKnows) {
                                    "state-footer-buttons",
                                    "state-new-tabs-at-top",
                                    "state-placeholder",
+                                   "state-shortcut-keys",
                                    "state-sidebar-only",
                                    "state-sidebar-hidden",
                                    "state-sidebar-min-width",
@@ -434,6 +435,21 @@ TEST(ProtocolFixturesTest, AlwaysShowUrlPathStateIsTheFixture) {
   state.has_always_show_url_path = false;
   EXPECT_FALSE(StateOf(MakeStateMessage(state, StateSlices::kAll))
                    .contains("always_show_url_path"));
+}
+
+// The keys the shell page's tooltips name, sent whole whenever one changes.
+TEST(ProtocolFixturesTest, ShortcutKeysStateIsTheFixture) {
+  ShellState state;
+  state.has_shortcut_keys = true;
+  state.shortcut_keys.reader_view = "Ctrl+Alt+R";
+  EXPECT_TRUE(JsonEq(LoadCompact("client-to-page", "state-shortcut-keys"),
+                     MakeStateMessage(state, StateSlices::kShortcutKeys)));
+  // In the full state once the client has told them, and not before.
+  EXPECT_TRUE(StateOf(MakeStateMessage(state, StateSlices::kAll))
+                  .contains("shortcut_keys"));
+  state.has_shortcut_keys = false;
+  EXPECT_FALSE(StateOf(MakeStateMessage(state, StateSlices::kAll))
+                   .contains("shortcut_keys"));
 }
 
 TEST(ProtocolFixturesTest, SiteMenuOpenMessageIsTheFixture) {
@@ -1501,6 +1517,7 @@ TEST(OverlayFixturesTest, ClientToOverlayFixturesAreTheOnesTheClientKnows) {
                                    "open-agent-pill",
                                    "open-handoff-card",
                                    "open-space-card",
+                                   "open-space-card-key",
                                    "open-group-overview",
                                    "agent-cursor",
                                    "agent-effect-click",
@@ -1879,6 +1896,10 @@ TEST(OverlayFixturesTest, TheSpaceCardIsTheFixture) {
   card.x = 70;
   card.y = 50;
   EXPECT_TRUE(JsonEq(LoadCompact("client-to-overlay", "open-space-card"),
+                     MakeOverlayOpenSpaceCard(41, card)));
+  // The card of a Space that has a switch key carries it.
+  card.key = SpaceCardKey{true, false, true, "J"};
+  EXPECT_TRUE(JsonEq(LoadCompact("client-to-overlay", "open-space-card-key"),
                      MakeOverlayOpenSpaceCard(41, card)));
   const OverlayPageMessage gone = ReadOverlay("space-card-gone");
   EXPECT_EQ(OverlayPageMessage::Type::kSpaceCardGone, gone.type);

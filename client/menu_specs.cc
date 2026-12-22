@@ -428,11 +428,17 @@ std::vector<MenuItem> GroupPickRows(const std::vector<TabItem>& tabs,
 
 namespace {
 
-// A tab's Copy Link row: the page copies `url` as every Copy Link shows it.
-MenuItem CopyLinkItem(const std::string& url) {
+// A tab's Copy Link row: the page copies the tab's url as every Copy Link
+// shows it.
+// Copy URL's key shows on the focused tab's row only (Mac Tab+Sidebar.swift:
+// 186-191, :637-643).
+MenuItem CopyLinkItem(const TabItem& tab, const KeyTextFn& key_text) {
   MenuItem copy =
       Item(menu_id::kCopyLink, i18n::T("sidebar.tabContextMenu.copyTabURL"));
-  copy.copy = CopyLinkText(url);
+  copy.copy = CopyLinkText(tab.url);
+  if (tab.active) {
+    copy.shortcut = KeyTextOf(key_text, kCommandIdCopyUrl);
+  }
   return copy;
 }
 
@@ -540,7 +546,8 @@ MenuSpec BuildTabMenu(const std::vector<TabItem>& tabs,
                       const std::vector<BookmarkNode>& bookmarks,
                       const std::vector<TabGroup>& groups,
                       const std::vector<TabSplit>& splits,
-                      const std::vector<TabItem>& pinned_focus) {
+                      const std::vector<TabItem>& pinned_focus,
+                      const KeyTextFn& key_text) {
   MenuSpec menu;
   menu.x = x;
   menu.y = y;
@@ -557,7 +564,7 @@ MenuSpec BuildTabMenu(const std::vector<TabItem>& tabs,
       Item(menu_id::kPin, i18n::T("sidebar.tabContextMenu.pinTab")));
   menu.items.push_back(Item(menu_id::kDuplicate,
                             i18n::T("sidebar.tabContextMenu.duplicateTab")));
-  menu.items.push_back(CopyLinkItem(tabs[at].url));
+  menu.items.push_back(CopyLinkItem(tabs[at], key_text));
   menu.items.push_back(Separator());
   // The split block of Mac's menu, on a tab in no split: after Copy Link,
   // before the bookmark block, closed by a separator (Tab+Sidebar.swift:
@@ -631,7 +638,8 @@ MenuSpec BuildSplitMenu(const TabSplit& split,
                         int x,
                         int y,
                         const std::vector<TabGroup>& groups,
-                        const std::vector<BookmarkNode>& bookmarks) {
+                        const std::vector<BookmarkNode>& bookmarks,
+                        const KeyTextFn& key_text) {
   MenuSpec menu;
   menu.x = x;
   menu.y = y;
@@ -665,7 +673,7 @@ MenuSpec BuildSplitMenu(const TabSplit& split,
   } else {
     menu.items.push_back(Item(menu_id::kDuplicate,
                               i18n::T("sidebar.tabContextMenu.duplicateTab")));
-    menu.items.push_back(CopyLinkItem(tabs[at].url));
+    menu.items.push_back(CopyLinkItem(tabs[at], key_text));
   }
   menu.items.push_back(Separator());
   if (split.tabs.size() == 2) {

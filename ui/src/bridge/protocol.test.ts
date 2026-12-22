@@ -82,6 +82,7 @@ describe('client -> page fixtures', () => {
       'state-pinned-split',
       'state-pinned-split-wide',
       'state-placeholder',
+      'state-shortcut-keys',
       'state-sidebar-hidden',
       'state-sidebar-min-width',
       'state-sidebar-only',
@@ -369,6 +370,26 @@ describe('client -> page fixtures', () => {
       state: { always_show_url_path: false },
     });
     for (const bad of [1, 'on', null, {}]) {
+      expect(parseClientMessage(slice(bad))).toBeNull();
+    }
+  });
+
+  // The keys the tooltips name: two texts, "" for a command with no key.
+  it('reads the shortcut_keys slice and drops one that is not two texts', () => {
+    expect(parseClientMessage(CLIENT_TO_PAGE.get('state-shortcut-keys')!)).toEqual({
+      type: 'state',
+      state: { shortcut_keys: { reader_view: 'Ctrl+Alt+R', copy_url: '' } },
+    });
+    const slice = (value: unknown) =>
+      JSON.stringify({ v: 1, type: 'state', state: { shortcut_keys: value } });
+    for (const bad of [
+      null,
+      'Ctrl+Alt+R',
+      {},
+      { reader_view: 'a' },
+      { reader_view: 1, copy_url: '' },
+      { reader_view: '', copy_url: false },
+    ]) {
       expect(parseClientMessage(slice(bad))).toBeNull();
     }
   });

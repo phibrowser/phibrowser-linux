@@ -135,8 +135,10 @@ std::string MakeOverlayOpenHandoffCard(uint32_t id,
                                        const HandoffCardSpec& card,
                                        const OverlayRect& area);
 // {"v":1,"type":"open","id":N,"kind":"space_card","x":..,"y":..,"name":"..",
-// "profile":"..","index":..,"accent":"..","dark":..}: the Space hover card,
-// (x, y) the pointer in the client area (SpaceCardSpec).
+// "profile":"..","index":..,"accent":"..","dark":..,"key":{"ctrl":..,
+// "alt":..,"shift":..,"name":".."}}: the Space hover card, (x, y) the pointer
+// in the client area, `key` the key that switches to the Space, left out when
+// it has none (SpaceCardSpec).
 std::string MakeOverlayOpenSpaceCard(uint32_t id, const SpaceCardSpec& card);
 // {"v":1,"type":"agent_cursor","x":..,"y":..}: the agent's cursor at the
 // point (x, y) in the page's CSS pixels from the web area's top left, drawn

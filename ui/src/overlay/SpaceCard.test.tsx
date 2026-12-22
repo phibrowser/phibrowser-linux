@@ -13,7 +13,7 @@ import { OverlayApp } from './OverlayApp';
 import { SpaceCard } from './SpaceCard';
 import raw from './space-card.css?raw';
 
-const CARD: OpenSpaceCardMessage = {
+const BARE: OpenSpaceCardMessage = {
   type: 'open_space_card',
   id: 41,
   x: 70,
@@ -23,6 +23,10 @@ const CARD: OpenSpaceCardMessage = {
   index: 2,
   accent: '#3aa4d5',
   dark: false,
+};
+const CARD: OpenSpaceCardMessage = {
+  ...BARE,
+  key: { ctrl: true, alt: false, shift: false, name: '3' },
 };
 
 /** The card's size as jsdom cannot lay it out: what a real one measures. */
@@ -70,9 +74,22 @@ describe('SpaceCard', () => {
     expect(glyph?.getAttribute('width')).toBe('16');
   });
 
-  it('has no keycaps from the tenth Space on (Shortcuts.swift:708-716)', () => {
-    render(<SpaceCard card={{ ...CARD, index: 9 }} origin={{ x: 0, y: 0 }} />);
+  it('has no keycaps when the card carries no key (the tenth Space on, or a cleared key)', () => {
+    render(<SpaceCard card={BARE} origin={{ x: 0, y: 0 }} />);
     expect(card()?.textContent).toBe('Gamma');
+    expect(card()?.querySelector('.space-card-keys')).toBeNull();
+  });
+
+  it("draws the card's own key: a keycap for each modifier, in order, then the key", () => {
+    render(
+      <SpaceCard
+        card={{ ...CARD, key: { ctrl: true, alt: true, shift: true, name: 'F9' } }}
+        origin={{ x: 0, y: 0 }}
+      />,
+    );
+    expect(
+      [...(card()?.querySelectorAll('.space-card-key') ?? [])].map((k) => k.textContent),
+    ).toEqual(['Ctrl', 'Alt', 'Shift', 'F9']);
   });
 
   it('takes no pointer event and is not focusable (Mac ignoresMouseEvents, :3113)', () => {

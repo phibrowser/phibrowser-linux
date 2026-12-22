@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "type": "state",
+  "state": {
+    "shortcut_keys": {
+      "reader_view": "Ctrl+Alt+R",
+      "copy_url": ""
+    }
+  }
+}

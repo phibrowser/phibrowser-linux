@@ -1340,7 +1340,15 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // opened, and when neither is open any more.
   void TellOverlayOpen(phi_framework::ShellId shell);
   // A page action on the shell's presented instance (ignored without one).
+  // The key texts the shell page's tooltips name, from the user's table now.
+  ShortcutKeys ShortcutKeysNow() const;
+  // Every window's state takes them; a window whose page may have the old
+  // ones is sent the slice.
+  void TellShortcutKeys();
   void HandleAction(phi_framework::ShellId shell, const PageAction& action);
+  // The Space hover card the strip asked for, with the key that switches to
+  // the Space in the user's table (the first nine Spaces have one).
+  SpaceCardSpec SpaceCardOf(const PageAction& action) const;
   // The completion of an extension's context menu (rule 49): `request` is
   // closed (ExtensionsUi::OnMenuClosed).
   static void OnExtensionMenuClosed(uint64_t request);

@@ -274,14 +274,22 @@ std::string MakeOverlayOpenHandoffCard(uint32_t id,
 }
 
 std::string MakeOverlayOpenSpaceCard(uint32_t id, const SpaceCardSpec& card) {
-  return WriteJson(Open(id, "space_card")
-                       .Set("x", card.x)
-                       .Set("y", card.y)
-                       .Set("name", card.name)
-                       .Set("profile", card.profile)
-                       .Set("index", card.index)
-                       .Set("accent", card.accent)
-                       .Set("dark", card.dark));
+  base::DictValue message = Open(id, "space_card")
+                                .Set("x", card.x)
+                                .Set("y", card.y)
+                                .Set("name", card.name)
+                                .Set("profile", card.profile)
+                                .Set("index", card.index)
+                                .Set("accent", card.accent)
+                                .Set("dark", card.dark);
+  if (card.key) {
+    message.Set("key", base::DictValue()
+                           .Set("ctrl", card.key->ctrl)
+                           .Set("alt", card.key->alt)
+                           .Set("shift", card.key->shift)
+                           .Set("name", card.key->name));
+  }
+  return WriteJson(message);
 }
 
 std::string MakeOverlayClose(uint32_t id) {

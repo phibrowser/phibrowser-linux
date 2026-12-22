@@ -81,6 +81,7 @@ describe('client -> overlay fixtures', () => {
       'open-notice',
       'open-notice-action',
       'open-space-card',
+      'open-space-card-key',
       'open-space-chooser',
       'open-tab-search',
       'open-tab-search-anchored',
@@ -1199,6 +1200,10 @@ describe('overlay -> client', () => {
       accent: '#3aa4d5',
       dark: false,
     });
+    expect(parseOverlayClientMessage(TO_OVERLAY.get('open-space-card-key')!)).toMatchObject({
+      type: 'open_space_card',
+      key: { ctrl: true, alt: false, shift: true, name: 'J' },
+    });
     expect(encodeOverlayMessage({ type: 'space_card_gone', id: 41 })).toBe(
       JSON.stringify(JSON.parse(TO_CLIENT.get('space-card-gone')!)),
     );
@@ -1214,6 +1219,10 @@ describe('overlay -> client', () => {
       { name: 3 },
       { profile: null },
       { x: 1.5 },
+      { key: 'Ctrl+3' },
+      { key: { ctrl: true, alt: false, shift: false } },
+      { key: { ctrl: 1, alt: false, shift: false, name: '3' } },
+      { key: { ctrl: true, alt: false, shift: false, name: '' } },
     ]) {
       expect(parseOverlayClientMessage(JSON.stringify({ ...open, ...wrong }))).toBeNull();
     }

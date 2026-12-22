@@ -457,6 +457,12 @@ export const LAYOUT_MODES: readonly LayoutMode[] = ['performance', 'balanced'];
  * of each. A slice (tabs, spaces, pinned, bookmarks) is added by
  * adding a member here, not by changing the message.
  */
+/** The key texts the shell page's tooltips name: Reader View's and Copy URL's. */
+export interface ShortcutKeys {
+  readonly reader_view: string;
+  readonly copy_url: string;
+}
+
 export interface ShellState {
   readonly agent_notifications?: AgentNotificationsState;
   readonly download_indicator?: DownloadIndicatorState;
@@ -479,6 +485,11 @@ export interface ShellState {
    * while false.
    */
   readonly always_show_url_path?: boolean;
+  /**
+   * The key texts the tooltips name (README "Slice shortcut_keys"), the menus' "Ctrl+Shift+T",
+   * '' for a command with no key; not sent before the client has them.
+   */
+  readonly shortcut_keys?: ShortcutKeys;
   readonly versions?: Versions;
   readonly window?: WindowState;
   readonly sidebar?: SidebarState;
@@ -2022,6 +2033,13 @@ function parseState(value: unknown): ShellState | null {
     const always = value['always_show_url_path'];
     if (typeof always !== 'boolean') return null;
     state = { ...state, always_show_url_path: always };
+  }
+  if ('shortcut_keys' in value) {
+    const keys = value['shortcut_keys'];
+    if (!isRecord(keys)) return null;
+    const { reader_view: readerView, copy_url: copyUrl } = keys;
+    if (typeof readerView !== 'string' || typeof copyUrl !== 'string') return null;
+    state = { ...state, shortcut_keys: { reader_view: readerView, copy_url: copyUrl } };
   }
   if ('agent_notifications' in value) {
     const notifications = parseAgentNotifications(value['agent_notifications']);
