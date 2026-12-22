@@ -384,3 +384,20 @@ describe('agent badge', () => {
     expect(splitRows()[0]!.querySelector('.agent-badge')).toBeNull();
   });
 });
+
+// Mac: the mute control sits between a segment's favicon and its title and
+// takes room only while its pane is audible or muted (SidebarCellViews.swift
+// :1245-1250, :1790).
+describe('a split segment mute button', () => {
+  it('stands between the favicon and the title of an audible pane only', () => {
+    setup(
+      [makeTab(1, { split: 's', audible: true }), makeTab(2, { split: 's' })],
+      [split('s', [1, 2])],
+    );
+    const [first, second] = segmentsOf(splitRows()[0]!);
+    const order = (segment: Element | undefined) =>
+      Array.from(segment!.children).map((c) => c.className.split(' ')[0]);
+    expect(order(first)).toEqual(['tab-favicon', 'tab-mute', 'tab-title', 'tab-close']);
+    expect(order(second)).toEqual(['tab-favicon', 'tab-title', 'tab-close']);
+  });
+});

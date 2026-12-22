@@ -2640,6 +2640,31 @@ body {
 }
 
 /*
+ * A pane's mute button (Mac SidebarCellViews.swift:1245-1250, :1271, :1790):
+ * 20 by 20, 2px after the favicon, the title 4px after it (the segment's 8px
+ * gaps less 6 and 4). Mac lets it overflow a pane that is too narrow (the pane
+ * does not clip, :1184); here its width is cut at the pane's edge (what the
+ * content box leaves beyond the favicon and the 2px, plus the 4px padding), so
+ * it never crosses the divider. Under the close button, which Mac draws above
+ * it (:1258-1259), it is not shown: the button is 24 wide, 2 from the pane's
+ * edge, so it starts where the mute ends once the content box is 60px wide.
+ */
+.split-segment .tab-mute {
+  width: 20px;
+  height: 20px;
+  margin: 0 -4px 0 -6px;
+  max-width: clamp(0px, 100cqw - 14px, 20px);
+  overflow: hidden;
+}
+
+@container (width < 60px) {
+  .split-row:hover .tab-mute,
+  .split-row:has(.split-close:focus-visible) .tab-mute {
+    visibility: hidden;
+  }
+}
+
+/*
  * The segments' close buttons. They take room only while the pointer is on the
  * row (Mac updateHoverChrome, SidebarCellViews.swift:1539-1547) or while a
  * button has the keyboard (as .tab-close), so a segment's title keeps the

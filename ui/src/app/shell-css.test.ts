@@ -746,6 +746,34 @@ describe('a split segment close button', () => {
   });
 });
 
+// A split pane's mute button has Mac's measures (SidebarCellViews.swift:1245-1250,
+// 1271, 1790: 20 high, 20 wide, 2 after the favicon, the title 4 after it) and
+// stays inside its pane: Mac lets it overflow (the pane does not clip, :1184),
+// Linux cuts its width at the pane's edge, and under the close button, which
+// Mac draws above it (:1258-1259), it is not shown. The page tests have no
+// layout: they pin the declarations that make it so.
+describe('a split segment mute button', () => {
+  it('has the split measures and is bounded by its pane', () => {
+    const mute = rule('.split-segment .tab-mute');
+    expect(mute).toContain('width: 20px');
+    expect(mute).toContain('height: 20px');
+    expect(mute).toContain('margin: 0 -4px 0 -6px');
+    expect(mute).toMatch(/max-width: clamp\(0px, 100cqw - 14px, 20px\)/);
+    expect(mute).toContain('overflow: hidden');
+  });
+
+  it('is not shown where the close button covers it', () => {
+    const match =
+      /@container \(width < (\d+)px\)\s*\{\s*\.split-row:hover \.tab-mute,\s*\.split-row:has\(\.split-close:focus-visible\) \.tab-mute \{\s*visibility: hidden;/.exec(
+        css,
+      );
+    expect(match).not.toBeNull();
+    // Content width at which the 2px-inset 24px button starts where the
+    // 20px mute ends: favicon 16 + 2 + 20, then the 4px padding, 2, 24.
+    expect(Number(match?.[1])).toBe(60);
+  });
+});
+
 // The Not secure chip keeps its label only while 120 px
 // stay for the address beside it (Windows phi_shell_window.cc:7609-7616,
 // `right + Scaled(120) > field.right`); the chip's own measures are Windows'
