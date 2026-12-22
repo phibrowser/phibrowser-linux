@@ -73,6 +73,24 @@ describe('titles and descriptions', () => {
     expect(titleOf(row(90023, null))).toBe('New Incognito Space');
   });
 
+  it('has the texts of the Chromium commands a user can give a key', () => {
+    // Mac ShortcutsViewModel.swift:531-690, ShortcutDescriptions.swift:17-116.
+    const texts = [35003, 37000, 38002, 38001, 38003, 35002, 40013, 40006].map((id) => [
+      titleOf(row(id, null)),
+      descriptionOf(row(id, null)),
+    ]);
+    expect(texts).toEqual([
+      ['Print\u2026', 'Open print options for the current page.'],
+      ['Find', 'Find text on the current page.'],
+      ['Zoom Normal', 'Reset the current page to its default zoom level.'],
+      ['Zoom Plus', 'Increase the zoom level of the current page.'],
+      ['Zoom Minus', 'Decrease the zoom level of the current page.'],
+      ['View Page Source', 'View the source of the current page.'],
+      ['Clear Browsing Data', 'Choose which browsing data to clear.'],
+      ['Task Manager', 'View browser tasks and their resource usage.'],
+    ]);
+  });
+
   it('names a Space row after its Space, or by its position without a name', () => {
     expect(titleOf(row(90011, null, { spaceName: 'Work' }))).toBe('Go to Space "Work"');
     expect(titleOf(row(90011, null))).toBe('Go to Space 2');
@@ -134,6 +152,20 @@ describe('visibleGroups: filter', () => {
 });
 
 describe('visibleGroups: search', () => {
+  it('finds the Chromium commands by the Mac keywords and command names', () => {
+    // Shortcuts+Custom.swift:724, :738 and the words of the names (:835-840).
+    const chromium = listedGroups([
+      { id: 'edit', rows: [row(37000, cap('F', { ctrl: true }))] },
+      { id: 'view', rows: [38002, 38001, 38003, 35002].map((id) => row(id, null)) },
+      { id: 'history', rows: [row(40013, null)] },
+    ]);
+    const found = (query: string) => titles(visibleGroups(chromium, { kind: 'all' }, query));
+    expect(found('privacy')).toEqual(['Clear Browsing Data']);
+    expect(found('source')).toEqual(['View Page Source']);
+    expect(found('zoom')).toEqual(['Zoom Normal', 'Zoom Plus', 'Zoom Minus']);
+    expect(found('ctrl f')).toEqual(['Find']);
+  });
+
   const all = listedGroups([
     {
       id: 'file',

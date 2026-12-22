@@ -80,17 +80,53 @@ const COMMANDS: Readonly<Record<number, CommandText>> = {
     keywords: ['close tab'],
     macName: 'IDC_CLOSE_TAB',
   },
+  35003: {
+    title: 'settings.shortcuts.command.printPage',
+    description: 'settings.shortcuts.description.print',
+    keywords: ['print'],
+    macName: 'IDC_PRINT',
+  },
   90020: {
     title: 'settings.shortcuts.command.copyURL',
     description: 'settings.shortcuts.description.copyURL',
     keywords: ['copy url', 'copy link', 'url'],
     macName: 'PHI_COPY_URL',
   },
+  37000: {
+    title: 'settings.shortcuts.command.findOnPage',
+    description: 'settings.shortcuts.description.find',
+    keywords: [],
+    macName: 'IDC_FIND',
+  },
   33002: {
     title: 'settings.shortcuts.command.reloadPage',
     description: 'settings.shortcuts.description.reload',
     keywords: ['refresh', 'reload'],
     macName: 'IDC_RELOAD',
+  },
+  38002: {
+    title: 'settings.shortcuts.command.resetZoom',
+    description: 'settings.shortcuts.description.resetZoom',
+    keywords: [],
+    macName: 'IDC_ZOOM_NORMAL',
+  },
+  38001: {
+    title: 'settings.shortcuts.command.zoomIn',
+    description: 'settings.shortcuts.description.zoomIn',
+    keywords: [],
+    macName: 'IDC_ZOOM_PLUS',
+  },
+  38003: {
+    title: 'settings.shortcuts.command.zoomOut',
+    description: 'settings.shortcuts.description.zoomOut',
+    keywords: [],
+    macName: 'IDC_ZOOM_MINUS',
+  },
+  35002: {
+    title: 'settings.shortcuts.command.viewPageSource',
+    description: 'settings.shortcuts.description.viewSource',
+    keywords: ['source'],
+    macName: 'IDC_VIEW_SOURCE',
   },
   40004: {
     title: 'settings.shortcuts.command.openDeveloperTools',
@@ -140,6 +176,12 @@ const COMMANDS: Readonly<Record<number, CommandText>> = {
     keywords: ['history'],
     macName: 'IDC_SHOW_HISTORY',
   },
+  40013: {
+    title: 'settings.shortcuts.command.clearBrowsingData',
+    description: 'settings.shortcuts.description.clearBrowsingData',
+    keywords: ['clear data', 'privacy'],
+    macName: 'IDC_CLEAR_BROWSING_DATA',
+  },
   35000: {
     title: 'settings.shortcuts.command.bookmarkTab',
     description: 'settings.shortcuts.description.bookmarkTab',
@@ -151,6 +193,12 @@ const COMMANDS: Readonly<Record<number, CommandText>> = {
     description: 'settings.shortcuts.description.downloads',
     keywords: ['downloads'],
     macName: 'IDC_SHOW_DOWNLOADS',
+  },
+  40006: {
+    title: 'settings.shortcuts.command.taskManager',
+    description: 'settings.shortcuts.description.taskManager',
+    keywords: [],
+    macName: 'IDC_TASK_MANAGER',
   },
   90030: {
     title: 'settings.shortcuts.command.splitWithNewTab',

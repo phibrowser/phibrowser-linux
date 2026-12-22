@@ -13,10 +13,10 @@
 
 namespace phi_client {
 
-// The Shortcuts pane's list: the client's commands in Mac's groups and
-// order (Mac Shortcuts+Custom.swift:188-358), each with the keys the table
-// answers. Pure: the table and the names of the listed Spaces in, groups
-// out.
+// The Shortcuts pane's list: the client's commands and the Chromium commands
+// the user may give a key, in Mac's groups and order (Mac
+// Shortcuts+Custom.swift:188-358), each with the keys the table answers. Pure:
+// the table and the names of the listed Spaces in, groups out.
 
 // A key as the pane shows it. The name is the key as the Linux menus write
 // it: a letter in upper case, a digit, F1 to F24, a word for the named keys
@@ -33,7 +33,7 @@ std::string ChordText(phi_framework::PhiShellChord chord);
 std::string KeyText(const ShortcutTable& table, int command_id);
 
 // Mac's groups in its order, without Kiosk & Peek and Help. Each group's
-// rows are the client's commands of that group; the Space rows follow the
+// rows are the commands of that group; the Space rows follow the
 // two Space-switching rows, one for each of the first nine listed Spaces
 // (`space_names`, in the order the Spaces are listed).
 std::vector<SettingsShortcutGroup> BuildShortcutGroups(

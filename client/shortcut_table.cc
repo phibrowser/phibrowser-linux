@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -380,10 +381,38 @@ bool IsSystemId(int id) {
   return false;
 }
 
-// A Chromium command the client can run on a key of the user's.
+// A command of Chromium's export that is not the client's.
 bool IsChromiumId(int id) {
   return id > 0 && id < kFirstPhiCommandId && !FindClientRow(id) &&
          !IsSystemId(id);
+}
+
+// A Chromium command the user may give a key.
+constexpr int kAssignableChromiumIds[] = {
+    kCommandIdViewSource,  kCommandIdPrint,
+    kCommandIdFind,        kCommandIdZoomPlus,
+    kCommandIdZoomNormal,  kCommandIdZoomMinus,
+    kCommandIdTaskManager, kCommandIdClearBrowsingData,
+};
+bool IsAssignableChromiumId(int id) {
+  return std::find(std::begin(kAssignableChromiumIds),
+                   std::end(kAssignableChromiumIds),
+                   id) != std::end(kAssignableChromiumIds);
+}
+
+// IDC_TASK_MANAGER_SHORTCUT: what Chromium's Shift+Esc runs. It opens the
+// window IDC_TASK_MANAGER opens and differs in a metric only
+// (browser_command_controller.cc), so its keys are that command's.
+constexpr int kTaskManagerShortcutId = 40286;
+
+std::vector<ChromiumAccelerator> WithTaskManagersKeys(
+    std::vector<ChromiumAccelerator> rows) {
+  for (ChromiumAccelerator& row : rows) {
+    if (row.command == kTaskManagerShortcutId) {
+      row.command = kCommandIdTaskManager;
+    }
+  }
+  return rows;
 }
 
 // The order in which commands that share a key take it. A command that
@@ -443,14 +472,14 @@ std::vector<ChromiumAccelerator> ParseChromiumAccelerators(
 
 ShortcutTable::ShortcutTable() = default;
 ShortcutTable::ShortcutTable(std::vector<ChromiumAccelerator> chromium)
-    : chromium_(std::move(chromium)) {}
+    : chromium_(WithTaskManagersKeys(std::move(chromium))) {}
 ShortcutTable::ShortcutTable(const ShortcutTable&) = default;
 ShortcutTable& ShortcutTable::operator=(const ShortcutTable&) = default;
 ShortcutTable::~ShortcutTable() = default;
 
 void ShortcutTable::SetChromiumAccelerators(
     std::vector<ChromiumAccelerator> chromium) {
-  chromium_ = std::move(chromium);
+  chromium_ = WithTaskManagersKeys(std::move(chromium));
   // A Chromium command's default comes from this table.
   SetOverrides(ShortcutOverrides(overrides_));
 }
@@ -463,8 +492,8 @@ void ShortcutTable::SetOverrides(const ShortcutOverrides& overrides) {
       continue;  // No key.
     }
     const ClientRow* row = FindClientRow(id);
-    if (row ? row->fixed : !IsChromiumId(id)) {
-      continue;  // Fixed, or no command of the table.
+    if (row ? row->fixed : !IsAssignableChromiumId(id)) {
+      continue;  // Fixed, or not the user's to change.
     }
     const std::optional<Chord> default_key = DefaultKeyOf(id);
     if (custom && default_key && Same(*default_key, state.key)) {
@@ -602,7 +631,8 @@ ShortcutTable::Answer ShortcutTable::Resolve(Chord chord) const {
       best = &row;
     }
   }
-  if (best) {
+  // The inert row is no command: a Chromium command given its key comes first.
+  if (best && best->id != 0) {
     answer.kind = Answer::Kind::kClient;
     answer.command = {best->command, best->space_index};
     answer.id = best->id;
@@ -611,7 +641,8 @@ ShortcutTable::Answer ShortcutTable::Resolve(Chord chord) const {
   }
   // 2. A Chromium command the user gave this key, the smallest id first.
   for (const auto& [id, state] : overrides_) {
-    if (IsChromiumId(id) && state.kind == ShortcutOverride::Kind::kCustom &&
+    if (IsAssignableChromiumId(id) &&
+        state.kind == ShortcutOverride::Kind::kCustom &&
         Same(state.key, chord)) {
       answer.kind = Answer::Kind::kChromium;
       answer.command = {Command::kChromiumCommand, 0, id};
@@ -624,6 +655,11 @@ ShortcutTable::Answer ShortcutTable::Resolve(Chord chord) const {
       }
       return answer;
     }
+  }
+  if (best) {
+    answer.kind = Answer::Kind::kClient;
+    answer.command = {best->command, best->space_index};
+    return answer;
   }
   // 3. An old key of a command that was moved or disabled.
   for (const auto& [id, state] : overrides_) {

@@ -95,18 +95,70 @@ TEST(ShortcutPaneTest, TheGroupsAndRowsFollowMacsOrderWithoutAnyOverride) {
   EXPECT_EQ(IdsOf(*GroupOf(groups, "app")), (std::vector<int>{40015}));
   EXPECT_EQ(IdsOf(*GroupOf(groups, "file")),
             (std::vector<int>{34014, 34000, 34001, 90023, 34028, 39001, 34012,
-                              34015}));
-  EXPECT_EQ(IdsOf(*GroupOf(groups, "edit")), (std::vector<int>{90020}));
+                              34015, 35003}));
+  EXPECT_EQ(IdsOf(*GroupOf(groups, "edit")), (std::vector<int>{90020, 37000}));
   EXPECT_EQ(IdsOf(*GroupOf(groups, "view")),
-            (std::vector<int>{33002, 40004, 90000, 90032, 90021, 34030}));
+            (std::vector<int>{33002, 38002, 38001, 38003, 35002, 40004, 90000,
+                              90032, 90021, 34030}));
   EXPECT_EQ(IdsOf(*GroupOf(groups, "history")),
-            (std::vector<int>{33000, 33001, 40010}));
+            (std::vector<int>{33000, 33001, 40010, 40013}));
   EXPECT_EQ(IdsOf(*GroupOf(groups, "bookmarks")), (std::vector<int>{35000}));
-  EXPECT_EQ(IdsOf(*GroupOf(groups, "window")), (std::vector<int>{40012}));
+  EXPECT_EQ(IdsOf(*GroupOf(groups, "window")),
+            (std::vector<int>{40012, 40006}));
   EXPECT_EQ(IdsOf(*GroupOf(groups, "tab")),
             (std::vector<int>{90030, 34016, 34017, 52500}));
   EXPECT_EQ(IdsOf(*GroupOf(groups, "spaces")),
             (std::vector<int>{90005, 90006}));
+}
+
+// Every row of the list, a Chromium command's too, takes an override, or it
+// could not be changed.
+TEST(ShortcutPaneTest, EveryRowTakesAnOverride) {
+  for (const SettingsShortcutGroup& group :
+       BuildShortcutGroups(ShortcutTable(), {"A"})) {
+    for (const SettingsShortcutRow& row : group.rows) {
+      ShortcutTable table;
+      table.SetOverrides({{row.command_id, Disabled()}});
+      EXPECT_NE(nullptr, table.OverrideOf(row.command_id)) << row.command_id;
+    }
+  }
+}
+
+TEST(ShortcutPaneTest, ZoomAliasesHaveNames) {
+  // Chromium's Linux keys of the three zoom commands (accelerator_table.cc).
+  const ShortcutTable table({{38001, {0xBB, kC}, false},
+                             {38001, {0x6B, kC}, false},
+                             {38001, {0xBB, kC | kS}, false},
+                             {38003, {0xBD, kC}, false},
+                             {38003, {0x6D, kC}, false},
+                             {38003, {0xBD, kC | kS}, false},
+                             {38002, {'0', kC}, false},
+                             {38002, {0x60, kC}, false}});
+  const std::vector<SettingsShortcutGroup> groups =
+      BuildShortcutGroups(table, {});
+  const struct {
+    int id;
+    SettingsKeycap key;
+    std::vector<SettingsKeycap> aliases;
+  } rows[] = {
+      {38001,
+       Cap(0xBB, true, false, false, "="),
+       {Cap(0x6B, true, false, false, "Num +"),
+        Cap(0xBB, true, true, false, "=")}},
+      {38003,
+       Cap(0xBD, true, false, false, "-"),
+       {Cap(0x6D, true, false, false, "Num -"),
+        Cap(0xBD, true, true, false, "-")}},
+      {38002,
+       Cap('0', true, false, false, "0"),
+       {Cap(0x60, true, false, false, "Num 0")}},
+  };
+  for (const auto& wanted : rows) {
+    const SettingsShortcutRow* row = RowOf(groups, wanted.id);
+    ASSERT_NE(row, nullptr) << wanted.id;
+    EXPECT_EQ(row->key, std::make_optional(wanted.key)) << wanted.id;
+    EXPECT_EQ(row->aliases, wanted.aliases) << wanted.id;
+  }
 }
 
 TEST(ShortcutPaneTest, FixedCommandsHaveNoRow) {

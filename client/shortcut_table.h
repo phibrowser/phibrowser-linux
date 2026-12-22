@@ -23,8 +23,10 @@ namespace phi_client {
 // CommandWrapper): Chromium's IDC_ numbers for the commands Chromium has,
 // 90000 and up for Phi's own. A command is either the client's (it has a
 // row in the client's default table, key_commands.h) or Chromium's (any
-// other id below 90000), which the client runs with ExecuteChromiumCommand
-// once the user gave it a key of its own.
+// other id below 90000). Of Chromium's, the user may give a key to the ones
+// the Shortcuts pane lists (the last block of ids below); the client runs
+// those with ExecuteChromiumCommand. The others only own the keys Chromium
+// gives them.
 
 // One row of Chromium's accelerator table, as the Linux shell interface
 // exports it (GetChromiumAccelerators).
@@ -83,6 +85,17 @@ inline constexpr int kCommandIdNewIncognitoSpace = 90023;
 inline constexpr int kCommandIdSplitWithNewTab = 90030;
 inline constexpr int kCommandIdToggleBalancedLayout = 90032;
 
+// Chromium's commands the user may give a key (chrome/app/
+// chrome_command_ids.h).
+inline constexpr int kCommandIdViewSource = 35002;
+inline constexpr int kCommandIdPrint = 35003;
+inline constexpr int kCommandIdFind = 37000;
+inline constexpr int kCommandIdZoomPlus = 38001;
+inline constexpr int kCommandIdZoomNormal = 38002;
+inline constexpr int kCommandIdZoomMinus = 38003;
+inline constexpr int kCommandIdTaskManager = 40006;
+inline constexpr int kCommandIdClearBrowsingData = 40013;
+
 class ShortcutTable {
  public:
   // The defaults alone: no override and no row of Chromium's.
@@ -92,13 +105,16 @@ class ShortcutTable {
   ShortcutTable& operator=(const ShortcutTable&);
   ~ShortcutTable();
 
-  // Chromium's table (fixed for the process, read once).
+  // Chromium's table (fixed for the process, read once). The rows of
+  // IDC_TASK_MANAGER_SHORTCUT, the number Chromium's Shift+Esc runs, count as
+  // the Task Manager command's: both open the same window.
   void SetChromiumAccelerators(std::vector<ChromiumAccelerator> chromium);
 
   // Replaces every override. An entry the table cannot hold is dropped: a
   // fixed command's (Quit, the F12 developer tools toggle), an id that is
-  // no command, and a custom key equal to the command's default, which is
-  // the same as no override (Mac Shortcuts+Custom.swift:401-413).
+  // neither a client command nor one of Chromium's the user may give a key,
+  // and a custom key equal to the command's default, which is the same as no
+  // override (Mac Shortcuts+Custom.swift:401-413).
   void SetOverrides(const ShortcutOverrides& overrides);
   const ShortcutOverrides& overrides() const { return overrides_; }
 

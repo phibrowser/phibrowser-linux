@@ -593,14 +593,14 @@ TEST_F(KeyHandlingTest, AChromiumPageCommandRunsNothingInPlaceholderMode) {
   host_.chromium_accelerators = kChromiumRows;
   const ShellId shell = OpenWithInstance();
   controller_.SetShortcutOverrides(
-      {{37000, CustomKey('F', kC | kS)}, {40011, CustomKey('B', kC | kA)}});
+      {{37000, CustomKey('F', kC | kS)}, {40013, CustomKey('B', kC | kA)}});
   controller_.OnPlaceholderModeChanged(100, true);
   EXPECT_TRUE(ShellKey(shell, 100, 'F', kC | kS));
   host_.RunTasks();
   EXPECT_TRUE(commands_.calls.empty());
   EXPECT_TRUE(ShellKey(shell, 100, 'B', kC | kA));
   host_.RunTasks();
-  EXPECT_EQ(std::vector<std::string>{"exec 100 40011"}, commands_.calls);
+  EXPECT_EQ(std::vector<std::string>{"exec 100 40013"}, commands_.calls);
 }
 
 // A Chromium command on a key of its own runs on the presented

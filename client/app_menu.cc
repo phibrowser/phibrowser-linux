@@ -43,11 +43,6 @@ constexpr int kIdcZoomMinus = 38003;
 constexpr int kIdcTaskManager = 40006;
 constexpr int kIdcShowHistory = 40010;
 
-// The command whose key a Task Manager row shows: the one Chromium's
-// Shift+Esc runs (IDC_TASK_MANAGER_SHORTCUT), which opens the same window as
-// the row's own command.
-constexpr int kIdcTaskManagerKey = 40286;
-
 // A row shows the key its command has in the user's shortcut table (Mac
 // AppController+Menu.swift:2598-2608): `key_command` names that command, 0
 // for a row with no key.
@@ -353,7 +348,7 @@ const Row kRows[] = {
          Needs::kPage),
     Item(app_menu_id::kTaskManager,
          "linux.appMenu.taskManager",
-         kIdcTaskManagerKey,
+         kIdcTaskManager,
          app_menu_id::kMoreTools,
          Chromium(kIdcTaskManager),
          Needs::kNothing),

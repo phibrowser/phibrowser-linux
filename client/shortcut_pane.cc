@@ -37,10 +37,11 @@ constexpr NamedKey kNamedKeys[] = {
     {0x08, "Backspace"}, {0x09, "Tab"},    {0x0D, "Enter"},    {0x1B, "Esc"},
     {0x20, "Space"},     {0x21, "PageUp"}, {0x22, "PageDown"}, {0x23, "End"},
     {0x24, "Home"},      {0x25, "Left"},   {0x26, "Up"},       {0x27, "Right"},
-    {0x28, "Down"},      {0x2D, "Insert"}, {0x2E, "Delete"},   {0xBA, ";"},
-    {0xBB, "="},         {0xBC, ","},      {0xBD, "-"},        {0xBE, "."},
-    {0xBF, "/"},         {0xC0, "`"},      {0xDB, "["},        {0xDC, "\\"},
-    {0xDD, "]"},         {0xDE, "'"},
+    {0x28, "Down"},      {0x2D, "Insert"}, {0x2E, "Delete"},   {0x60, "Num 0"},
+    {0x6B, "Num +"},     {0x6D, "Num -"},  {0xBA, ";"},        {0xBB, "="},
+    {0xBC, ","},         {0xBD, "-"},      {0xBE, "."},        {0xBF, "/"},
+    {0xC0, "`"},         {0xDB, "["},      {0xDC, "\\"},       {0xDD, "]"},
+    {0xDE, "'"},
 };
 
 std::string KeyName(int vk) {
@@ -79,24 +80,28 @@ struct GroupSpec {
   std::vector<int> commands;
 };
 
-// Mac's `commands` then `discoveredCommands` of each group, the client's
-// commands only. Quit and the F12 toggle are fixed, and select-tab and
-// Chromium's own commands are no rows here.
+// Mac's `commands` then `discoveredCommands` of each group: the client's
+// commands and the Chromium commands the shortcut table lets the user change.
+// Quit and the F12 toggle are fixed, and select-tab is no row here.
 const std::vector<GroupSpec>& Groups() {
   static const std::vector<GroupSpec> kGroups = {
       {"app", {kCommandIdOpenSettings}},
       {"file",
        {kCommandIdNewTab, kCommandIdNewWindow, kCommandIdNewIncognitoWindow,
         kCommandIdNewIncognitoSpace, kCommandIdReopenClosedTab,
-        kCommandIdFocusAddressBar, kCommandIdCloseWindow, kCommandIdCloseTab}},
-      {"edit", {kCommandIdCopyUrl}},
+        kCommandIdFocusAddressBar, kCommandIdCloseWindow, kCommandIdCloseTab,
+        kCommandIdPrint}},
+      {"edit", {kCommandIdCopyUrl, kCommandIdFind}},
       {"view",
-       {kCommandIdReload, kCommandIdDevTools, kCommandIdToggleSidebar,
-        kCommandIdToggleBalancedLayout, kCommandIdToggleReaderView,
-        kCommandIdFullscreen}},
-      {"history", {kCommandIdBack, kCommandIdForward, kCommandIdShowHistory}},
+       {kCommandIdReload, kCommandIdZoomNormal, kCommandIdZoomPlus,
+        kCommandIdZoomMinus, kCommandIdViewSource, kCommandIdDevTools,
+        kCommandIdToggleSidebar, kCommandIdToggleBalancedLayout,
+        kCommandIdToggleReaderView, kCommandIdFullscreen}},
+      {"history",
+       {kCommandIdBack, kCommandIdForward, kCommandIdShowHistory,
+        kCommandIdClearBrowsingData}},
       {"bookmarks", {kCommandIdBookmarkTab}},
-      {"window", {kCommandIdDownloads}},
+      {"window", {kCommandIdDownloads, kCommandIdTaskManager}},
       {"tab",
        {kCommandIdSplitWithNewTab, kCommandIdNextTab, kCommandIdPreviousTab,
         kCommandIdTabSearch}},

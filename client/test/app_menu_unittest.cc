@@ -1347,6 +1347,18 @@ TEST(AppMenuTest, ARowShowsOnlyAKeyThatRunsIt) {
             FindById(menu.items, app_menu_id::kToggleSidebar)->shortcut);
 }
 
+// The Task Manager row has no key of its own in Chromium's table (Shift+Esc
+// runs another number): it follows its command as every row does.
+TEST(AppMenuTest, TheTaskManagerRowShowsItsMovedKey) {
+  FakeCommandHost host;
+  const KeyTextFn keys = KeyTextsOf(
+      TableOfTheMenus({{kCommandIdTaskManager,
+                        CustomKey(0x78, phi_framework::kShellKeyCtrl)}}));
+  const MenuSpec menu = MenuWithKeys(host, keys);
+  EXPECT_EQ("Ctrl+F9",
+            FindById(menu.items, app_menu_id::kTaskManager)->shortcut);
+}
+
 TEST(AppMenuTest, NoKeyTextsMeansNoKeysAtAll) {
   FakeCommandHost host;
   const MenuSpec menu = BuildAppMenu(host, 100, false, 0, 0);
