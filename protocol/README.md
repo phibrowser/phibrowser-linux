@@ -91,6 +91,8 @@ Page -> client actions, all with the envelope: `tab_select {id}`, `tab_close {id
 
 Page -> client: `space_select {space_id}`: show that Space. A `space_id` the client does not know, or the current one, is ignored. The Space strip (`ui/src/app/SpaceStrip.tsx`) sends it on a mouse down on an item.
 
+Page -> client: `space_move {space_id, before_space_id}`: a Space was dragged to another place in the strip and dropped: `space_id` is to stand before the Space `before_space_id`, or after the last stored Space when `before_space_id` is "". Both strings are required and `space_id` is not empty. Both name stored Spaces: nothing is moved when either is an Incognito Space, an agent Space or unknown, or when they are the same (Mac also moves Incognito Spaces, `SpaceManager.swift:7601-7605`; here they stay after the stored ones). The client writes the whole stored order at once (Mac `:7606-7610`) and then sends the `spaces` slice to every window that takes part in Spaces, also when nothing moved or the store refused; while it handles the message it sends no slice with the former order first, so a page may keep showing the dropped order until the next `spaces` slice and then follows that. It is not refused in an agent-locked window: Mac's reorder has no agent check.
+
 The `theme` is the theme of the Space's row in the data core (`SpaceRow.appearance.theme`; Mac `integration/phi-data-core` `DataCoreSpaceThemes.swift:41-58`). On the old store (`PHI_LINUX_DATA_CORE=0`) it is the account's `spaceThemeIds` entry for the Space (Mac `AccountUserDefaults.swift:328,411-418`, Windows `phi_account_storage.h:107`: `defaults/account_defaults.json`, `{spaceId: themeId}`), as that store's rows have no theme field.
 
 ### Creating a Space

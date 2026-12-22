@@ -461,6 +461,7 @@ TEST_P(SpaceSourceContractTest, AStoreThatDidNotOpenRefusesTheWrites) {
   EXPECT_FALSE(source->UpdateSpace("default-space", "x", std::nullopt));
   EXPECT_FALSE(source->SetSpaceTheme("default-space", "coral"));
   EXPECT_FALSE(source->DeleteSpace("default-space", ""));
+  EXPECT_FALSE(source->ReorderSpaces({"default-space"}));
 }
 
 TEST_P(SpaceSourceContractTest, PinsOfAStoreThatDidNotOpenRefuseEverything) {
@@ -731,6 +732,67 @@ TEST_P(SpaceSourceContractTest, AnAnchorThatIsNotThereAppendsToTheEnd) {
   const std::string id = source->CreateSpace(NewSpace("Last"), "gone");
   ASSERT_FALSE(id.empty());
   EXPECT_EQ(source->LoadSpaces().back().id, id);
+}
+
+// The Space strip's drag (Mac SpaceManager.reorder, SpaceManager.swift:
+// 7591-7614): one order over the Spaces of every profile.
+TEST_P(SpaceSourceContractTest, ReorderedSpacesKeepTheirOrderAfterAReopen) {
+  const std::string a = "default-space";
+  std::string b;
+  std::string c;
+  std::string d;
+  {
+    auto source = Open();
+    b = SeedSpace(*source, "b", "Work");
+    c = SeedSpace(*source, "c", "Default");
+    d = SeedSpace(*source, "d", "Work");
+    ASSERT_EQ((std::vector<std::string>{a, b, c, d}),
+              IdsOf(source->LoadSpaces()));
+    EXPECT_TRUE(source->ReorderSpaces({c, a, b, d}));
+    EXPECT_EQ((std::vector<std::string>{c, a, b, d}),
+              IdsOf(source->LoadSpaces()));
+  }
+  {
+    auto source = Open();
+    EXPECT_EQ((std::vector<std::string>{c, a, b, d}),
+              IdsOf(source->LoadSpaces()));
+    EXPECT_TRUE(source->ReorderSpaces({d, c, b, a}));
+    EXPECT_EQ((std::vector<std::string>{d, c, b, a}),
+              IdsOf(source->LoadSpaces()));
+  }
+  EXPECT_EQ((std::vector<std::string>{d, c, b, a}),
+            IdsOf(Open()->LoadSpaces()));
+}
+
+// Mac completeOrder (DataCoreSpaces.swift:91-99): the request can lack a
+// Space that arrived meanwhile or name one that left.
+TEST_P(SpaceSourceContractTest, AnOrderThatIsNotTheStoredListIsCompleted) {
+  const std::string a = "default-space";
+  auto source = Open();
+  const std::string b = SeedSpace(*source, "b", "Default");
+  const std::string c = SeedSpace(*source, "c", "Work");
+  const std::string d = SeedSpace(*source, "d", "Default");
+  // Without b, and without b and d: they follow the named ones.
+  EXPECT_TRUE(source->ReorderSpaces({d, c, a}));
+  EXPECT_EQ((std::vector<std::string>{d, c, a, b}),
+            IdsOf(source->LoadSpaces()));
+  EXPECT_TRUE(source->ReorderSpaces({a, c}));
+  EXPECT_EQ((std::vector<std::string>{a, c, d, b}),
+            IdsOf(source->LoadSpaces()));
+  // An unknown id and one named twice take no place.
+  EXPECT_TRUE(source->ReorderSpaces({b, "gone", a, b, d, c}));
+  EXPECT_EQ((std::vector<std::string>{b, a, d, c}),
+            IdsOf(source->LoadSpaces()));
+}
+
+TEST_P(SpaceSourceContractTest, AnOrderThatChangesNothingIsTaken) {
+  auto source = Open();
+  const std::string b = SeedSpace(*source, "b", "Default");
+  const std::vector<std::string> before = {"default-space", b};
+  EXPECT_TRUE(source->ReorderSpaces(before));
+  EXPECT_TRUE(source->ReorderSpaces({}));
+  EXPECT_TRUE(source->ReorderSpaces({"gone"}));
+  EXPECT_EQ(before, IdsOf(source->LoadSpaces()));
 }
 
 TEST_P(DefaultsThemeContractTest, TheThemeIsKeptTheWayMacAndWindowsKeepIt) {

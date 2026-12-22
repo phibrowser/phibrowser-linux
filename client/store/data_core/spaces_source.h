@@ -58,6 +58,7 @@ class SpacesSource {
   // SpaceSource's members of the same names (space_host.h).
   std::string CreateSpace(const SpaceInfo& space,
                           const std::string& after_space_id);
+  bool ReorderSpaces(const std::vector<std::string>& ids);
   bool UpdateSpace(const std::string& space_id,
                    const std::optional<std::string>& name,
                    const std::optional<std::string>& icon);

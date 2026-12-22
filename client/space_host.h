@@ -4,6 +4,7 @@
 #ifndef CLIENT_SPACE_HOST_H_
 #define CLIENT_SPACE_HOST_H_
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -96,6 +97,28 @@ class SpaceSourceObserver {
   ~SpaceSourceObserver() = default;
 };
 
+// `held`, a store's Spaces, in the order of `requested`: the requested ones it
+// holds, once each, then every other one in its current order (Mac
+// completeOrder, DataCoreSpaces.swift:91-99). Both stores write a whole order.
+inline std::vector<std::string> CompleteSpaceOrder(
+    const std::vector<std::string>& requested,
+    const std::vector<std::string>& held) {
+  const auto in = [](const std::vector<std::string>& ids,
+                     const std::string& id) {
+    return std::ranges::find(ids, id) != ids.end();
+  };
+  std::vector<std::string> order;
+  order.reserve(held.size());
+  for (const std::vector<std::string>* ids : {&requested, &held}) {
+    for (const std::string& id : *ids) {
+      if (in(held, id) && !in(order, id)) {
+        order.push_back(id);
+      }
+    }
+  }
+  return order;
+}
+
 // Where the Space list and the last active Space live (the account's local
 // store and defaults). The real one is
 // core_space_source.h; a unit test's is a fake.
@@ -116,6 +139,12 @@ class SpaceSource {
   // (it is not open): nothing is then changed.
   virtual std::string CreateSpace(const SpaceInfo& space,
                                   const std::string& after_space_id) = 0;
+  // Puts the stored Spaces in the order of `ids`, in one write. Ids the store
+  // does not hold are left out; a stored Space `ids` lacks (one that arrived
+  // meanwhile) comes after the named ones, in its order (Mac completeOrder,
+  // DataCoreSpaces.swift:91-99). True for an order that changes nothing
+  // (nothing is written); false when the store refuses: nothing changes then.
+  virtual bool ReorderSpaces(const std::vector<std::string>& ids) = 0;
   // Writes a Space's name or icon (Mac LocalStore.updateSpace, whose
   // updatedDate moves). False when the store refuses; nothing changes then.
   // `name` / `icon` nullopt: left as they are.

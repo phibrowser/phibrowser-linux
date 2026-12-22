@@ -802,6 +802,18 @@ export interface SpaceSelectMessage {
 }
 
 /**
+ * Page -> client: a stored Space was dragged to another place in the strip:
+ * `space_id` is to stand before the stored Space `before_space_id`, or after
+ * the last stored one when that is "". The client answers every one with a
+ * spaces slice, whose order holds.
+ */
+export interface SpaceMoveMessage {
+  readonly type: 'space_move';
+  readonly space_id: string;
+  readonly before_space_id: string;
+}
+
+/**
  * Page -> client: make a Space after the one this window shows and show it
  * here. `name` may be "" (the client names it); `color` is the
  * theme's overlay colour as #RRGGBB for the appearance now (Mac
@@ -1310,6 +1322,7 @@ export type PageMessage =
   | AddressPanelMessage
   | FocusContentMessage
   | SpaceSelectMessage
+  | SpaceMoveMessage
   | SpaceCreateMessage
   | SpaceProfileMenuMessage
   | SpaceProfileCreateMessage

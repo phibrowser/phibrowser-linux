@@ -374,6 +374,51 @@ void LinuxShellController::SendSpaceList() {
   }
 }
 
+namespace {
+
+// The ids of `stored` with `space_id` put before `before_space_id` (last when
+// that is ""); as they are when either names no stored Space or both the same.
+std::vector<std::string> MovedOrder(const std::vector<SpaceInfo>& stored,
+                                    const std::string& space_id,
+                                    const std::string& before_space_id) {
+  std::vector<std::string> ids;
+  ids.reserve(stored.size());
+  for (const SpaceInfo& space : stored) {
+    ids.push_back(space.id);
+  }
+  const auto moving = std::ranges::find(ids, space_id);
+  const auto before = std::ranges::find(ids, before_space_id);
+  if (moving == ids.end() || moving == before ||
+      (before == ids.end() && !before_space_id.empty())) {
+    return ids;
+  }
+  if (moving < before) {
+    std::rotate(moving, moving + 1, before);
+  } else {
+    std::rotate(before, moving, moving + 1);
+  }
+  return ids;
+}
+
+}  // namespace
+
+void LinuxShellController::MoveSpace(const std::string& space_id,
+                                     const std::string& before_space_id) {
+  if (!SpacesEnabled()) {
+    return;
+  }
+  const std::vector<SpaceInfo>& stored = space_model_.spaces();
+  const std::vector<std::string> order =
+      MovedOrder(stored, space_id, before_space_id);
+  if (!std::ranges::equal(order, stored, {}, {}, &SpaceInfo::id) &&
+      !spaces_->ReorderSpaces(order)) {
+    std::fprintf(stderr, "[PhiClient] Space reorder refused by the store\n");
+  }
+  // Nothing is posted before the store answered, so the first slice each page
+  // gets has the order that holds now.
+  RefreshSpaces();
+}
+
 // --- Delete ----------------------------------------------------------------
 
 void LinuxShellController::AskDeleteSpace(phi_framework::ShellId shell,

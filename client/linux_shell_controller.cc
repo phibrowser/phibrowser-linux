@@ -8558,6 +8558,7 @@ bool IsSpaceRequest(PageActionKind kind) {
   switch (kind) {
     case PageActionKind::kSpaceCreate:
     case PageActionKind::kSpaceSelect:
+    case PageActionKind::kSpaceMove:
     case PageActionKind::kSpaceOverflow:
     case PageActionKind::kSpaceProfileMenu:
     case PageActionKind::kSpaceProfileCreate:
@@ -8688,6 +8689,10 @@ void LinuxShellController::HandleAction(phi_framework::ShellId shell,
   if (action.kind == PageActionKind::kSpaceSelect) {
     SelectSpace(shell,
                 action.space_id);  // Also while no instance is presented.
+    return;
+  }
+  if (action.kind == PageActionKind::kSpaceMove) {
+    MoveSpace(action.space_id, action.before_space_id);
     return;
   }
   switch (action.kind) {
@@ -8932,6 +8937,7 @@ void LinuxShellController::HandleAction(phi_framework::ShellId shell,
     case PageActionKind::kAddressPanel:
     case PageActionKind::kSpaceCreate:
     case PageActionKind::kSpaceSelect:
+    case PageActionKind::kSpaceMove:
     case PageActionKind::kTabMenu:
     case PageActionKind::kGroupMenu:
     case PageActionKind::kGroupOverview:

@@ -1952,6 +1952,7 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
       {"focus_content", PageActionKind::kFocusContent, false, false, false},
       {"reader_toggle", PageActionKind::kReaderToggle, false, false, false},
       {"space_select", PageActionKind::kSpaceSelect, false, false, false, true},
+      {"space_move", PageActionKind::kSpaceMove, false, false, false, true},
       {"space_create", PageActionKind::kSpaceCreate, false, false, false, false,
        true},
       {"tab_menu", PageActionKind::kTabMenu, true, false, false, false, false,
@@ -2095,6 +2096,8 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
          !top.bools.count("collapsed")) ||
         (type.kind == PageActionKind::kSpaceCard && !SpaceCard(top)) ||
         (type.kind == PageActionKind::kTabMove && !top.before_valid) ||
+        (type.kind == PageActionKind::kSpaceMove &&
+         !top.strings.count("before_space_id")) ||
         (type.kind == PageActionKind::kPinMove &&
          !top.strings.count("before_guid")) ||
         // A double click is decided on its keys: none may be missing.
@@ -2109,6 +2112,9 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
     result.muted = type.needs_muted && top.muted;
     if (type.kind == PageActionKind::kTabMove) {
       result.before = top.before;
+    }
+    if (type.kind == PageActionKind::kSpaceMove) {
+      result.before_space_id = top.strings.at("before_space_id");
     }
     if (type.kind == PageActionKind::kPinMove) {
       result.before_guid = top.strings.at("before_guid");

@@ -65,6 +65,26 @@ class CoreSpaceSourceTest : public testing::Test {
     }
   }
 
+  // The store refuses every reorder from now on.
+  void RefuseReorders() const {
+    // Rewriting a row with another sort order (what a reorder does) aborts;
+    // a new row, or one rewritten as it is, is fine.
+    sqlite3* db = nullptr;
+    ASSERT_EQ(sqlite3_open((root_ / "Phi" / "users" / "default-account-id" /
+                            "localDB" / store::kStoreFilename)
+                               .c_str(),
+                           &db),
+              SQLITE_OK);
+    ASSERT_EQ(sqlite3_exec(db,
+                           "CREATE TRIGGER no_reorder BEFORE INSERT ON space "
+                           "WHEN EXISTS (SELECT 1 FROM space WHERE spaceId = "
+                           "NEW.spaceId AND sortOrder != NEW.sortOrder) BEGIN "
+                           "SELECT RAISE(ABORT, 'x'); END;",
+                           nullptr, nullptr, nullptr),
+              SQLITE_OK);
+    sqlite3_close(db);
+  }
+
   fs::path root_;
 };
 
@@ -307,24 +327,7 @@ TEST_F(CoreSpaceSourceTest, AStoreOfANewerVersionReportsIt) {
 TEST_F(CoreSpaceSourceTest, AFailedReorderLeavesTheNewSpaceLastAndCreated) {
   Seed({{"s2", "Default"}});
   auto source = OpenCoreSpaceSource(UserDataDir());
-  {
-    // Rewriting a row with another sort order (what a reorder does) aborts;
-    // a new row, or one rewritten as it is, is fine.
-    sqlite3* db = nullptr;
-    ASSERT_EQ(sqlite3_open((root_ / "Phi" / "users" / "default-account-id" /
-                            "localDB" / store::kStoreFilename)
-                               .c_str(),
-                           &db),
-              SQLITE_OK);
-    ASSERT_EQ(sqlite3_exec(db,
-                           "CREATE TRIGGER no_reorder BEFORE INSERT ON space "
-                           "WHEN EXISTS (SELECT 1 FROM space WHERE spaceId = "
-                           "NEW.spaceId AND sortOrder != NEW.sortOrder) BEGIN "
-                           "SELECT RAISE(ABORT, 'x'); END;",
-                           nullptr, nullptr, nullptr),
-              SQLITE_OK);
-    sqlite3_close(db);
-  }
+  RefuseReorders();
   testing::internal::CaptureStderr();
   const std::string id =
       source->CreateSpace(NewSpace("Fresh", "mint"), "default-space");
@@ -335,6 +338,18 @@ TEST_F(CoreSpaceSourceTest, AFailedReorderLeavesTheNewSpaceLastAndCreated) {
   ASSERT_EQ(spaces.size(), 3u);
   EXPECT_EQ(spaces.back().id, id);
   EXPECT_EQ(spaces.back().theme, "mint");  // The theme is not tied to it.
+}
+
+TEST_F(CoreSpaceSourceTest, ARefusedReorderLeavesTheOrder) {
+  Seed({{"s2", "Default"}});
+  auto source = OpenCoreSpaceSource(UserDataDir());
+  const std::vector<SpaceInfo> before = source->LoadSpaces();
+  ASSERT_EQ(before.size(), 2u);
+  RefuseReorders();
+  EXPECT_FALSE(source->ReorderSpaces({before[1].id, before[0].id}));
+  EXPECT_EQ(before, source->LoadSpaces());
+  // Nothing to write: not refused.
+  EXPECT_TRUE(source->ReorderSpaces({before[0].id, before[1].id}));
 }
 
 // ---- Pinned tab scope ------------------------------------------------------

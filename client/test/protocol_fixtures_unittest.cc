@@ -609,6 +609,7 @@ TEST(ProtocolFixturesTest, PageToClientFixturesAreTheOnesTheClientKnows) {
                                    "icon_picker",
                                    "space_overflow",
                                    "space_select",
+                                   "space_move",
                                    "space_card",
                                    "space_card_hide",
                                    "theme_picker",
@@ -1339,6 +1340,13 @@ TEST(ProtocolFixturesTest, SpaceSelectFixtureIsRead) {
   const PageAction action = ReadAction("space_select");
   EXPECT_EQ(PageActionKind::kSpaceSelect, action.kind);
   EXPECT_EQ("s-2", action.space_id);
+}
+
+TEST(ProtocolFixturesTest, SpaceMoveFixtureIsRead) {
+  const PageAction action = ReadAction("space_move");
+  EXPECT_EQ(PageActionKind::kSpaceMove, action.kind);
+  EXPECT_EQ("s-3", action.space_id);
+  EXPECT_EQ("s-2", action.before_space_id);
 }
 
 TEST(ProtocolFixturesTest, SpaceCreateFixtureIsRead) {

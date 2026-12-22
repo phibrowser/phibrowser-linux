@@ -639,6 +639,16 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // 7327-7349, 8506-8516).
   void ChangeSpaceProfileForSettings(const std::string& space_id,
                                      const std::string& profile_id);
+  // Moves the stored Space `space_id` before the stored Space
+  // `before_space_id`, or after the last stored one when that is "" (Mac
+  // SpaceManager.reorder, SpaceManager.swift:7591-7614). Any other id moves
+  // nothing: an unknown one, an agent Space's, and an Incognito Space's, whose
+  // place Mac keeps on its runtime record and this client does not yet. Every
+  // Phi window that shows Spaces gets the stored order in any case, also when
+  // nothing moved or the store refused: a page that shows the order the user
+  // dropped follows it.
+  void MoveSpace(const std::string& space_id,
+                 const std::string& before_space_id);
   // The settings window's new Space (Mac
   // CreateSpacePanel.swift:428-444, :462-476): the strip's own creation (its
   // rules, its place after the window's current Space, that window going to

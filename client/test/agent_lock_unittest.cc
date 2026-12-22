@@ -92,6 +92,8 @@ constexpr ActionRow kActions[] = {
     {PageActionKind::kTabSelect, true},
     // A drag of a tab row: Mac's drag and move path has no agent check.
     {PageActionKind::kTabMove, true},
+    // A drag in the Space strip: Mac's reorder has no agent check.
+    {PageActionKind::kSpaceMove, true},
     {PageActionKind::kTabClose, false},
     // The group overview is a view of the tabs, as a tab's selection.
     {PageActionKind::kGroupOverview, true},

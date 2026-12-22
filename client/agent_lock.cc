@@ -255,6 +255,9 @@ bool AgentLockAllowsPageAction(const PageAction& action,
     // (SidebarTabListViewController.swift: only the menus are locked,
     // :5582-5588).
     case PageActionKind::kTabMove:
+    // A drag in the Space strip: Mac's reorder checks its store only
+    // (SpaceManager.swift:7591-7593).
+    case PageActionKind::kSpaceMove:
       return true;
   }
   return false;

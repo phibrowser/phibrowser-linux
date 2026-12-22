@@ -935,6 +935,14 @@ class OneThreadMount {
       made.id = row.id;
       made.root = "R" + row.id;
       changed.push_back(host_v1::Family::kBookmarks);
+    } else if (const auto* reorder =
+                   std::get_if<host_v1::Command::kReorderSpaces>(
+                       &command.kind)) {
+      std::ranges::sort(spaces, {}, [reorder](const host_v1::SpaceRow& row) {
+        return std::ranges::find(reorder->spaces, row.id) -
+               reorder->spaces.begin();
+      });
+      outcome.kind.emplace<host_v1::Outcome::kChanged>();
     } else if (const auto* rebind =
                    std::get_if<host_v1::Command::kRebindSpace>(&command.kind)) {
       Find(rebind->space)->profile = rebind->profile;
@@ -2828,6 +2836,35 @@ TEST_F(DataCoreWriteTest, ARefusedCarryIsTriedAgainAtTheNextOpen) {
 }
 
 // A defaults file that cannot be read carries nothing and is not marked.
+// The core takes the complete strip only (phi_host.proto ReorderSpaces): a
+// Space the caller leaves out is sent too, in one command.
+TEST_F(DataCoreWriteTest, AReorderSendsTheWholeStripOnce) {
+  WriteHarness h(Dir());
+  bool reordered = false;
+  const std::string log =
+      h.Call([&] { reordered = h.source->ReorderSpaces({"s2"}); });
+  EXPECT_TRUE(reordered);
+  EXPECT_EQ("", log);
+  const std::vector<std::string> expected = {"s2", "default-space"};
+  EXPECT_EQ(expected, h.Ids());
+  ASSERT_EQ(1u, h.core.commands.size());
+  const host_v1::Command command = CommandOf(h.core.commands[0]);
+  const auto* reorder =
+      std::get_if<host_v1::Command::kReorderSpaces>(&command.kind);
+  ASSERT_NE(nullptr, reorder);
+  EXPECT_EQ(expected, reorder->spaces);
+  EXPECT_EQ(0, h.observer.during_call);
+}
+
+// Mac DataCoreSpaces.swift:295-302.
+TEST_F(DataCoreWriteTest, AnOrderThatChangesNothingIsNotSent) {
+  WriteHarness h(Dir());
+  bool taken = false;
+  h.Call([&] { taken = h.source->ReorderSpaces({"default-space", "s2"}); });
+  EXPECT_TRUE(taken);
+  EXPECT_TRUE(h.core.commands.empty());
+}
+
 TEST_F(DataCoreWriteTest, ADefaultsFileThatCannotBeReadCarriesNothing) {
   const std::string json = R"({"spaceThemeIds":{"s2":"iris"}})";
   const auto defaults = WithDefaults(Dir(), json);
@@ -2949,6 +2986,24 @@ TEST_F(DataCoreWriteTest, ACreateThatIsNotWrittenIsRefused) {
 TEST_F(DataCoreWriteTest, ARebindThatIsNotWrittenIsRefused) {
   ExpectEachRefusal(Dir(), "ChangeSpaceProfile", [](SpaceSource& source) {
     return !source.ChangeSpaceProfile("s2", "Work");
+  });
+}
+
+TEST_F(DataCoreWriteTest, AReorderTheCoreFindsUnchangedIsTaken) {
+  WriteHarness h(Dir());
+  host_v1::Outcome unchanged;
+  unchanged.kind.emplace<host_v1::Outcome::kUnchanged>();
+  AnswerWith<host_v1::Completed::kOutcome>(unchanged)(h.core);
+  bool taken = false;
+  const std::string log =
+      h.Call([&] { taken = h.source->ReorderSpaces({"s2", "default-space"}); });
+  EXPECT_TRUE(taken);
+  EXPECT_EQ("", log);
+}
+
+TEST_F(DataCoreWriteTest, AReorderThatIsNotWrittenIsRefused) {
+  ExpectEachRefusal(Dir(), "ReorderSpaces", [](SpaceSource& source) {
+    return !source.ReorderSpaces({"s2", "default-space"});
   });
 }
 

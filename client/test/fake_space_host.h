@@ -4,6 +4,7 @@
 #ifndef CLIENT_TEST_FAKE_SPACE_HOST_H_
 #define CLIENT_TEST_FAKE_SPACE_HOST_H_
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -54,6 +55,22 @@ class FakeSpaceSource : public SpaceSource {
     spaces.insert(spaces.begin() + static_cast<std::ptrdiff_t>(at), made);
     return made.id;
   }
+  // Records "reorder <ids>"; `store_refuses` refuses it.
+  bool ReorderSpaces(const std::vector<std::string>& ids) override {
+    std::string record = "reorder";
+    for (const std::string& id : ids) {
+      record += " " + id;
+    }
+    reorders.push_back(record);
+    if (store_refuses) {
+      return false;
+    }
+    std::ranges::stable_sort(spaces, {}, [&ids](const SpaceInfo& space) {
+      return std::ranges::find(ids, space.id) - ids.begin();
+    });
+    return true;
+  }
+  std::vector<std::string> reorders;
   bool UpdateSpace(const std::string& space_id,
                    const std::optional<std::string>& name,
                    const std::optional<std::string>& icon) override {

@@ -59,6 +59,12 @@ class GuardedSource : public FakeSpaceSource {
     Guard("CreateSpace", after_space_id);
     return FakeSpaceSource::CreateSpace(space, after_space_id);
   }
+  bool ReorderSpaces(const std::vector<std::string>& ids) override {
+    for (const std::string& id : ids) {
+      Guard("ReorderSpaces", id);
+    }
+    return FakeSpaceSource::ReorderSpaces(ids);
+  }
   bool UpdateSpace(const std::string& space_id,
                    const std::optional<std::string>& name,
                    const std::optional<std::string>& icon) override {

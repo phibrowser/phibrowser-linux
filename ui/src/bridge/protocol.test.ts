@@ -1267,6 +1267,7 @@ describe('page -> client fixtures', () => {
     focus_content: { type: 'focus_content' },
     reader_toggle: { type: 'reader_toggle' },
     space_select: { type: 'space_select', space_id: 's-2' },
+    space_move: { type: 'space_move', space_id: 's-3', before_space_id: 's-2' },
     space_card: {
       type: 'space_card',
       name: 'Gamma',

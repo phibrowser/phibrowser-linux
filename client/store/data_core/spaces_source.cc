@@ -14,6 +14,7 @@
 #include <variant>
 #include <vector>
 
+#include "client/space_host.h"
 #include "client/space_model.h"
 #include "client/store/data_core/read_access.h"
 #include "client/store/data_core/write_channel.h"
@@ -154,6 +155,34 @@ std::string SpacesSource::CreateSpace(const SpaceInfo& space,
                  "[PhiClient] the theme of the new Space is not kept\n");
   }
   return id;
+}
+
+// The core takes only the complete strip and refuses any other list; the view
+// is that strip (DC crates/phi-store/src/data_space_order.rs plan, data_read.rs
+// strip). An order that changes nothing is not sent (Mac
+// DataCoreSpaces.swift:295-302).
+bool SpacesSource::ReorderSpaces(const std::vector<std::string>& ids) {
+  const std::shared_ptr<const model::SpacesView> view =
+      access_.model().spaces();
+  if (!access_.usable() || !view) {
+    return false;
+  }
+  std::vector<std::string> held;
+  held.reserve(view->spaces.size());
+  for (const model::SpaceView& space : view->spaces) {
+    held.push_back(space.id);
+  }
+  std::vector<std::string> order = CompleteSpaceOrder(ids, held);
+  if (order == held) {
+    return true;
+  }
+  host_v1::Command command;
+  command.kind.emplace<host_v1::Command::kReorderSpaces>().spaces =
+      std::move(order);
+  return Write("ReorderSpaces", std::move(command),
+               FamiliesOf({host_v1::Family::kSpaces}),
+               {host_v1::Outcome::kChanged, host_v1::Outcome::kUnchanged})
+      .has_value();
 }
 
 // An unknown Space is false, equal values are true (the old store's

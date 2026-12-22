@@ -183,6 +183,11 @@ class DataCoreSource final : public SpaceSource, private MountListener {
     WakeForHeld();
     return id;
   }
+  bool ReorderSpaces(const std::vector<std::string>& ids) override {
+    const bool reordered = spaces_.ReorderSpaces(ids);
+    WakeForHeld();
+    return reordered;
+  }
   bool UpdateSpace(const std::string& space_id,
                    const std::optional<std::string>& name,
                    const std::optional<std::string>& icon) override {

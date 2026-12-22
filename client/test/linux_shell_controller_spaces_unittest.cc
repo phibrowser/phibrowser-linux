@@ -5,9 +5,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "base/values.h"
 #include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
 #include "client/linux_shell_controller.h"
 #include "client/overlay_content.h"
@@ -485,6 +488,118 @@ TEST_F(SpacesTest, ThePageCanSwitchByMessage) {
   controller_.OnShellPageMessage(
       shell_, R"({"v":1,"type":"space_select","space_id":"nope"})");
   EXPECT_EQ(instances_.requested_profiles.size(), 1u);
+}
+
+// A drag in the Space strip (space_move; Mac SpaceManager.reorder,
+// SpaceManager.swift:7591-7614): four stored Spaces and two Phi windows.
+class SpaceMoveTest : public SpacesTest {
+ protected:
+  void SetUp() override {
+    source_.spaces = {Space("a"), Space("b"), Space("c"), Space("d")};
+    controller_.SetSpaces(&source_, &instances_);
+    Start();
+    second_ = framework_.ChromiumBrowser(300);
+    host_.RunTasks();
+    controller_.OnShellPageReady(shell_);
+    controller_.OnShellPageReady(second_);
+    host_.RunTasks();
+  }
+  void Move(const std::string& space, const std::string& before) {
+    host_.posts.clear();
+    controller_.OnShellPageMessage(
+        shell_, (R"({"v":1,"type":"space_move","space_id":")" + space +
+                 R"(","before_space_id":")" + before + R"("})")
+                    .c_str());
+    host_.RunTasks();
+  }
+  // The order in each spaces slice `shell` got since the last move began.
+  std::vector<std::string> OrdersIn(ShellId shell) const {
+    std::vector<std::string> orders;
+    for (const auto& post : host_.posts) {
+      const std::optional<base::Value> slice = StateSlice(post.json, "spaces");
+      if (post.shell != shell || !slice) {
+        continue;
+      }
+      std::string order;
+      for (const base::Value& item : *slice->GetDict().FindList("items")) {
+        order += *item.GetDict().FindString("id");
+      }
+      orders.push_back(order);
+    }
+    return orders;
+  }
+  // Both windows got a slice and no slice with another order.
+  void ExpectOnly(const std::string& order) const {
+    for (const ShellId shell : {shell_, second_}) {
+      const std::vector<std::string> orders = OrdersIn(shell);
+      EXPECT_FALSE(orders.empty()) << "window " << shell;
+      for (const std::string& got : orders) {
+        EXPECT_EQ(order, got) << "window " << shell;
+      }
+    }
+  }
+  ShellId second_ = 0;
+};
+
+TEST_F(SpaceMoveTest, ASpaceGoesBeforeTheNamedOneInEveryWindow) {
+  Move("a", "c");
+  EXPECT_EQ(source_.reorders, std::vector<std::string>{"reorder b a c d"});
+  ExpectOnly("bacd");
+  Move("d", "b");
+  EXPECT_EQ(source_.reorders,
+            (std::vector<std::string>{"reorder b a c d", "reorder d b a c"}));
+  ExpectOnly("dbac");
+}
+
+TEST_F(SpaceMoveTest, WithoutASpaceToStandBeforeItGoesLast) {
+  Move("a", "");
+  EXPECT_EQ(source_.reorders, std::vector<std::string>{"reorder b c d a"});
+  ExpectOnly("bcda");
+}
+
+TEST_F(SpaceMoveTest, AMoveThatChangesNothingWritesNothingAndIsAnswered) {
+  Move("a", "b");
+  ExpectOnly("abcd");
+  Move("d", "");
+  ExpectOnly("abcd");
+  EXPECT_TRUE(source_.reorders.empty());
+}
+
+TEST_F(SpaceMoveTest, AnIdThatIsNoStoredSpaceMovesNothingAndIsAnswered) {
+  const std::vector<std::pair<std::string, std::string>> moves = {
+      {"nope", "a"}, {"nope", ""},          {"d", "nope"},
+      {"b", "b"},    {"agentspace-1", "a"}, {"d", "agentspace-1"}};
+  for (const auto& [space, before] : moves) {
+    SCOPED_TRACE(testing::Message() << space << " before " << before);
+    Move(space, before);
+    ExpectOnly("abcd");
+  }
+  EXPECT_TRUE(source_.reorders.empty());
+}
+
+// Mac republishes the store's order when a write is not taken
+// (SpaceManager.swift:15401-15412 with the data core).
+TEST_F(SpaceMoveTest, ARefusedWriteShowsTheStoredOrder) {
+  source_.store_refuses = true;
+  testing::internal::CaptureStderr();
+  Move("a", "c");
+  const std::string log = testing::internal::GetCapturedStderr();
+  EXPECT_EQ(source_.reorders, std::vector<std::string>{"reorder b a c d"});
+  EXPECT_NE(log.find("reorder"), std::string::npos) << log;
+  ExpectOnly("abcd");
+}
+
+// The keys and the Space menu go by the same list.
+TEST_F(SpaceMoveTest, TheKeysAndTheSpaceMenuFollowAMove) {
+  Move("d", "b");
+  ASSERT_FALSE(instances_.space_menus.empty());
+  const std::string& menu = instances_.space_menus.back();
+  const size_t d = menu.find("\"id\":\"d\"");
+  ASSERT_NE(d, std::string::npos) << menu;
+  EXPECT_LT(menu.find("\"id\":\"a\""), d);
+  EXPECT_LT(d, menu.find("\"id\":\"b\""));
+  Key(100, kVkDigit1 + 1);  // Ctrl+2.
+  EXPECT_EQ(CurrentInLastSpacesPost(), "d");
 }
 
 TEST_F(SpacesTest, ABackgroundInstanceAskingForActivationSwitchesToItsSpace) {

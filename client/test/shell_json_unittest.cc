@@ -1041,6 +1041,33 @@ TEST_F(PageActionTest, TabMoveNeedsAPlainNonNegativeBefore) {
   ExpectRejected(R"({"v":1,"type":"tab_move","id":101,"before":2147483648})");
 }
 
+// A drag in the Space strip: the Space and the one it is to stand before, ""
+// for after the last stored one (protocol/README.md, "Slice spaces").
+TEST_F(PageActionTest, SpaceMoveCarriesTheSpaceAndTheOneItGoesBefore) {
+  ASSERT_TRUE(Parse(
+      R"({"v":1,"type":"space_move","space_id":"A","before_space_id":"C"})"));
+  EXPECT_EQ(PageActionKind::kSpaceMove, action_.kind);
+  EXPECT_EQ("A", action_.space_id);
+  EXPECT_EQ("C", action_.before_space_id);
+  ASSERT_TRUE(Parse(
+      R"({"v":1,"type":"space_move","space_id":"A","before_space_id":""})"));
+  EXPECT_EQ("A", action_.space_id);
+  EXPECT_EQ("", action_.before_space_id);
+}
+
+TEST_F(PageActionTest, SpaceMoveNeedsASpaceAndAStringBefore) {
+  ExpectRejected(R"({"v":1,"type":"space_move","before_space_id":"C"})");
+  ExpectRejected(
+      R"({"v":1,"type":"space_move","space_id":"","before_space_id":"C"})");
+  ExpectRejected(
+      R"({"v":1,"type":"space_move","space_id":3,"before_space_id":"C"})");
+  ExpectRejected(R"({"v":1,"type":"space_move","space_id":"A"})");
+  ExpectRejected(
+      R"({"v":1,"type":"space_move","space_id":"A","before_space_id":3})");
+  ExpectRejected(
+      R"({"v":1,"type":"space_move","space_id":"A","before_space_id":null})");
+}
+
 // A drag of a pinned cell: its record and the one it is to stand before, ""
 // for after the last one (protocol/README.md, "Slice pinned").
 TEST_F(PageActionTest, PinMoveCarriesTheRecordAndTheOneItGoesBefore) {

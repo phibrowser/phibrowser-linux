@@ -497,6 +497,31 @@ TEST_F(IncognitoSpaceTest, AWindowThatMovesOnAfterTheRequestKeepsTheSpace) {
   EXPECT_EQ(PresentedIn(first_), 200);
 }
 
+// A move in the strip is of stored Spaces only: one that names an Incognito
+// Space moves nothing and is answered with the list as it is.
+TEST_F(IncognitoSpaceTest, AMoveThatNamesOneMovesNothing) {
+  Start();
+  NewIncognitoSpace(first_, 100);
+  const std::vector<std::string> before = SpaceIds(first_);
+  ASSERT_EQ(before,
+            (std::vector<std::string>{"default-space", "s2", "s3", kFirst}));
+  for (const char* members :
+       {R"("space_id":"space.incognito.1","before_space_id":"s2")",
+        R"("space_id":"space.incognito.1","before_space_id":"")",
+        R"("space_id":"s2","before_space_id":"space.incognito.1")"}) {
+    SCOPED_TRACE(members);
+    host_.posts.clear();
+    Page(first_, std::string(R"({"v":1,"type":"space_move",)") + members + "}");
+    EXPECT_EQ(SpaceIds(first_), before);
+  }
+  EXPECT_TRUE(source_.reorders.empty());
+  // After the last stored Space is still before the Incognito Space.
+  Page(first_,
+       R"({"v":1,"type":"space_move","space_id":"s2","before_space_id":""})");
+  EXPECT_EQ(SpaceIds(first_),
+            (std::vector<std::string>{"default-space", "s3", "s2", kFirst}));
+}
+
 // Its row in the strip's "more Spaces" list carries no profile name
 // (the normal Spaces' rows do).
 TEST_F(IncognitoSpaceTest, ItsRowInTheMoreSpacesListHasNoProfileName) {

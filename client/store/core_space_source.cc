@@ -632,6 +632,20 @@ class CoreSpaceSource final : public SpaceSource,
     return id;
   }
 
+  bool ReorderSpaces(const std::vector<std::string>& ids) override {
+    if (!store_.is_open()) {
+      return false;
+    }
+    std::vector<std::string> held;
+    for (const store::Space& space : store_.Spaces()) {
+      held.push_back(space.space_id);
+    }
+    // The store numbers the Spaces by their place in the list it is given: a
+    // Space the list lacks would share a number with a named one.
+    const std::vector<std::string> order = CompleteSpaceOrder(ids, held);
+    return order == held || store_.ReorderSpaces(order);
+  }
+
   bool UpdateSpace(const std::string& space_id,
                    const std::optional<std::string>& name,
                    const std::optional<std::string>& icon) override {

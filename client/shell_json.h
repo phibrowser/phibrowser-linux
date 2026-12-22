@@ -248,6 +248,8 @@ enum class PageActionKind {
   kTabRemoveFromSplit,
   // id, before: a tab row dragged to another place in the list.
   kTabMove,
+  // space_id, before_space_id: a Space dragged to another place in the strip.
+  kSpaceMove,
 };
 
 struct PageAction {
@@ -266,7 +268,10 @@ struct PageAction {
   bool alt = false;
   bool meta = false;
   std::string text;      // kNavigate, kBmRename, unescaped.
-  std::string space_id;  // kSpaceSelect, unescaped, not empty.
+  std::string space_id;  // kSpaceSelect, kSpaceMove, unescaped, not empty.
+  // kSpaceMove: the Space `space_id` is to stand before, "" for after the last
+  // stored one.
+  std::string before_space_id;
   // kSpaceCreate, unescaped; `name` may be empty (the client then names the
   // Space), the others are not checked here.
   std::string name;

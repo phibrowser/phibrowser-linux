@@ -64,6 +64,7 @@ class MarkerSource final : public SpaceSource {
   std::string CreateSpace(const SpaceInfo&, const std::string&) override {
     return "";
   }
+  bool ReorderSpaces(const std::vector<std::string>&) override { return false; }
   bool UpdateSpace(const std::string&,
                    const std::optional<std::string>&,
                    const std::optional<std::string>&) override {
