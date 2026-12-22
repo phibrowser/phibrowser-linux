@@ -166,6 +166,13 @@ class SettingsActions : public SyncPaneActions {
   // is the Space strip's rename.
   virtual void RenameSpace(const std::string& space_id,
                            const std::string& name) = 0;
+  // The user dragged the row of Space `space_id` to another place in the
+  // Spaces pane (Mac SpaceManager.swift:7585-7614): before
+  // `before_space_id`, or after the last stored Space when that is "". The
+  // rule is the Space strip's (LinuxShellController::MoveSpace); the window
+  // is refreshed whatever came of it.
+  virtual void MoveSpace(const std::string& space_id,
+                         const std::string& before_space_id) = 0;
   // The user confirmed the deletion of Space `space_id` in the Spaces pane
   // (Mac SpacesSettingsView.swift:850-855). The rule is
   // the client's: an id that is not a stored Space, or the last stored Space,
@@ -429,6 +436,7 @@ class SettingsWindow {
     kRenameProfile,
     kDeleteProfile,
     kRenameSpace,
+    kMoveSpace,
     kDeleteSpace,
     kCreateSpace,
     kSpaceProfile,

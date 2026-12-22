@@ -164,6 +164,9 @@ export class BridgeSettingsHost implements SettingsHost {
   renameSpace(id: string, name: string): void {
     this.bridge.send({ type: 'set_space_rename', space_id: id, text: name });
   }
+  moveSpace(id: string, beforeId: string): void {
+    this.bridge.send({ type: 'set_space_move', space_id: id, before_space_id: beforeId });
+  }
   deleteSpace(id: string): void {
     this.bridge.send({ type: 'set_space_delete', space_id: id });
   }

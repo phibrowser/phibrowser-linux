@@ -154,6 +154,7 @@ describe('BridgeSettingsHost', () => {
     host.createProfile('Work');
     host.renameProfile('P 1', 'Projects');
     host.deleteProfile('P 1');
+    host.moveSpace('s3', 's2');
     host.setDeveloperMode(true);
     host.setDoubleClickToCloseTabs(true);
     host.setDoubleClickToCloseTabs(false);
@@ -201,6 +202,7 @@ describe('BridgeSettingsHost', () => {
       { type: 'set_profile_create', text: 'Work' },
       { type: 'set_profile_rename', profile_id: 'P 1', text: 'Projects' },
       { type: 'set_profile_delete', profile_id: 'P 1' },
+      { type: 'set_space_move', space_id: 's3', before_space_id: 's2' },
       { type: 'set_developer_mode', text: 'on' },
       { type: 'set_double_click_close', text: 'on' },
       { type: 'set_double_click_close', text: 'off' },

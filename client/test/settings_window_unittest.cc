@@ -316,6 +316,9 @@ class FakeSettingsActions final : public SettingsActions {
   void RenameSpace(const std::string& id, const std::string& name) override {
     calls.push_back("rename_space:" + id + ":" + name);
   }
+  void MoveSpace(const std::string& id, const std::string& before) override {
+    calls.push_back("move_space:" + id + ":" + before);
+  }
   void DeleteSpace(const std::string& id) override {
     calls.push_back("delete_space:" + id);
   }
@@ -986,6 +989,31 @@ TEST_F(SettingsWindowTest, ASpaceRenameRequestFromAnotherShellIsDropped) {
   window_.OnPageMessage(
       window_.shell() + 99,
       R"({"v":1,"type":"set_space_rename","space_id":"space-2","text":"New"})");
+  host_.RunTasks();
+  EXPECT_TRUE(actions_.calls.empty());
+}
+
+// The page asks to move a dragged Space; the actions
+// decide, from a later task.
+TEST_F(SettingsWindowTest, ASpaceMoveRequestReachesTheActionsFromATask) {
+  const ShellId shell = Up();
+  window_.OnPageMessage(
+      shell,
+      R"({"v":1,"type":"set_space_move","space_id":"A","before_space_id":"C"})");
+  window_.OnPageMessage(
+      shell,
+      R"({"v":1,"type":"set_space_move","space_id":"C","before_space_id":""})");
+  EXPECT_TRUE(actions_.calls.empty()) << "not from inside the callback";
+  host_.RunTasks();
+  EXPECT_EQ(actions_.calls,
+            (std::vector<std::string>{"move_space:A:C", "move_space:C:"}));
+}
+
+TEST_F(SettingsWindowTest, ASpaceMoveRequestFromAnotherShellIsDropped) {
+  Up();
+  window_.OnPageMessage(
+      window_.shell() + 99,
+      R"({"v":1,"type":"set_space_move","space_id":"A","before_space_id":"C"})");
   host_.RunTasks();
   EXPECT_TRUE(actions_.calls.empty());
 }

@@ -1,0 +1,6 @@
+{
+  "v": 1,
+  "type": "set_space_move",
+  "space_id": "space-3",
+  "before_space_id": "space-2"
+}

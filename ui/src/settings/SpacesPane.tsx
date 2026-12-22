@@ -12,13 +12,30 @@ import { NewSpaceDialog } from './NewSpaceDialog';
 import { PinnedTabScopeRow } from './PinnedTabScopeRow';
 import { PencilIcon, RenameField } from './RenameField';
 import { revealNearestIn } from './reveal';
+import { useSpaceRowDrag } from './use-space-row-drag';
 import { t } from './i18n';
+
+/** The handle a row starts with: three lines, 12 square (Mac :245-247, SF Symbol "line.3.horizontal"). */
+function HandleIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+      <path
+        d="M1 2.5h10M1 6h10M1 9.5h10"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
 
 /**
  * The Spaces pane (Mac SpacesSettingsView.swift:45-59): the stored Spaces on
  * the left, the selected one's settings on the right. This slice lists them
  * and selects, and renames a Space in its row (a double click, Return on the
- * selected row or the pencil: :274-276, :175-180, :197-200); the "-" deletes
+ * selected row or the pencil: :274-276, :175-180, :197-200) and reorders them
+ * by dragging a row (:305-328); the "-" deletes
  * the selected Space after a confirmation drawn here (:191-195, :796-799,
  * :850-855); the detail has the selected Space's icon card and colour row.
  * Under the two columns, 16 apart (:51-62), the "Pinned tab scope" card.
@@ -45,6 +62,7 @@ export function SpacesPane({
   readonly pinScope: PinScope;
   readonly pinScopeAnswers: number;
 }) {
+  const card = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
   // The Space whose name is being edited, and the field's text.
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -118,9 +136,20 @@ export function SpacesPane({
     if (name !== '' && name !== space.name) host.renameSpace(space.id, name);
   };
 
+  const { shown, dragging, hidden } = useSpaceRowDrag({
+    card,
+    list,
+    spaces,
+    onGrab: select,
+    onMove: (id, beforeId) => {
+      host.moveSpace(id, beforeId);
+    },
+  });
+
   const onListKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    // The field owns its keys (Mac :755-756: no move while a row is edited).
-    if (event.target !== event.currentTarget || renaming !== null) return;
+    // The field owns its keys (Mac :755-756: no move while a row is edited),
+    // and no key acts during a drag (Mac :774, :827).
+    if (event.target !== event.currentTarget || renaming !== null || dragging) return;
     if (event.key === 'Enter') {
       if (selected) {
         event.preventDefault();
@@ -145,7 +174,7 @@ export function SpacesPane({
   return (
     <div className="spaces-pane">
       <div className="spaces">
-        <section className="profile-list-card spaces-list-card">
+        <section ref={card} className="profile-list-card spaces-list-card">
           <p className="profile-list-title">{t('settings.spaces.listTitle')}</p>
           <div
             ref={list}
@@ -155,7 +184,7 @@ export function SpacesPane({
             aria-label={t('settings.spaces.listTitle')}
             onKeyDown={onListKey}
           >
-            {spaces.map((space) => {
+            {shown.map((space) => {
               // A profile the list does not have selects nothing (Mac's picker
               // shows no title for a tag it lacks).
               const listed = profiles.some((p) => p.id === space.profileId);
@@ -166,7 +195,9 @@ export function SpacesPane({
                   key={space.id}
                   role="option"
                   aria-selected={space.id === selectedId}
-                  className="profile-row space-row"
+                  className={`profile-row space-row${space.id === hidden ? ' dragged' : ''}`}
+                  data-space-id={space.id}
+                  draggable={spaces.length > 1 && renaming !== space.id}
                   onClick={() => {
                     select(space.id);
                   }}
@@ -174,6 +205,9 @@ export function SpacesPane({
                     begin(space);
                   }}
                 >
+                  <span className="space-row-handle">
+                    <HandleIcon />
+                  </span>
                   <span className="space-row-icon">
                     <PhiIcon value={space.icon} name={space.name} />
                   </span>

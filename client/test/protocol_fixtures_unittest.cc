@@ -2610,6 +2610,7 @@ TEST(SettingsFixturesTest, TheFixturesAreTheOnesThisTestKnows) {
                                    "space-create",
                                    "space-delete",
                                    "space-icon",
+                                   "space-move",
                                    "space-profile",
                                    "space-rename",
                                    "space-theme",
@@ -3444,6 +3445,11 @@ TEST(SettingsFixturesTest, ThePageFixturesAreRead) {
   EXPECT_EQ(SettingsMessage::Type::kRenameSpace, message.type);
   EXPECT_EQ("space-2", message.space_id);
   EXPECT_EQ("Play", message.text);
+  ASSERT_TRUE(ParseSettingsMessage(
+      LoadCompact("settings-to-client", "space-move"), &message));
+  EXPECT_EQ(SettingsMessage::Type::kMoveSpace, message.type);
+  EXPECT_EQ("space-3", message.space_id);
+  EXPECT_EQ("space-2", message.before_space_id);
   ASSERT_TRUE(ParseSettingsMessage(
       LoadCompact("settings-to-client", "space-create"), &message));
   EXPECT_EQ(SettingsMessage::Type::kCreateSpace, message.type);

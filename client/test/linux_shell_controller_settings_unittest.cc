@@ -15,6 +15,8 @@
 #include <string>
 #include <vector>
 
+#include "base/json/json_reader.h"
+#include "base/values.h"
 #include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
 #include "client/about_window.h"
 #include "client/content_blocking.h"
@@ -74,7 +76,9 @@ class NoActions final : public SettingsActions {
   std::vector<ProfileEntry> Profiles() const override {
     return {{"Default", "Person 1", true, true, 1}};
   }
-  std::vector<SpaceInfo> StoredSpaces() const override { return {}; }
+  std::vector<SpaceInfo> StoredSpaces() const override {
+    return shell ? shell->spaces() : std::vector<SpaceInfo>();
+  }
   std::string DefaultSpaceId() const override { return ""; }
   std::vector<SettingsShortcutGroup> ShortcutGroups() const override {
     return shell ? shell->ShortcutGroupsForSettings()
@@ -89,13 +93,17 @@ class NoActions final : public SettingsActions {
   void ResetAllShortcuts() override {}
   void RetryShortcuts() override {}
   // The controller whose table and Spaces the pane shows.
-  const LinuxShellController* shell = nullptr;
+  LinuxShellController* shell = nullptr;
   void CreateProfile(const std::string&) override {}
   void RenameProfile(const std::string&, const std::string&) override {}
   void SetSpaceIcon(const std::string&, const std::string&) override {}
   void SetSpaceTheme(const std::string&, const std::string&) override {}
   void DeleteProfile(const std::string&) override {}
   void RenameSpace(const std::string&, const std::string&) override {}
+  void MoveSpace(const std::string& space_id,
+                 const std::string& before_space_id) override {
+    shell->MoveSpace(space_id, before_space_id);
+  }
   void DeleteSpace(const std::string&) override {}
   void ChangeSpaceProfile(const std::string&, const std::string&) override {}
   bool CreateSpace(const std::string&,
@@ -566,6 +574,45 @@ TEST_F(SettingsControllerTest,
   const std::vector<std::string> states = StatesTo(host_, settings, posts);
   ASSERT_EQ(states.size(), 1u);
   EXPECT_NE(states[0].find("\"space_name\":\"Renamed\""), std::string::npos);
+}
+
+// A row dragged in the Spaces pane is moved as in the strip, and the pane is
+// answered each time with the order that holds: moved, unchanged or refused.
+TEST_F(SettingsControllerTest, ASpaceMoveIsAnsweredWithTheResultingOrder) {
+  for (const char* id : {"b", "c"}) {
+    source_.spaces.push_back(source_.spaces[0]);
+    source_.spaces.back().id = id;
+  }
+  const ShellId settings = SettingsUp(OpenWithInstance());
+  controller_.OnShellPageReady(settings);
+  // The order in the last state after the move, "" without one.
+  const auto move = [&](const std::string& space, const std::string& before) {
+    const size_t posts = host_.posts.size();
+    controller_.OnShellPageMessage(
+        settings, (R"({"v":1,"type":"set_space_move","space_id":")" + space +
+                   R"(","before_space_id":")" + before + R"("})")
+                      .c_str());
+    host_.RunTasks();
+    std::string order;
+    for (const std::string& json : StatesTo(host_, settings, posts)) {
+      const std::optional<base::Value> state =
+          base::JSONReader::Read(json, base::JSON_PARSE_RFC);
+      order.clear();
+      for (const base::Value& space_row :
+           *state->GetDict().FindList("spaces")) {
+        order += *space_row.GetDict().FindString("id") + " ";
+      }
+    }
+    return order;
+  };
+  EXPECT_EQ(move("default-space", "c"), "b default-space c ");
+  EXPECT_EQ(move("b", ""), "default-space c b ");
+  EXPECT_EQ(source_.reorders,
+            (std::vector<std::string>{"reorder b default-space c",
+                                      "reorder default-space c b"}));
+  EXPECT_EQ(move("b", ""), "default-space c b ");
+  EXPECT_EQ(move("nope", "c"), "default-space c b ");
+  EXPECT_EQ(source_.reorders.size(), 2u);
 }
 
 TEST_F(SettingsControllerTest, AnIncognitoSpaceMadeSendsAStateWithItsName) {

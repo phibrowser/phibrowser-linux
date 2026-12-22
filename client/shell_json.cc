@@ -787,6 +787,9 @@ struct MessageEntry {
   // and kept (settings, a shortcut).
   bool needs_command_id = false;
   bool needs_key = false;
+  // A string member "before_space_id", which may be empty, is required and
+  // kept (settings, a moved Space).
+  bool needs_before_space_id = false;
 };
 
 // The longest recovery code a setup message carries.
@@ -845,6 +848,15 @@ bool ParseByTable(std::string_view json,
           return false;
         }
         result.space_id = top.space_id;
+      }
+    }
+    if constexpr (requires { result.before_space_id; }) {
+      if (entry.needs_before_space_id) {
+        const auto before = top.strings.find("before_space_id");
+        if (before == top.strings.end()) {
+          return false;
+        }
+        result.before_space_id = before->second;
       }
     }
     if constexpr (requires { result.request; }) {
@@ -1071,6 +1083,11 @@ bool ParseSettingsMessage(std::string_view json, SettingsMessage* message) {
        true},
       {"set_space_rename", SettingsMessage::Type::kRenameSpace, true, false,
        true},
+      {.name = "set_space_move",
+       .type = SettingsMessage::Type::kMoveSpace,
+       .needs_text = false,
+       .needs_space_id = true,
+       .needs_before_space_id = true},
       {"set_space_delete", SettingsMessage::Type::kDeleteSpace, false, false,
        true},
       {"set_space_profile", SettingsMessage::Type::kSpaceProfile, false, true,

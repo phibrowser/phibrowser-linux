@@ -716,6 +716,12 @@ struct ClientDelegate::Account final
       owner->shell_->RenameSpaceForSettings(space_id, name);
     }
   }
+  void MoveSpace(const std::string& space_id,
+                 const std::string& before_space_id) override {
+    if (owner->shell_) {
+      owner->shell_->MoveSpace(space_id, before_space_id);
+    }
+  }
   void DeleteSpace(const std::string& space_id) override {
     if (owner->shell_) {
       owner->shell_->DeleteSpaceForSettings(space_id);

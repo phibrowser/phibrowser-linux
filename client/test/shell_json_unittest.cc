@@ -1476,6 +1476,35 @@ TEST(ShellJsonTest, ParsesTheSpaceRenameMessageWithItsIdAndName) {
       R"({"v":1,"type":"set_space_rename","profile_id":"P","text":"x"})", &m));
 }
 
+// A Space's row dragged to another place.
+TEST(ShellJsonTest, ParsesTheSpaceMoveMessageWithTheSpaceItGoesBefore) {
+  SettingsMessage m;
+  ASSERT_TRUE(ParseSettingsMessage(
+      R"({"v":1,"type":"set_space_move","space_id":"A","before_space_id":"C"})",
+      &m));
+  EXPECT_EQ(m.type, SettingsMessage::Type::kMoveSpace);
+  EXPECT_EQ(m.space_id, "A");
+  EXPECT_EQ(m.before_space_id, "C");
+  // After the last one.
+  ASSERT_TRUE(ParseSettingsMessage(
+      R"({"v":1,"type":"set_space_move","space_id":"A","before_space_id":""})",
+      &m));
+  EXPECT_EQ(m.space_id, "A");
+  EXPECT_EQ(m.before_space_id, "");
+  for (const char* members : {
+           R"("before_space_id":"C")",
+           R"("space_id":"","before_space_id":"C")",
+           R"("space_id":3,"before_space_id":"C")",
+           R"("space_id":"A")",
+           R"("space_id":"A","before_space_id":3)",
+           R"("space_id":"A","before_space_id":null)",
+       }) {
+    EXPECT_FALSE(ParseSettingsMessage(
+        std::string(R"({"v":1,"type":"set_space_move",)") + members + "}", &m))
+        << members;
+  }
+}
+
 // The Space whose deletion the user confirmed.
 TEST(ShellJsonTest, ParsesTheSpaceDeleteMessageWithItsIdAndNoText) {
   SettingsMessage m;

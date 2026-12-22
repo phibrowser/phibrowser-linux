@@ -559,6 +559,9 @@ std::string MakeOnboardingState(const OnboardingView& view);
 //   set_space_theme: space_id (not empty) and text, a built-in theme's id
 //   set_space_rename: space_id (not empty) and text, the name typed in the
 //                  Space's row; as typed
+//   set_space_move: space_id (not empty), a Space dragged to another place in
+//                  the Spaces pane, and before_space_id, the Space it is to
+//                  stand before, "" for after the last one (no text)
 //   set_space_delete: space_id (not empty), the Space whose deletion the user
 //                  confirmed in the Spaces pane (no text)
 //   set_space_profile: space_id and profile_id (neither empty), the profile
@@ -667,6 +670,7 @@ struct SettingsMessage {
     kRenameProfile,
     kDeleteProfile,
     kRenameSpace,
+    kMoveSpace,
     kDeleteSpace,
     kSpaceProfile,
     kShowProfile,
@@ -783,9 +787,11 @@ struct SettingsMessage {
   // kShowProfile, kHideProfile, kAgentProfile, kSpaceProfile, kArchiveAfter,
   // kContentBlocking*.
   std::string profile_id;
-  // kSpaceIcon, kSpaceTheme, kRenameSpace, kDeleteSpace, kSpaceProfile,
-  // kPinScope.
+  // kSpaceIcon, kSpaceTheme, kRenameSpace, kMoveSpace, kDeleteSpace,
+  // kSpaceProfile, kPinScope.
   std::string space_id;
+  // kMoveSpace: "" for after the last one.
+  std::string before_space_id;
   // kCreateSpace (with `text`, the name, and `profile_id`): the look as the
   // page sends it, and the page's token that names the answer.
   std::string icon;

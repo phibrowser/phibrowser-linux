@@ -163,6 +163,9 @@ export class FakeSettingsHost implements SettingsHost {
   renameSpace(id: string, name: string): void {
     this.calls.push(`renameSpace:${id}:${name}`);
   }
+  moveSpace(id: string, beforeId: string): void {
+    this.calls.push(`moveSpace:${id}:${beforeId}`);
+  }
   deleteSpace(id: string): void {
     this.calls.push(`deleteSpace:${id}`);
   }

@@ -683,10 +683,25 @@ body {
   width: 312px;
 }
 
-/* A row (SSV:237-298): icon in a 20 box, the name at 13, the profile at the right. */
+/*
+ * A row (SSV:237-298): the handle, the icon in a 20 box, the name at 13, the
+ * profile at the right.
+ */
 .profile-row.space-row {
   gap: 8px;
   padding: 6px 8px;
+}
+
+/* The row being dragged: its place stays as the gap (SSV:315-318). */
+.space-row.dragged {
+  opacity: 0;
+}
+
+.space-row-handle {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--muted);
 }
 
 .space-row-icon {
@@ -740,6 +755,7 @@ body {
   color: #fff;
 }
 
+.profile-row.space-row[aria-selected='true'] .space-row-handle,
 .profile-row.space-row[aria-selected='true'] .space-row-profile {
   color: #fff;
 }

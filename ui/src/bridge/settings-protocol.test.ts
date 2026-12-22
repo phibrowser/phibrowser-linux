@@ -908,6 +908,7 @@ describe('the shared settings fixtures', () => {
       'space-create',
       'space-delete',
       'space-icon',
+      'space-move',
       'space-profile',
       'space-rename',
       'space-theme',
@@ -2045,6 +2046,15 @@ describe('the shared settings fixtures', () => {
         encodeSettingsMessage({ type: 'set_space_rename', space_id: 'space-2', text: 'Play' }),
       ),
     ).toEqual(JSON.parse(TO_CLIENT.get('space-rename')!));
+    expect(
+      JSON.parse(
+        encodeSettingsMessage({
+          type: 'set_space_move',
+          space_id: 'space-3',
+          before_space_id: 'space-2',
+        }),
+      ),
+    ).toEqual(JSON.parse(TO_CLIENT.get('space-move')!));
     expect(
       JSON.parse(
         encodeSettingsMessage({

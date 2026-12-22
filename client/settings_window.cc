@@ -45,10 +45,12 @@ struct SettingsWindow::Posted {
   SettingsWindow* window = nullptr;
   phi_framework::ShellId shell = 0;
   Intent intent = Intent::kClose;
-  // kSyncRequestApprove: the code the row showed.
+  // kSyncRequestApprove: the code the row showed. kMoveSpace: the Space it
+  // goes before.
   std::string text;
   std::string profile_id;
-  // kSpaceIcon, kSpaceTheme, kRenameSpace, kDeleteSpace, kSpaceProfile.
+  // kSpaceIcon, kSpaceTheme, kRenameSpace, kMoveSpace, kDeleteSpace,
+  // kSpaceProfile.
   std::string space_id;
   int generation = 0;  // kReread only.
   // kCreateSpace (with `text` and `profile_id`).
@@ -583,6 +585,10 @@ void SettingsWindow::OnPageMessage(phi_framework::ShellId shell,
     case SettingsMessage::Type::kRenameSpace:
       intent = Intent::kRenameSpace;
       break;
+    case SettingsMessage::Type::kMoveSpace:
+      message.text = message.before_space_id;
+      intent = Intent::kMoveSpace;
+      break;
     case SettingsMessage::Type::kDeleteSpace:
       intent = Intent::kDeleteSpace;
       break;
@@ -1104,6 +1110,11 @@ void SettingsWindow::RunPosted(void* context) {
     case Intent::kRenameSpace:
       if (window->actions_) {
         window->actions_->RenameSpace(posted->space_id, posted->text);
+      }
+      break;
+    case Intent::kMoveSpace:
+      if (window->actions_) {
+        window->actions_->MoveSpace(posted->space_id, posted->text);
       }
       break;
     case Intent::kDeleteSpace:

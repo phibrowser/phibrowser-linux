@@ -972,6 +972,8 @@ export interface SettingsHost {
   setSpaceTheme(spaceId: string, theme: string): void;
   /** Return in a Space row's name field with a new name, trimmed (the client applies the strip's rename rule). */
   renameSpace(id: string, name: string): void;
+  /** A row dropped at another place: `id` goes before `beforeId`, or last for ''. */
+  moveSpace(id: string, beforeId: string): void;
   /** "Delete" in the confirmation of the Spaces pane's "-" (the client checks again and deletes). */
   deleteSpace(id: string): void;
   /** Create in the Spaces pane's new Space dialog (the client makes it as the strip's form does and answers in the state). */

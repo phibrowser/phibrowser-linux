@@ -825,6 +825,11 @@ export type SettingsPageMessage =
   | { readonly type: 'set_space_icon'; readonly space_id: string; readonly text: string }
   | { readonly type: 'set_space_theme'; readonly space_id: string; readonly text: string }
   | { readonly type: 'set_space_rename'; readonly space_id: string; readonly text: string }
+  | {
+      readonly type: 'set_space_move';
+      readonly space_id: string;
+      readonly before_space_id: string;
+    }
   | { readonly type: 'set_space_delete'; readonly space_id: string }
   | {
       readonly type: 'set_space_create';
