@@ -180,7 +180,10 @@ function KeyCaps({ row, held }: { readonly row: ShortcutRow; readonly held: Held
   );
 }
 
-/** The orange triangle of a conflict (Mac exclamationmark.triangle.fill). */
+/**
+ * The triangle of a conflict (Mac exclamationmark.triangle.fill): orange, or
+ * yellow for a system shortcut (settings.css).
+ */
 function WarningMark() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true" className="shortcut-warning-icon">
@@ -240,6 +243,12 @@ function Detail({
       <hr className="shortcut-divider" />
       <h2 className="shortcut-detail-title">{listed.title}</h2>
       <p className="shortcut-detail-description">{listed.description}</p>
+      {row.systemConflict && (
+        <p className="shortcut-system-notice">
+          <WarningMark />
+          {t('linux.settings.shortcuts.conflict.systemMessage')}
+        </p>
+      )}
       {listed.conflicts.length > 0 && (
         <div className="shortcut-conflicts">
           <p className="shortcut-conflicts-heading">
@@ -660,6 +669,16 @@ export function ShortcutsPane({
                           }}
                         >
                           <span className="shortcut-row-title">{item.title}</span>
+                          {item.row.systemConflict && (
+                            <span
+                              role="img"
+                              className="shortcut-system-mark"
+                              aria-label={t('linux.settings.shortcuts.conflict.systemMessage')}
+                              title={t('linux.settings.shortcuts.conflict.systemMessage')}
+                            >
+                              <WarningMark />
+                            </span>
+                          )}
                           {item.conflicts.length > 0 && (
                             <span
                               role="img"

@@ -1154,6 +1154,7 @@ function shortcutsOf(raw: unknown): ShortcutGroup[] {
         aliases,
         overridden: row['overridden'] === true,
         conflicts: conflictsOf(row['conflicts']),
+        systemConflict: row['system_conflict'] === true,
         spaceName: typeof row['space_name'] === 'string' ? row['space_name'] : '',
       });
     }

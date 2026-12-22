@@ -2818,6 +2818,7 @@ TEST(SettingsFixturesTest, TheShortcutsStateIsTheFixture) {
   SettingsShortcutRow space;
   space.command_id = 90010;
   space.key = cap(49, true, false, false, "1");
+  space.system_conflict = true;
   space.space_name = "Work";
   view.shortcuts = {
       {"edit", {copy_url}}, {"view", {reload, tools}}, {"spaces", {space}}};

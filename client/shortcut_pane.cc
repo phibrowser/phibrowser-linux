@@ -54,6 +54,7 @@ constexpr NamedKey kNamedKeys[] = {
     {0xA4, "Alt"},  // menu bar on them), whichever side.
     {0xA5, "Alt"},
     {0x2A, "Print"},
+    {0x2C, "Print Screen"},
     {0x60, "Numpad 0"},
     {0x61, "Numpad 1"},
     {0x62, "Numpad 2"},
@@ -204,13 +205,33 @@ std::vector<SettingsShortcutConflict> ConflictsOf(const ShortcutTable& table,
   return conflicts;
 }
 
+// Whether command `id` has one of `system_keys`, over the same keys as its
+// conflicts.
+bool HasSystemConflict(const ShortcutTable& table,
+                       int id,
+                       const std::vector<PhiShellChord>& system_keys) {
+  for (const PhiShellChord chord : table.KeysOf(id)) {
+    if (!table.ClientReplacesChromiumBinding(chord, id) &&
+        std::any_of(system_keys.begin(), system_keys.end(),
+                    [chord](const PhiShellChord& key) {
+                      return key.vk == chord.vk &&
+                             key.modifiers == chord.modifiers;
+                    })) {
+      return true;
+    }
+  }
+  return false;
+}
+
 SettingsShortcutRow RowOf(const ShortcutTable& table,
                           int id,
-                          size_t space_count) {
+                          size_t space_count,
+                          const std::vector<PhiShellChord>& system_keys) {
   SettingsShortcutRow row;
   row.command_id = id;
   row.overridden = table.OverrideOf(id) != nullptr;
   row.conflicts = ConflictsOf(table, id, space_count);
+  row.system_conflict = HasSystemConflict(table, id, system_keys);
   const std::vector<PhiShellChord> chords = table.KeysOf(id);
   if (chords.empty()) {
     return row;
@@ -259,19 +280,21 @@ SettingsKeycap KeycapOf(PhiShellChord chord) {
 
 std::vector<SettingsShortcutGroup> BuildShortcutGroups(
     const ShortcutTable& table,
-    const std::vector<std::string>& space_names) {
+    const std::vector<std::string>& space_names,
+    const std::vector<PhiShellChord>& system_keys) {
   const size_t space_count = std::min(space_names.size(), kMaxSpaceRows);
   std::vector<SettingsShortcutGroup> groups;
   for (const GroupSpec& spec : Groups()) {
     SettingsShortcutGroup group;
     group.id = spec.id;
     for (int id : spec.commands) {
-      group.rows.push_back(RowOf(table, id, space_count));
+      group.rows.push_back(RowOf(table, id, space_count, system_keys));
     }
     if (group.id == "spaces") {
       for (size_t i = 0; i < space_count; ++i) {
-        SettingsShortcutRow row = RowOf(
-            table, kCommandIdSelectSpace0 + static_cast<int>(i), space_count);
+        SettingsShortcutRow row =
+            RowOf(table, kCommandIdSelectSpace0 + static_cast<int>(i),
+                  space_count, system_keys);
         row.space_name = space_names[i];
         group.rows.push_back(std::move(row));
       }

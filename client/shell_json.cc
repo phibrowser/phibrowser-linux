@@ -1693,6 +1693,9 @@ base::ListValue ShortcutsMember(
         }
         member.Set("conflicts", std::move(conflicts));
       }
+      if (row.system_conflict) {
+        member.Set("system_conflict", true);
+      }
       if (!row.space_name.empty()) {
         member.Set("space_name", row.space_name);
       }

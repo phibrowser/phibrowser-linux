@@ -605,6 +605,42 @@ TEST(ShortcutPaneTest, OwnersComeInIdOrderEachWithItsSharedKeys) {
             row->conflicts[0].keys);
 }
 
+// Mac ShortcutsViewModel.swift:324: a key of the system flags the row, and is
+// no line of its conflicts (ShortcutDetailSection.swift:46).
+TEST(ShortcutPaneTest, ARowWithAGnomeKeyIsFlagged) {
+  const ShortcutTable table(ExportRows());
+  // GNOME's defaults: <Control><Alt>Right, and F5 as a key the user chose.
+  const std::vector<SettingsShortcutGroup> groups =
+      BuildShortcutGroups(table, {"A"}, {{0x27, kC | kA}, {0x74, 0}});
+  std::vector<int> flagged;
+  for (const SettingsShortcutGroup& group : groups) {
+    for (const SettingsShortcutRow& row : group.rows) {
+      if (row.system_conflict) {
+        flagged.push_back(row.command_id);
+      }
+      EXPECT_TRUE(row.conflicts.empty()) << row.command_id;
+    }
+  }
+  // Reload by its alias F5, Next Space by its main key.
+  EXPECT_EQ((std::vector<int>{kCommandIdReload, kCommandIdNextSpace}), flagged);
+}
+
+// The key counts where the user put it, not at the row it left.
+TEST(ShortcutPaneTest, TheSystemFlagFollowsTheUsersKey) {
+  ShortcutTable table(ExportRows());
+  table.SetOverrides({{kCommandIdNextSpace, Custom('Y', kC | kA)},
+                      {kCommandIdNewTab, Custom(0x27, kC | kA)}});
+  const std::vector<SettingsShortcutGroup> groups =
+      BuildShortcutGroups(table, {}, {{0x27, kC | kA}});
+  ASSERT_NE(nullptr, RowOf(groups, kCommandIdNewTab));
+  EXPECT_TRUE(RowOf(groups, kCommandIdNewTab)->system_conflict);
+  EXPECT_FALSE(RowOf(groups, kCommandIdNextSpace)->system_conflict);
+}
+
+TEST(ShortcutPaneTest, ThePrintScreenKeyHasAName) {
+  EXPECT_EQ("Alt+Print Screen", ChordText({0x2C, kA}));
+}
+
 TEST(ShortcutPaneTest, TheReadOnlyListLeavesOutKeysTheClientTook) {
   const ShortcutTable table(ExportRows());
   const std::vector<SettingsReservedShortcut> lines =

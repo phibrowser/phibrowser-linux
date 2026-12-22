@@ -646,13 +646,8 @@ class SecondLaunchTest(unittest.TestCase):
             session.launch_again("http://x/", timeout=0.5)
 
 
-class DataCoreOverrideTest(unittest.TestCase):
-    """One start of a run can go on the old store (or on the data core in an
-    old-store run): data_core=False / True on launch and launch_again (a
-    first start on the old store, the next on the core, over one user data
-    directory). The data core is the default and PHI_LINUX_DATA_CORE=0 asks
-    for the old store. The run's
-    own environment is not changed."""
+class StartCase(unittest.TestCase):
+    """A session whose browser is a script that records its environment."""
 
     VARIABLE = verify_driver.DATA_CORE_VARIABLE
 
@@ -687,6 +682,15 @@ class DataCoreOverrideTest(unittest.TestCase):
     def recorded(self):
         with open(self.record, encoding="utf-8") as f:
             return f.read().splitlines()
+
+
+class DataCoreOverrideTest(StartCase):
+    """One start of a run can go on the old store (or on the data core in an
+    old-store run): data_core=False / True on launch and launch_again (a
+    first start on the old store, the next on the core, over one user data
+    directory). The data core is the default and PHI_LINUX_DATA_CORE=0 asks
+    for the old store. The run's
+    own environment is not changed."""
 
     def again(self, **kwargs):
         session = self.session('echo "[${%s-unset}]" >> %s\n'
@@ -726,6 +730,45 @@ class DataCoreOverrideTest(unittest.TestCase):
         with open(os.path.join(self.dir, "browser-1.command"),
                   encoding="utf-8") as f:
             self.assertFalse(f.read().startswith(self.VARIABLE))
+
+
+class LaunchEnvironmentTest(StartCase):
+    """launch(environment=...): variables of one start of the browser, set or
+    (None) removed, on top of the run's; the tool's own environment is not
+    changed."""
+
+    BODY = 'echo "[${PHI_TEST_A-unset}] [${PHI_TEST_B-unset}]" >> %s\nexit 1\n'
+
+    def launched(self, **kwargs):
+        session = self.session(self.BODY % self.record)
+        with self.assertRaisesRegex(StepFailed, "exited"):
+            session.launch(emoji_font=False, **kwargs)
+        with open(os.path.join(self.dir, "browser-0.command"),
+                  encoding="utf-8") as f:
+            return self.recorded(), f.read()
+
+    def test_a_value_is_set_and_none_removes(self):
+        with mock.patch.dict(os.environ, {"PHI_TEST_B": "outer"}):
+            lines, command = self.launched(
+                environment={"PHI_TEST_A": "a b", "PHI_TEST_B": None})
+            self.assertEqual("outer", os.environ["PHI_TEST_B"])
+        self.assertEqual(["[a b] [unset]"], lines)
+        self.assertTrue(command.startswith(
+            "env -u PHI_TEST_B PHI_TEST_A='a b' "), command)
+        self.assertNotIn("PHI_TEST_A", os.environ)
+
+    def test_without_it_the_start_has_the_runs_environment(self):
+        with mock.patch.dict(os.environ, {"PHI_TEST_B": "outer"}):
+            lines, command = self.launched()
+        self.assertEqual(["[unset] [outer]"], lines)
+        self.assertFalse(command.startswith("env "), command)
+
+    def test_it_goes_with_the_data_core_switch(self):
+        lines, command = self.launched(environment={"PHI_TEST_B": None},
+                                       data_core=False)
+        self.assertEqual(["[unset] [unset]"], lines)
+        self.assertTrue(command.startswith(
+            "env -u PHI_TEST_B %s=0 " % self.VARIABLE), command)
 
 
 class DataCoreRunTest(unittest.TestCase):

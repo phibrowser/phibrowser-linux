@@ -1074,6 +1074,8 @@ describe('the shared settings fixtures', () => {
     const state = parseSettingsState(TO_PAGE.get('state-shortcuts')!);
     const rows = state?.shortcuts.flatMap((group) => group.rows) ?? [];
     expect(rows.find((r) => r.commandId === 33002)?.conflicts).toEqual([]);
+    expect(rows.find((r) => r.commandId === 40004)?.systemConflict).toBe(false);
+    expect(rows.find((r) => r.commandId === 90010)?.systemConflict).toBe(true);
     expect(rows.find((r) => r.commandId === 40004)?.conflicts).toEqual([
       {
         commandId: 33002,
@@ -2177,7 +2179,15 @@ describe('parseSettingsState: shortcuts', () => {
     const groups = parseSettingsState(TO_PAGE.get('state-shortcuts')!)?.shortcuts;
     expect(groups?.map((group) => group.id)).toEqual(['edit', 'view', 'spaces']);
     expect(groups?.[0]?.rows).toEqual([
-      { commandId: 90020, key: null, aliases: [], overridden: false, conflicts: [], spaceName: '' },
+      {
+        commandId: 90020,
+        key: null,
+        aliases: [],
+        overridden: false,
+        conflicts: [],
+        systemConflict: false,
+        spaceName: '',
+      },
     ]);
     expect(groups?.[1]?.rows[0]).toEqual({
       commandId: 33002,
@@ -2185,6 +2195,7 @@ describe('parseSettingsState: shortcuts', () => {
       aliases: [{ vk: 116, ctrl: false, shift: false, alt: false, key: 'F5' }],
       overridden: false,
       conflicts: [],
+      systemConflict: false,
       spaceName: '',
     });
     expect(groups?.[1]?.rows[1]?.overridden).toBe(true);
@@ -2207,7 +2218,15 @@ describe('parseSettingsState: shortcuts', () => {
       {
         id: 'app',
         rows: [
-          { commandId: 2, key: R, aliases: [], overridden: false, conflicts: [], spaceName: '' },
+          {
+            commandId: 2,
+            key: R,
+            aliases: [],
+            overridden: false,
+            conflicts: [],
+            systemConflict: false,
+            spaceName: '',
+          },
         ],
       },
       { id: 'file', rows: [] },
@@ -2235,6 +2254,7 @@ describe('parseSettingsState: shortcuts', () => {
             aliases: [R],
             overridden: false,
             conflicts: [],
+            systemConflict: false,
             spaceName: '',
           },
         ],
@@ -2247,7 +2267,15 @@ describe('parseSettingsState: shortcuts', () => {
       {
         id: 'app',
         rows: [
-          { commandId: 4, key: null, aliases: [], overridden: false, conflicts: [], spaceName: '' },
+          {
+            commandId: 4,
+            key: null,
+            aliases: [],
+            overridden: false,
+            conflicts: [],
+            systemConflict: false,
+            spaceName: '',
+          },
         ],
       },
     ]);

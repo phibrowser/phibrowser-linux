@@ -4443,7 +4443,7 @@ LinuxShellController::ShortcutGroupsForSettings() const {
   for (const SpaceInfo& space : space_model_.listed()) {
     names.push_back(space.name);
   }
-  return BuildShortcutGroups(shortcuts_, names);
+  return BuildShortcutGroups(shortcuts_, names, system_shortcuts_());
 }
 
 std::vector<SettingsReservedShortcut>

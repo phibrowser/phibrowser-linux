@@ -45,6 +45,7 @@
 #include "client/downloads_ui.h"
 #include "client/extensions_ui.h"
 #include "client/feedback_ui.h"
+#include "client/gnome_shortcuts.h"
 #include "client/group_overview_ui.h"
 #include "client/history_page.h"
 #include "client/history_page_json.h"
@@ -180,6 +181,13 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // check which question a surface asks. Set before the first shell opens.
   void SetAnswersForTest(WindowAnswers (*answers_for)(Presents)) {
     answers_for_ = answers_for;
+  }
+
+  // Tests: the desktop's own shortcuts come from `read` instead of GNOME's
+  // settings.
+  void SetSystemShortcutsForTest(
+      std::function<std::vector<phi_framework::PhiShellChord>()> read) {
+    system_shortcuts_ = std::move(read);
   }
 
   // A profile was loaded (the host cannot create a shell before that): opens
@@ -2403,6 +2411,10 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // The keys: the defaults, the overrides and Chromium's table, read from
   // the host once before the first declaration.
   ShortcutTable shortcuts_;
+  // The keys of the desktop's own shortcuts now, for the Shortcuts pane's
+  // notice: GNOME's, or a test's (SetSystemShortcutsForTest).
+  std::function<std::vector<phi_framework::PhiShellChord>()> system_shortcuts_ =
+      [gnome = std::make_shared<GnomeShortcuts>()] { return gnome->Read(); };
   // Sends the reserved chords of `shortcuts_` and the extra shortcuts, the
   // whole set (each call replaces it).
   void DeclareReservedKeys();

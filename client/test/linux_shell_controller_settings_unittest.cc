@@ -227,6 +227,9 @@ class SettingsControllerTest : public testing::Test {
     controller_.SetSettings(&settings_);
     settings_.SetActions(&actions_);
     actions_.shell = &controller_;
+    // Not the shortcuts of the desktop the test runs on.
+    controller_.SetSystemShortcutsForTest(
+        [] { return std::vector<phi_framework::PhiShellChord>(); });
   }
   void TearDown() override { host_.RunTasks(); }
 
@@ -359,6 +362,29 @@ TEST_F(SettingsControllerTest, AChromiumCommandsNewKeyRunsNothingHere) {
   host_.RunTasks();
   EXPECT_TRUE(commands_.calls.empty());
   EXPECT_EQ(settings_.shell(), settings);
+}
+
+// The desktop's shortcuts are read at every state the settings window sends
+// (Mac rebuilds the inventory on appearance and on every change,
+// ShortcutsViewModel.swift:211-246).
+TEST_F(SettingsControllerTest, TheGroupsReadTheDesktopsShortcutsEachTime) {
+  std::vector<phi_framework::PhiShellChord> system = {{'T', kC}};
+  controller_.SetSystemShortcutsForTest([&system] { return system; });
+  const auto flagged = [this] {
+    std::vector<int> ids;
+    for (const SettingsShortcutGroup& group :
+         controller_.ShortcutGroupsForSettings()) {
+      for (const SettingsShortcutRow& row : group.rows) {
+        if (row.system_conflict) {
+          ids.push_back(row.command_id);
+        }
+      }
+    }
+    return ids;
+  };
+  EXPECT_EQ(flagged(), std::vector<int>{kCommandIdNewTab});
+  system = {{'N', kC}};
+  EXPECT_EQ(flagged(), std::vector<int>{kCommandIdNewWindow});
 }
 
 TEST_F(SettingsControllerTest, AnUnmappedKeyIsLeftToTheSettingsPage) {

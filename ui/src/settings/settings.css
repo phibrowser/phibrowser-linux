@@ -1980,6 +1980,7 @@ body {
  */
 .shortcuts-pane {
   --shortcut-warning: rgb(255 149 0);
+  --shortcut-system-warning: rgb(255 204 0);
 
   display: flex;
   height: 100%;
@@ -2127,6 +2128,7 @@ body {
 @media (prefers-color-scheme: dark) {
   .shortcuts-pane {
     --shortcut-warning: rgb(255 159 10);
+    --shortcut-system-warning: rgb(255 214 10);
   }
 }
 
@@ -2149,6 +2151,7 @@ body {
 }
 
 .shortcut-row-title {
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2165,7 +2168,8 @@ body {
   color: var(--muted);
 }
 
-.shortcut-conflict-mark {
+.shortcut-conflict-mark,
+.shortcut-system-mark {
   display: inline-flex;
   flex: none;
   margin-inline-start: 6px;
@@ -2175,6 +2179,12 @@ body {
   width: 12px;
   height: 12px;
   fill: var(--shortcut-warning);
+}
+
+/* A shortcut of the desktop's own: yellow, as Mac's system conflicts. */
+.shortcut-system-mark .shortcut-warning-icon,
+.shortcut-system-notice .shortcut-warning-icon {
+  fill: var(--shortcut-system-warning);
 }
 
 .shortcut-warning-sign {
@@ -2208,6 +2218,23 @@ body {
 
 .shortcut-chord {
   white-space: nowrap;
+}
+
+.shortcut-system-notice {
+  display: flex;
+  align-items: flex-start;
+  padding: 12px;
+  margin: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--shortcut-system-warning) 8%, transparent);
+  font-size: 12px;
+  color: var(--muted);
+  gap: 8px;
+}
+
+.shortcut-system-notice .shortcut-warning-icon {
+  flex: none;
+  margin-top: 2px;
 }
 
 .shortcut-conflicts {

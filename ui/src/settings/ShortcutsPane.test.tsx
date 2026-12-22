@@ -55,6 +55,7 @@ const row = (commandId: number, key: ShortcutKeycap | null, rest: Partial<Shortc
   aliases: [],
   overridden: false,
   conflicts: [],
+  systemConflict: false,
   spaceName: '',
   ...rest,
 });
@@ -909,6 +910,55 @@ describe('conflicts and the read-only section', () => {
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Conflicting Shortcuts' }));
     expect(titles()).toEqual(['New Tab', 'Reopen Closed Tab']);
     expect(filterButton().getAttribute('data-active')).toBe('true');
+  });
+
+  // Mac ShortcutsListSection.swift:97-110, ShortcutDetailSection.swift:30-46.
+  describe('a system shortcut', () => {
+    const MESSAGE = 'This shortcut conflicts with a GNOME system shortcut and may not work in Phi.';
+    const withSystem = withConflicts.map((g) => ({
+      ...g,
+      rows: g.rows.map((r) =>
+        r.commandId === 34014 || g.id === 'app' ? { ...r, systemConflict: true } : r,
+      ),
+    }));
+
+    it('marks the row, the message as its tooltip, beside the mark of a conflict', () => {
+      open({ shortcuts: withSystem });
+      const only = within(options()[0]!).getAllByRole('img');
+      expect(only.map((m) => m.getAttribute('title'))).toEqual([MESSAGE]);
+      expect(only[0]!.getAttribute('aria-label')).toBe(MESSAGE);
+      const both = within(options()[1]!).getAllByRole('img');
+      expect(both.map((m) => m.getAttribute('title'))).toEqual([
+        MESSAGE,
+        'Reopen Closed Tab, Quit Phi',
+      ]);
+      expect(within(options()[2]!).queryByRole('img', { name: MESSAGE })).toBeNull();
+    });
+
+    it('shows the notice between the description and the conflicts, without a button', () => {
+      open({ shortcuts: withSystem });
+      fireEvent.click(options()[1]!);
+      const parts = [
+        ...detail().querySelectorAll(
+          '.shortcut-detail-description, .shortcut-system-notice, .shortcut-conflicts',
+        ),
+      ];
+      expect(parts.map((p) => p.className)).toEqual([
+        'shortcut-detail-description',
+        'shortcut-system-notice',
+        'shortcut-conflicts',
+      ]);
+      expect(parts[1]!.textContent).toBe(MESSAGE);
+      expect(within(parts[1] as HTMLElement).queryByRole('button')).toBeNull();
+      fireEvent.click(options()[2]!);
+      expect(within(detail()).queryByText(MESSAGE)).toBeNull();
+    });
+
+    it('is a conflict of its own for the Conflicting filter', () => {
+      open({ shortcuts: withSystem });
+      choose('Conflicting Shortcuts');
+      expect(titles()).toEqual(['Settings', 'New Tab', 'Reopen Closed Tab']);
+    });
   });
 
   it('has no read-only item and no section while the client sends no line', () => {

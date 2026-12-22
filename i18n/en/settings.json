@@ -544,6 +544,7 @@
   "linux.settings.shortcuts.detail.recordingHelp": "Press Escape to cancel, or Backspace to remove the shortcut.",
   "linux.settings.shortcuts.recording.unsupported": "Use a modifier key. Letters and symbols require Ctrl or Alt.",
   "linux.settings.shortcuts.recording.escapeModifiers": "Escape shortcuts require Ctrl.",
+  "linux.settings.shortcuts.conflict.systemMessage": "This shortcut conflicts with a GNOME system shortcut and may not work in Phi.",
   "settings.shortcuts.recording.dismiss": "Dismiss",
   "settings.shortcuts.persistence.saveFailed": "The change could not be saved. Your previous shortcuts are still active. Try the change again.",
   "settings.shortcuts.persistence.dismiss": "Dismiss",

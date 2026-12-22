@@ -37,6 +37,7 @@ const row = (commandId: number, key: ShortcutKeycap | null, rest: Partial<Shortc
   aliases: [],
   overridden: false,
   conflicts: [],
+  systemConflict: false,
   spaceName: '',
   ...rest,
 });
@@ -329,6 +330,14 @@ describe('the conflicts of a row', () => {
     const listed = listedGroups(groups);
     expect(titles(visibleGroups(listed, { kind: 'conflicting' }, ''))).toEqual(['New Tab']);
     expect(titles(visibleGroups(listed, { kind: 'conflicting' }, 'reopen'))).toEqual([]);
+  });
+
+  // Mac ShortcutsViewModel.swift:788-790.
+  it('counts a system shortcut for the Conflicting filter', () => {
+    const listed = listedGroups([
+      { id: 'file', rows: [{ ...NEW_TAB, systemConflict: true }, REOPEN] },
+    ]);
+    expect(titles(visibleGroups(listed, { kind: 'conflicting' }, ''))).toEqual(['New Tab']);
   });
 });
 

@@ -2004,6 +2004,19 @@ TEST(ShellJsonTest,
       Member(state, "shortcuts_reserved")));
 }
 
+TEST(ShellJsonTest, ASystemConflictIsWrittenOnlyWhileTrue) {
+  SettingsView view;
+  SettingsShortcutRow row;
+  row.command_id = 34000;
+  view.shortcuts = {{"file", {row}}};
+  EXPECT_EQ(MakeSettingsState(view).find("system_conflict"), std::string::npos);
+  view.shortcuts[0].rows[0].system_conflict = true;
+  EXPECT_TRUE(JsonEq(
+      R"([{"id":"file","rows":[{"command_id":34000,"key":null,"aliases":[],)"
+      R"("overridden":false,"system_conflict":true}]}])",
+      Member(MakeSettingsState(view), "shortcuts")));
+}
+
 TEST(ShellJsonTest, DropsAMalformedShortcutChange) {
   SettingsMessage m;
   for (const char* json : {

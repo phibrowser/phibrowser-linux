@@ -588,7 +588,9 @@ export function visibleGroups(
     const rows = group.rows.filter(
       (listed) =>
         (filter.kind !== 'customized' || listed.row.overridden) &&
-        (filter.kind !== 'conflicting' || listed.conflicts.length > 0) &&
+        (filter.kind !== 'conflicting' ||
+          listed.row.systemConflict ||
+          listed.conflicts.length > 0) &&
         matches(listed.entry, text, terms),
     );
     if (rows.length > 0) visible.push({ ...group, rows });

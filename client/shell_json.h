@@ -973,6 +973,8 @@ struct SettingsShortcutRow {
   std::vector<SettingsKeycap> aliases;
   bool overridden = false;
   std::vector<SettingsShortcutConflict> conflicts;
+  // One of its keys is also a shortcut of the desktop (GNOME).
+  bool system_conflict = false;
   std::string space_name;
 
   bool operator==(const SettingsShortcutRow&) const = default;

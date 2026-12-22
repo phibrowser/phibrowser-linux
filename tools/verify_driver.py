@@ -1237,12 +1237,15 @@ class Session:
         return dict(env, **{DATA_CORE_VARIABLE: OLD_STORE_VALUE}), (), \
             "%s=%s " % (DATA_CORE_VARIABLE, OLD_STORE_VALUE)
 
-    def launch(self, *arguments, emoji_font=True, data_core=None):
+    def launch(self, *arguments, emoji_font=True, data_core=None,
+               environment=None):
         """Starts the browser on the scenario's user data directory (fresh
         at the first launch, kept for a restart) and waits until its
         DevTools port answers. |emoji_font|: see _browser_env.
         |data_core|: see _data_core_env (a start on the old store in a
-        data-core run); the command file shows it."""
+        data-core run); the command file shows it. |environment|: variables
+        for this start alone, set on top of the browser's environment, or
+        removed where the value is None; the command file shows them."""
         if self.browser_running():
             raise Blocked("the browser of this scenario is still running")
         self._pin_layout_mode()
@@ -1257,6 +1260,16 @@ class Session:
             ["--remote-debugging-port=0"] + list(arguments))
         env, unset, prefix = self._data_core_env(
             self._browser_env(emoji_font), data_core)
+        if environment:
+            chosen = {k: v for k, v in environment.items() if v is not None}
+            removed = tuple(k for k in environment if k not in chosen)
+            env.update(chosen)
+            unset += removed
+            prefix = "env %s%s%s" % (
+                "".join("-u %s " % name for name in removed),
+                prefix.removeprefix("env "),
+                "".join("%s=%s " % (name, shlex.quote(value))
+                        for name, value in chosen.items()))
         with open(os.path.join(self._recorder.log_dir, name + ".command"),
                   "w", encoding="utf-8") as f:
             f.write(prefix + " ".join(command) + "\n")

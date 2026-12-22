@@ -395,6 +395,7 @@
   "linux.settings.shortcuts.detail.recordingHelp": "Linux text: Mac's (ShortcutRecordingSection.swift:72) names Delete. Shown under the key while it is recorded.",
   "linux.settings.shortcuts.recording.unsupported": "Linux text: Mac's (ShortcutsViewModel.swift:433) names Command, Control and Option. Shown while recording when the key pressed cannot be a shortcut.",
   "linux.settings.shortcuts.recording.escapeModifiers": "Linux text: Mac's (ShortcutsViewModel.swift:432) names Command and Control. Shown for Escape with only Shift or Alt.",
+  "linux.settings.shortcuts.conflict.systemMessage": "Linux text: Mac's (ShortcutsViewModel.swift:808-810, settings.shortcuts.conflict.systemMessage) names macOS. A row's yellow warning mark (its tooltip) and the notice in the row's detail when one of its keys is also a shortcut of GNOME; informational only.",
   "settings.shortcuts.recording.dismiss": "Mac Preferences/Shortcuts/ShortcutsStatusSection.swift:46 (phibrowser-mac dev 6ca1513e). Hides the message about the key pressed.",
   "settings.shortcuts.persistence.saveFailed": "Mac Preferences/Shortcuts/ShortcutsViewModel.swift:43 (phibrowser-mac dev 6ca1513e).",
   "settings.shortcuts.persistence.dismiss": "Mac Preferences/Shortcuts/ShortcutsStatusSection.swift:38 (phibrowser-mac dev 6ca1513e). Hides the save failure.",

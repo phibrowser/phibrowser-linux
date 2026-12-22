@@ -90,6 +90,7 @@
           },
           "aliases": [],
           "overridden": false,
+          "system_conflict": true,
           "space_name": "Work"
         }
       ]

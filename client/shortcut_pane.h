@@ -35,10 +35,13 @@ std::string KeyText(const ShortcutTable& table, int command_id);
 // Mac's groups in its order, without Kiosk & Peek and Help. Each group's
 // rows are the commands of that group; the Space rows follow the
 // two Space-switching rows, one for each of the first nine listed Spaces
-// (`space_names`, in the order the Spaces are listed).
+// (`space_names`, in the order the Spaces are listed). A row with a key among
+// `system_keys`, the desktop's own shortcuts, says so (Mac hasSystemConflict,
+// ShortcutsViewModel.swift:324).
 std::vector<SettingsShortcutGroup> BuildShortcutGroups(
     const ShortcutTable& table,
-    const std::vector<std::string>& space_names);
+    const std::vector<std::string>& space_names,
+    const std::vector<phi_framework::PhiShellChord>& system_keys = {});
 
 // The Shortcuts pane's read-only section: the commands that have no row but
 // keys that run them (ShortcutTable::ReadOnlyBindings), each with its keys as

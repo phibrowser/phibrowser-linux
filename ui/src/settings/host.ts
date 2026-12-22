@@ -221,6 +221,8 @@ export interface ShortcutRow {
   readonly overridden: boolean;
   /** The other commands that have one of its keys, by command id. */
   readonly conflicts: readonly ShortcutConflict[];
+  /** One of its keys is also a shortcut of the desktop (GNOME). */
+  readonly systemConflict: boolean;
   /** On a "Go to Space" row, the Space's name; "" on any other. */
   readonly spaceName: string;
 }
