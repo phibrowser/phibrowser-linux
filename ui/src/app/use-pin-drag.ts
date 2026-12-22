@@ -49,19 +49,26 @@ type Places = readonly (PinnedCell | null)[];
  * The grid as the source of a cell's drag and as the target of one or of a tab
  * row's (HTML5 drag and drop; `region` is the element that takes it, `width`
  * what its layout is worked out for): the places in the order to show, their
- * layout, and the cell whose slot is to be empty. The other cells make way as
- * the pointer passes over them. A dragged cell leaving the grid keeps the
+ * layout, the cell whose slot is to be empty, and where a tab row's drag stands
+ * with the grid (over it, or dropped on it and not answered by a slice yet).
+ * The other cells make way as the pointer passes over them. A dragged cell leaving the grid keeps the
  * order shown; a dragged tab's slot closes (Mac
  * PinnedTabViewController.swift:1736-1753). Only the grid's own drop acts, by
  * one `pin_move` or `tab_pin`: a web page that accepts the drag makes dragend
- * say "move" as well.
+ * say "move" as well. With no cell the place is always the first and there is
+ * no slot: the drop zone is shown instead (use-empty-pin-zone.ts).
  */
 export function usePinDrag(
   client: ClientStore,
   region: RefObject<HTMLElement | null>,
   items: readonly PinnedCell[],
   width: number,
-): { readonly places: Places; readonly layout: PinnedLayout; readonly hidden: string | null } {
+): {
+  readonly places: Places;
+  readonly layout: PinnedLayout;
+  readonly hidden: string | null;
+  readonly tabDrag: 'over' | 'dropped' | null;
+} {
   // Where the drag in progress would land, null before it was over a place.
   const place = useRef<number | null>(null);
   // The dragged cell until its dragend, and the frame that empties its slot.
@@ -79,6 +86,12 @@ export function usePinDrag(
   const layout = useMemo(() => pinnedLayout(width, places.length), [width, places.length]);
 
   useLayoutEffect(() => {
+    if (items.length === 0 && latest.current.items.length > 0) {
+      // The last cell left, and the grid's box with it: no dragleave tells
+      // that the pointer is no longer over it.
+      place.current = null;
+      setPreview(null);
+    }
     latest.current = { items, width };
     // The dragged cell left the grid (unpinned elsewhere): the drag ends there;
     // no dragend comes from an element that is gone.
@@ -129,10 +142,16 @@ export function usePinDrag(
       if (!dragged || !event.dataTransfer) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
-      const box = node.querySelector('.pin-grid')?.getBoundingClientRect();
-      if (!box) return;
       const now = latest.current;
       const isTab = dragged.kind === 'tab';
+      if (isTab && now.items.length === 0) {
+        if (place.current !== null) return;
+        place.current = 0;
+        setPreview({ guid: null, index: 0 });
+        return;
+      }
+      const box = node.querySelector('.pin-grid')?.getBoundingClientRect();
+      if (!box) return;
       // The places shown: a dragged tab's slot is one more than the cells.
       const count = now.items.length + (isTab && place.current !== null ? 1 : 0);
       const target = pinTarget(
@@ -227,5 +246,11 @@ export function usePinDrag(
     }
   }, [region, places, layout, previewing]);
 
-  return { places, layout, hidden: previewing && preview.away ? preview.guid : emptied };
+  const tabDrag =
+    !previewing || preview.guid !== null
+      ? null
+      : preview.dropped === undefined
+        ? 'over'
+        : 'dropped';
+  return { places, layout, hidden: previewing && preview.away ? preview.guid : emptied, tabDrag };
 }

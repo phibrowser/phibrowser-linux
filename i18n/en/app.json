@@ -16,6 +16,7 @@
   "sidebar.spacesOverflowButtonTooltip": "More Spaces",
   "linux.app.pinnedGrid.regionName": "Pinned tabs",
   "linux.app.pinnedGrid.unnamedTab": "Pinned tab",
+  "sidebar.pinnedTabs.emptyHint": "Drag tabs here or pin them from the tab list",
   "linux.app.extensionShelf.regionName": "Pinned extensions",
   "sidebar.createSpace.colorPicker.label": "Color",
   "linux.app.createSpace.failedMessage": "Could not create the Space.",

@@ -524,3 +524,27 @@ export function SidebarToggleIcon() {
     </svg>
   );
 }
+
+/**
+ * The empty pinned zone's star in a circle, 32 square with a thin line (Mac's
+ * system symbol star.circle at 32 pt light, PinnedTabViewController.swift:266-270;
+ * drawn here, no Apple asset).
+ */
+export function StarCircleIcon() {
+  return (
+    <svg
+      width={32}
+      height={32}
+      viewBox="0 0 32 32"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle cx="16" cy="16" r="14.5" />
+      <path d="M16 8.5L17.7 13.7L23.1 13.7L18.7 16.9L20.4 22.1L16 18.9L11.6 22.1L13.3 16.9L8.9 13.7L14.3 13.7Z" />
+    </svg>
+  );
+}

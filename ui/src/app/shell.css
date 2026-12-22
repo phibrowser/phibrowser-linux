@@ -880,7 +880,7 @@ body {
 /*
  * The pinned grid (Mac PinnedTabLayout.swift, PinnedTabItem.swift:
  * 29 section 1): the region's height comes from the layout (inline), 0 and
- * hidden without a pinned tab.
+ * hidden without a pinned tab, unless a tab's drag opened the drop zone there.
  */
 .pinned {
   position: relative;
@@ -890,6 +890,43 @@ body {
 
 .pinned[data-empty] {
   display: none;
+}
+
+/* The drop zone in the empty grid's place while a tab is dragged (Mac
+ * PinnedTabViewController.swift:260-298, :379-383): the hint in its middle, 16
+ * in from the sidebar's edges, 8 of them the sidebar's padding. */
+.pin-zone {
+  display: grid;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 0 8px;
+  align-items: center;
+}
+
+.pin-zone-hint {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+  cursor: default;
+  user-select: none;
+}
+
+.pin-zone-hint svg {
+  flex: none;
+  color: var(--tertiary);
+}
+
+/* The drag is over the zone: Mac takes the system's selection colour at 0.4
+ * (:1896), which there is none of here: the Space's accent instead. */
+.pin-zone[data-over] .pin-zone-hint {
+  background: color-mix(in srgb, var(--space-accent) 40%, transparent);
 }
 
 .pin-grid {

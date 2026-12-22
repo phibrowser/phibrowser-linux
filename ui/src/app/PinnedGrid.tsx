@@ -6,7 +6,7 @@ import type { ClientStore, PinnedCell } from '../bridge';
 import { AgentBadge } from './AgentBadge';
 import { useStoredEmojiListed } from './emoji-catalog';
 import { emojiIdOf } from './emoji-value';
-import { GlobeIcon } from './icons';
+import { GlobeIcon, StarCircleIcon } from './icons';
 import { PhiDefaultIcon } from './PhiDefaultIcon';
 import { usesPhiDefaultIcon } from './phi-default-icon';
 import { PhiIcon } from './PhiIcon';
@@ -14,11 +14,14 @@ import { keepPageKeyboard } from './press-keyboard';
 import { PIN_EDGE, PIN_PAD_BOTTOM, PIN_PAD_TOP } from './pinned-layout';
 import { t } from './i18n';
 import { OpenDot } from './OpenDot';
+import { EMPTY_ZONE_HEIGHT, useEmptyPinZone } from './use-empty-pin-zone';
 import { usePinDrag } from './use-pin-drag';
 import { useTabIndicators } from './use-tab-indicators';
 
 /** The width the layout assumes before the region has been measured. */
 const DEFAULT_WIDTH = 240;
+/** The gap between the sidebar's parts (shell.css .sidebar). */
+const SIDEBAR_GAP = 8;
 const NO_CELLS: readonly PinnedCell[] = [];
 
 /**
@@ -124,7 +127,8 @@ interface PinnedGridProps {
  * The pinned grid (Mac PinnedTabViewController / PinnedTabItem, PinnedTabLayout:
  * 29 section 1): square cells of one 18 icon each, no title, no close button,
  * a press acts on mouse down, a double click goes back to the saved URL. With
- * no pinned tab there is no region at all.
+ * no pinned tab there is no region at all, but for the drop zone that a tab
+ * row's drag opens in its place.
  */
 export function PinnedGrid({ client, inert }: PinnedGridProps) {
   const pinned = useSyncExternalStore(client.subscribe, () => client.getState().pinned);
@@ -185,30 +189,51 @@ export function PinnedGrid({ client, inert }: PinnedGridProps) {
     [client],
   );
 
-  const { places, layout, hidden } = usePinDrag(client, region, items, width || DEFAULT_WIDTH);
+  const { places, layout, hidden, tabDrag } = usePinDrag(
+    client,
+    region,
+    items,
+    width || DEFAULT_WIDTH,
+  );
+  // Before the first slice nobody knows whether anything is pinned.
+  const zoneOpen = useEmptyPinZone(region, pinned !== undefined && !hasCells);
+  // After a drop it stays until the client's slice says what is pinned, so
+  // that the list does not move up and down again before the cell appears.
+  const zone = !hasCells && (zoneOpen || tabDrag === 'dropped');
 
   return (
     <section
       ref={region}
       className="pinned"
       aria-label={t('linux.app.pinnedGrid.regionName')}
-      data-empty={items.length === 0 ? 'true' : undefined}
+      data-empty={hasCells || zone ? undefined : 'true'}
       inert={inert}
       // The sidebar's 8 px gaps put the grid 8 from its neighbours, as Mac's 5 + 3
       // and 6 + 2 do; the region takes 5 and 6 of them as padding, without moving
       // a row, so that a drop just above or below the rows still lands in the
       // grid (Mac PinnedTabViewController.swift:11-17).
       style={
-        items.length === 0
-          ? { height: 0 }
-          : {
+        hasCells
+          ? {
               height: layout.height,
               paddingTop: PIN_PAD_TOP,
               marginTop: -PIN_PAD_TOP,
               marginBottom: -PIN_PAD_BOTTOM,
             }
+          : zone
+            ? // From where the tab area began, which moves down by just this.
+              { height: EMPTY_ZONE_HEIGHT, marginBottom: -SIDEBAR_GAP }
+            : { height: 0 }
       }
     >
+      {zone ? (
+        <div className="pin-zone" data-over={tabDrag === 'over' ? 'true' : undefined}>
+          <div className="pin-zone-hint">
+            <StarCircleIcon />
+            <span>{t('sidebar.pinnedTabs.emptyHint')}</span>
+          </div>
+        </div>
+      ) : null}
       <div
         className="pin-grid"
         style={{

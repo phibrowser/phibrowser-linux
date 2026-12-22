@@ -16,6 +16,7 @@
   "sidebar.spacesOverflowButtonTooltip": "Mac SpacesStripRowView.swift:1468.",
   "linux.app.pinnedGrid.regionName": "Linux's own accessible name. Translation source key: sync.pairing.kind.pinnedTabs.",
   "linux.app.pinnedGrid.unnamedTab": "Linux's own: a pinned tab with neither title nor address.",
+  "sidebar.pinnedTabs.emptyHint": "Mac PinnedTabViewController.swift:274: the drop zone shown while a tab is dragged and no tab is pinned.",
   "linux.app.extensionShelf.regionName": "Linux's own accessible name.",
   "sidebar.createSpace.colorPicker.label": "Mac CreateSpacePanel.swift:295-297.",
   "linux.app.createSpace.failedMessage": "No Mac counterpart: Mac only logs a failed create (LocalStore+Space.swift:73-88); Linux says so on the form.",
