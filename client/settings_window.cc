@@ -287,6 +287,9 @@ void SettingsWindow::Send() {
     }
     view.default_space = actions_->DefaultSpaceId();
     view.shortcuts = actions_->ShortcutGroups();
+    // Read every time: Mac re-reads it at each change (ShortcutsViewModel
+    // .swift:221-230).
+    view.shortcuts_load_failed = actions_->ShortcutsLoadFailed();
     view.pin_scope = PinScopeName(actions_->PinScope());
     view.developer_mode = actions_->DeveloperMode();
     view.double_click_close = actions_->DoubleClickToCloseTabs();
@@ -758,6 +761,12 @@ void SettingsWindow::OnPageMessage(phi_framework::ShellId shell,
     case SettingsMessage::Type::kSyncCleanupRetry:
       intent = Intent::kSyncCleanupRetry;
       break;
+    case SettingsMessage::Type::kShortcutsResetAll:
+      intent = Intent::kShortcutsResetAll;
+      break;
+    case SettingsMessage::Type::kShortcutsRetry:
+      intent = Intent::kShortcutsRetry;
+      break;
     case SettingsMessage::Type::kSyncRequestApprove:
     case SettingsMessage::Type::kSyncRequestDeny:
       // The request's id travels as `request`, the code its
@@ -1056,6 +1065,16 @@ void SettingsWindow::RunPosted(void* context) {
     case Intent::kSetShortcut:
       if (window->actions_) {
         window->actions_->SetShortcut(posted->command_id, posted->shortcut);
+      }
+      break;
+    case Intent::kShortcutsResetAll:
+      if (window->actions_) {
+        window->actions_->ResetAllShortcuts();
+      }
+      break;
+    case Intent::kShortcutsRetry:
+      if (window->actions_) {
+        window->actions_->RetryShortcuts();
       }
       break;
     case Intent::kRenameProfile:

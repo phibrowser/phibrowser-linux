@@ -367,6 +367,151 @@ TEST_F(ClientDelegateShortcutWriteTest, AFailedWriteIsToldAndChangesNothing) {
   EXPECT_FALSE(Reserved(host_, kVkF9));
 }
 
+// A list that names one command twice: the file cannot be read.
+constexpr char kTwiceNamed[] =
+    R"([{"commandId":34014,"key":null},{"commandId":34014,"key":null}])";
+
+// Reset All to Defaults and Retry, and what the pane shows while the file
+// cannot be read.
+class ClientDelegateShortcutRecoveryTest
+    : public ClientDelegateShortcutWriteTest {
+ protected:
+  void ResetAll() { Send(R"({"v":1,"type":"set_shortcuts_reset_all"})"); }
+  void Retry() { Send(R"({"v":1,"type":"set_shortcuts_retry"})"); }
+  void Put(const std::string& text) {
+    fs::create_directories(File().parent_path());
+    std::ofstream(File(), std::ios::binary | std::ios::trunc) << text;
+  }
+  std::string LoadFailed() const {
+    return Member(host_.posts.back().json, "shortcuts_load_failed");
+  }
+  std::vector<fs::path> Recoveries() const {
+    std::vector<fs::path> found;
+    for (const auto& entry : fs::directory_iterator(File().parent_path())) {
+      if (entry.path().filename().string().rfind("CustomShortcuts.recovery-",
+                                                 0) == 0) {
+        found.push_back(entry.path());
+      }
+    }
+    return found;
+  }
+  static std::string Read(const fs::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(in)),
+                       std::istreambuf_iterator<char>());
+  }
+};
+
+TEST_F(ClientDelegateShortcutRecoveryTest,
+       ResetAllOnAGoodFileWritesAnEmptyList) {
+  Record(kCommandIdNewTab, kVkF9, "c");
+  ASSERT_TRUE(Reserved(host_, kVkF9));
+  const size_t posts = host_.posts.size();
+  ResetAll();
+  EXPECT_TRUE(JsonEq("[]", Saved()));
+  EXPECT_TRUE(Recoveries().empty());
+  EXPECT_TRUE(Reserved(host_, kVkT));
+  EXPECT_FALSE(Reserved(host_, kVkF9));
+  EXPECT_EQ(host_.posts.size(), posts + 1);
+  EXPECT_EQ(LoadFailed(), "(absent)");
+}
+
+TEST_F(ClientDelegateShortcutRecoveryTest,
+       ARetryOfAStillBrokenFileKeepsTheLine) {
+  Put(kTwiceNamed);
+  testing::internal::CaptureStderr();
+  const size_t posts = host_.posts.size();
+  Retry();
+  const std::string log = testing::internal::GetCapturedStderr();
+  EXPECT_NE(std::string::npos, log.find("[PhiClient] custom shortcuts")) << log;
+  EXPECT_EQ(std::string::npos, log.find("34014")) << "no file contents";
+  EXPECT_EQ(host_.posts.size(), posts + 1);
+  EXPECT_EQ(LoadFailed(), "true");
+  EXPECT_TRUE(Reserved(host_, kVkT));
+  testing::internal::CaptureStderr();
+  Retry();
+  testing::internal::GetCapturedStderr();
+  EXPECT_EQ(host_.posts.size(), posts + 2);
+  EXPECT_EQ(LoadFailed(), "true");
+  EXPECT_EQ(Saved(), kTwiceNamed);
+}
+
+TEST_F(ClientDelegateShortcutRecoveryTest, ARetryOfAFixedFileTakesItsKeys) {
+  Put(kTwiceNamed);
+  testing::internal::CaptureStderr();
+  Retry();
+  testing::internal::GetCapturedStderr();
+  ASSERT_EQ(LoadFailed(), "true");
+  Put(kNewTabOnF9);
+  Retry();
+  EXPECT_EQ(LoadFailed(), "(absent)");
+  EXPECT_TRUE(Reserved(host_, kVkF9));
+  EXPECT_FALSE(Reserved(host_, kVkT));
+}
+
+TEST_F(ClientDelegateShortcutRecoveryTest,
+       ResetAllKeepsACopyOfAFileThatFailed) {
+  Put(kTwiceNamed);
+  testing::internal::CaptureStderr();
+  Retry();
+  testing::internal::GetCapturedStderr();
+  ASSERT_EQ(LoadFailed(), "true");
+  ResetAll();
+  EXPECT_TRUE(JsonEq("[]", Saved()));
+  const std::vector<fs::path> copies = Recoveries();
+  ASSERT_EQ(copies.size(), 1u);
+  EXPECT_EQ(Read(copies[0]), kTwiceNamed);
+  EXPECT_EQ(LoadFailed(), "(absent)");
+  EXPECT_EQ(Member(host_.posts.back().json, "shortcut_save_failed"),
+            "(absent)");
+  EXPECT_TRUE(Reserved(host_, kVkT));
+}
+
+TEST_F(ClientDelegateShortcutRecoveryTest, WithoutTheCopyNothingIsWritten) {
+  Put(kTwiceNamed);
+  testing::internal::CaptureStderr();
+  Retry();
+  testing::internal::GetCapturedStderr();
+  // No new file can be made beside it.
+  fs::permissions(File().parent_path(),
+                  fs::perms::owner_read | fs::perms::owner_exec);
+  ResetAll();
+  fs::permissions(File().parent_path(), fs::perms::owner_all);
+  EXPECT_EQ(Saved(), kTwiceNamed);
+  EXPECT_TRUE(Recoveries().empty());
+  EXPECT_EQ(LoadFailed(), "true");
+  EXPECT_EQ(Member(host_.posts.back().json, "shortcut_save_failed"),
+            "(absent)");
+}
+
+TEST_F(ClientDelegateShortcutRecoveryTest,
+       AFailedResetOfAGoodFileIsToldAndKeepsTheKeys) {
+  Record(kCommandIdNewTab, kVkF9, "c");
+  fs::remove(File());
+  fs::create_directories(File() / "in-the-way");
+  ResetAll();
+  EXPECT_TRUE(
+      JsonEq("true", Member(host_.posts.back().json, "shortcut_save_failed")));
+  EXPECT_EQ(LoadFailed(), "(absent)");
+  EXPECT_TRUE(Reserved(host_, kVkF9));
+  EXPECT_FALSE(Reserved(host_, kVkT));
+}
+
+// A single Reset while the file cannot be read shows the load line, not the
+// save line (the write is refused for the file's sake).
+TEST_F(ClientDelegateShortcutRecoveryTest,
+       ARefusedWriteOfAnUnreadableFileIsNoSaveFailure) {
+  Put(kTwiceNamed);
+  testing::internal::CaptureStderr();
+  Retry();
+  testing::internal::GetCapturedStderr();
+  Reset(kCommandIdNewTab);
+  EXPECT_EQ(Member(host_.posts.back().json, "shortcut_save_failed"),
+            "(absent)");
+  EXPECT_EQ(LoadFailed(), "true");
+  EXPECT_EQ(Saved(), kTwiceNamed);
+}
+
 // Needs sign-in, which a build without it (PHI_OSS_BUILD) does not have.
 #if !defined(PHI_OSS_BUILD)
 // Each account has its own file: signing in brings the account's keys and
@@ -407,6 +552,69 @@ TEST_F(ClientDelegateShortcutsTest, AccountsHaveTheirOwnFiles) {
   delegate.access()->SignOut();
   EXPECT_TRUE(Reserved(host, kVkF9));
   EXPECT_FALSE(Reserved(host, kVkF10));
+  delegate.SetShell(nullptr);
+  host.RunTasks();
+}
+// Reset All and Retry act on the open account's file, not the guest's.
+TEST_F(ClientDelegateShortcutsTest, ResetAllAndRetryActOnTheOpenAccountsFile) {
+  WriteFile("Phi/CustomShortcuts.json", kNewTabOnF9);
+  WriteFile("Phi/users/auth0_abc/CustomShortcuts.json", kTwiceNamed);
+  FakeSecrets secrets;
+  StoredSession session;
+  session.refresh_token = "RT";
+  session.user.sub = "auth0|abc";
+  secrets.values["PhiAuth"] = EncodeStoredSession(session);
+  OpenGlobalPreferences(root_.string())
+      ->SetLoginPhase("auth0|abc", kLoginPhaseDone);
+  FakeHttp http;
+  AuthSession auth(ProductionAuthConfig(), &http, &secrets,
+                   TokenStorage::kCryptohome,
+                   [](size_t n) { return std::string(n, 'x'); });
+  http.Answer(FakeHttp::Ok(R"({"access_token":"AT"})"));
+  FakeShellHost host;
+  LinuxShellController shell(&host, &NoResource, 10, 1);
+  SettingsWindow settings(&host);
+  ClientDelegate delegate;
+  SilentPort port;
+  FakeContentBlockingBackend content_blocking;
+  delegate.SetContentBlockingBackendForTest(&content_blocking);
+  delegate.SetFrameworkPortForTest(&port);
+  delegate.SetSpaceSourceOpenerForTest(&NewSource);
+  FakeInstanceHost instances;
+  delegate.SetInstanceHostForTest(&instances);
+  delegate.EnableSpaces();
+  delegate.SetShell(&shell);
+  shell.SetSettings(&settings);
+  delegate.SetSettingsWindow(&settings);
+  delegate.SetAuthSession(&auth);
+  delegate.EnableAccess({"chrome"});
+  delegate.OnFrameworkReady(FakeFramework(), root_.c_str());
+  delegate.OnProfileLoaded("Default");
+  ASSERT_EQ(Access::kSignedIn, delegate.access()->access());
+  settings.Open();
+  settings.OnPageReady(settings.shell());
+  const auto send = [&](const char* message) {
+    settings.OnPageMessage(settings.shell(), message);
+    host.RunTasks();
+  };
+  // The account's file cannot be read; the guest's is good.
+  EXPECT_TRUE(
+      JsonEq("true", Member(host.posts.back().json, "shortcuts_load_failed")));
+  send(R"({"v":1,"type":"set_shortcuts_reset_all"})");
+  EXPECT_EQ(Member(host.posts.back().json, "shortcuts_load_failed"),
+            "(absent)");
+  const auto read = [&](const std::string& relative) {
+    std::ifstream in(root_ / relative, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(in)),
+                       std::istreambuf_iterator<char>());
+  };
+  EXPECT_TRUE(JsonEq("[]", read("Phi/users/auth0_abc/CustomShortcuts.json")));
+  EXPECT_EQ(read("Phi/CustomShortcuts.json"), kNewTabOnF9);
+  // Retry reads the account's file again, not the guest's.
+  WriteFile("Phi/users/auth0_abc/CustomShortcuts.json", kNewTabOnF10);
+  send(R"({"v":1,"type":"set_shortcuts_retry"})");
+  EXPECT_TRUE(Reserved(host, kVkF10));
+  EXPECT_FALSE(Reserved(host, kVkF9));
   delegate.SetShell(nullptr);
   host.RunTasks();
 }

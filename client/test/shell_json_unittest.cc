@@ -1892,6 +1892,25 @@ TEST(ShellJsonTest, ParsesAShortcutChange) {
   EXPECT_EQ(m.command_id, 40010);
 }
 
+TEST(ShellJsonTest, ParsesTheShortcutsResetAllAndRetryMessages) {
+  SettingsMessage m;
+  ASSERT_TRUE(
+      ParseSettingsMessage(R"({"v":1,"type":"set_shortcuts_reset_all"})", &m));
+  EXPECT_EQ(m.type, SettingsMessage::Type::kShortcutsResetAll);
+  ASSERT_TRUE(
+      ParseSettingsMessage(R"({"v":1,"type":"set_shortcuts_retry"})", &m));
+  EXPECT_EQ(m.type, SettingsMessage::Type::kShortcutsRetry);
+}
+
+TEST(ShellJsonTest, TheShortcutsLoadFailureIsWrittenOnlyWhileTrue) {
+  SettingsView view;
+  EXPECT_EQ(Member(MakeSettingsState(view), "shortcuts_load_failed"),
+            "(absent)");
+  view.shortcuts_load_failed = true;
+  EXPECT_TRUE(
+      JsonEq("true", Member(MakeSettingsState(view), "shortcuts_load_failed")));
+}
+
 TEST(ShellJsonTest, DropsAMalformedShortcutChange) {
   SettingsMessage m;
   for (const char* json : {

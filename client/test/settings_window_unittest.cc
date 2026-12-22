@@ -291,6 +291,9 @@ class FakeSettingsActions final : public SettingsActions {
     }
     calls.push_back(call);
   }
+  bool ShortcutsLoadFailed() const override { return shortcuts_load_failed; }
+  void ResetAllShortcuts() override { calls.push_back("shortcuts_reset_all"); }
+  void RetryShortcuts() override { calls.push_back("shortcuts_retry"); }
   std::string DefaultSpaceId() const override { return default_space; }
   void CreateProfile(const std::string& name) override {
     calls.push_back("create_profile:" + name);
@@ -572,6 +575,7 @@ class FakeSettingsActions final : public SettingsActions {
   std::vector<ProfileEntry> profiles = {{"Default", "Person 1", true, true, 3}};
   std::vector<SpaceInfo> spaces;
   std::vector<SettingsShortcutGroup> shortcut_groups;
+  bool shortcuts_load_failed = false;
   std::string default_space;
   bool signed_in = true;
   bool sync_offered = false;
@@ -1139,6 +1143,31 @@ TEST_F(SettingsWindowTest, AShortcutChangeReachesTheActionsFromATask) {
       (std::vector<std::string>{
           "shortcut:34014:120/" + std::to_string(phi_framework::kShellKeyCtrl),
           "shortcut:40010:disabled", "shortcut:34014:default"}));
+}
+
+TEST_F(SettingsWindowTest, ResetAllAndRetryReachTheActionsOnceEachFromATask) {
+  const ShellId shell = Up();
+  window_.OnPageMessage(shell, R"({"v":1,"type":"set_shortcuts_reset_all"})");
+  window_.OnPageMessage(shell, R"({"v":1,"type":"set_shortcuts_retry"})");
+  EXPECT_TRUE(actions_.calls.empty());
+  host_.RunTasks();
+  EXPECT_EQ(actions_.calls, (std::vector<std::string>{"shortcuts_reset_all",
+                                                      "shortcuts_retry"}));
+}
+
+TEST_F(SettingsWindowTest, TheStateSaysTheShortcutsFailedToLoadWhileTheyDid) {
+  Up();
+  window_.Refresh();
+  EXPECT_EQ(Member(LastPost(), "shortcuts_load_failed"), "(absent)");
+  actions_.shortcuts_load_failed = true;
+  window_.Refresh();
+  EXPECT_TRUE(JsonEq("true", Member(LastPost(), "shortcuts_load_failed")))
+      << LastPost();
+  window_.ShortcutKeyTaken({84, phi_framework::kShellKeyCtrl});
+  EXPECT_TRUE(JsonEq("true", Member(LastPost(), "shortcuts_load_failed")));
+  actions_.shortcuts_load_failed = false;
+  window_.Refresh();
+  EXPECT_EQ(Member(LastPost(), "shortcuts_load_failed"), "(absent)");
 }
 
 // The page asks to delete a profile; the actions decide.

@@ -655,3 +655,127 @@ describe('keys', () => {
     expect(host.calls.filter((c) => c.startsWith('close'))).toHaveLength(1);
   });
 });
+
+// Reset All to Defaults and the file that cannot be read: Mac
+// ShortcutsStatusSection.swift :13-64, ShortcutsViewModel.swift :35-46, :91,
+// :489-507; the confirmation keeps Cancel focused (a Linux choice, as the
+// Sync pane's confirmations that cannot be undone).
+describe('Reset All to Defaults and an unreadable file', () => {
+  const NEW_TAB = 34014;
+  const RESET_ALL = 'Reset All to Defaults';
+  const MESSAGE = 'All shortcuts will be reset to their defaults. This action cannot be undone.';
+  const LOAD_FAILED =
+    'Saved shortcuts could not be read. Retry, or choose Reset All to Defaults to keep a recovery copy and use the defaults.';
+  const SAVE_FAILED =
+    'The change could not be saved. Your previous shortcuts are still active. Try the change again.';
+  const rowOf = (name: string) => options().find((o) => titleOfOption(o) === name)!;
+  const rowKey = (name: string) => within(rowOf(name)).getByRole<HTMLButtonElement>('button');
+  const resetAll = () => screen.getByRole<HTMLButtonElement>('button', { name: RESET_ALL });
+  const dialog = () => screen.queryByRole('alertdialog');
+  const press = () => {
+    fireEvent.click(resetAll());
+  };
+
+  it('has the button in the title row, never disabled', () => {
+    open();
+    const title = screen.getByRole('heading', { name: 'Shortcuts' });
+    expect(title.parentElement?.contains(resetAll())).toBe(true);
+    expect(resetAll().disabled).toBe(false);
+    expect(dialog()).toBeNull();
+  });
+
+  it('opens the confirmation with its texts, Cancel focused', () => {
+    const host = open();
+    press();
+    const box = within(dialog()!);
+    expect(box.getByRole('heading', { name: `${RESET_ALL}?` })).toBeTruthy();
+    expect(box.getByText(MESSAGE)).toBeTruthy();
+    expect(box.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    expect(box.getByRole('button', { name: RESET_ALL })).toBeTruthy();
+    expect(document.activeElement).toBe(box.getByRole('button', { name: 'Cancel' }));
+    expect(host.calls).toEqual([]);
+  });
+
+  it('ends a recording first', () => {
+    const host = open();
+    fireEvent.click(rowKey('New Tab'));
+    expect(host.calls).toEqual(['shortcutRecording:on']);
+    press();
+    expect(host.calls).toEqual(['shortcutRecording:on', 'shortcutRecording:off']);
+    expect(dialog()).not.toBeNull();
+  });
+
+  it('sends nothing on Cancel or Escape and does not close the window', () => {
+    const host = open();
+    press();
+    fireEvent.click(within(dialog()!).getByRole('button', { name: 'Cancel' }));
+    expect(dialog()).toBeNull();
+    press();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(dialog()).toBeNull();
+    expect(host.calls).toEqual([]);
+  });
+
+  it('sends the reset once on the confirm button', () => {
+    const host = open();
+    press();
+    fireEvent.click(within(dialog()!).getByRole('button', { name: RESET_ALL }));
+    expect(dialog()).toBeNull();
+    expect(host.calls).toEqual(['resetAllShortcuts']);
+  });
+
+  it('shows the load line with Retry only, and Retry sends its message', () => {
+    const host = open({ shortcutsLoadFailed: true });
+    expect(screen.getByText(LOAD_FAILED)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(host.calls).toEqual(['retryShortcuts']);
+    act(() => {
+      host.set({ shortcutsLoadFailed: false });
+    });
+    expect(screen.queryByText(LOAD_FAILED)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('records nothing while the file cannot be read', () => {
+    const host = open({ shortcutsLoadFailed: true });
+    expect(rowKey('New Tab').disabled).toBe(true);
+    fireEvent.click(rowKey('New Tab'));
+    fireEvent.click(rowOf('New Tab'));
+    expect(document.querySelector<HTMLButtonElement>('.shortcut-record')?.disabled).toBe(true);
+    fireEvent.click(document.querySelector<HTMLButtonElement>('.shortcut-record')!);
+    expect(host.calls).toEqual([]);
+  });
+
+  it('keeps search, filter, selection and the single Reset working', () => {
+    const host = open({
+      shortcutsLoadFailed: true,
+      shortcuts: GROUPS.map((g) => ({
+        ...g,
+        rows: g.rows.map((r) => (r.commandId === NEW_TAB ? { ...r, overridden: true } : r)),
+      })),
+    });
+    fireEvent.click(rowOf('New Tab'));
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Reset' }).disabled).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(host.calls).toEqual([`resetShortcut:${String(NEW_TAB)}`]);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Find shortcut keys' }), {
+      target: { value: 'reload' },
+    });
+    expect(options().map(titleOfOption)).toEqual(['Reload Page']);
+  });
+
+  it('shows only the load line when the save failure comes with it', () => {
+    const host = open();
+    act(() => {
+      host.set({ shortcutSaveFailed: true, shortcutsLoadFailed: true });
+      host.set({ shortcutSaveFailed: false });
+    });
+    expect(screen.getByText(LOAD_FAILED)).toBeTruthy();
+    expect(screen.queryByText(SAVE_FAILED)).toBeNull();
+    act(() => {
+      host.set({ shortcutsLoadFailed: false });
+    });
+    expect(screen.queryByText(SAVE_FAILED)).toBeNull();
+  });
+});

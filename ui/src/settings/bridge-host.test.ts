@@ -37,6 +37,7 @@ describe('BridgeSettingsHost', () => {
       shortcuts: [],
       shortcutKey: null,
       shortcutSaveFailed: false,
+      shortcutsLoadFailed: false,
       profiles: [],
       spaces: [],
       defaultSpace: '',
@@ -385,12 +386,16 @@ describe('BridgeSettingsHost', () => {
     host.setShortcut(34014, key);
     host.setShortcut(40010, null);
     host.resetShortcut(34014);
+    host.resetAllShortcuts();
+    host.retryShortcuts();
     expect(bridge.sent).toEqual([
       { type: 'set_shortcut_recording', text: 'on' },
       { type: 'set_shortcut_recording', text: 'off' },
       { type: 'set_shortcut', command_id: 34014, key },
       { type: 'set_shortcut', command_id: 40010, key: null },
       { type: 'set_shortcut_reset', command_id: 34014 },
+      { type: 'set_shortcuts_reset_all' },
+      { type: 'set_shortcuts_retry' },
     ]);
   });
 

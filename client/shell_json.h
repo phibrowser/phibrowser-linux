@@ -774,6 +774,8 @@ struct SettingsMessage {
     kShortcutRecording,
     kSetShortcut,
     kResetShortcut,
+    kShortcutsResetAll,  // Reset All to Defaults, confirmed.
+    kShortcutsRetry,     // Read the shortcuts file again.
   };
   Type type = Type::kClose;
   std::string text;
@@ -997,6 +999,9 @@ struct SettingsView {
   // "shortcut_save_failed": the shortcut change just asked for was not
   // written; left out unless true (only one state says so).
   bool shortcut_save_failed = false;
+  // "shortcuts_load_failed": the open account's shortcuts file could not be
+  // read; left out unless true, and in every state while it stands.
+  bool shortcuts_load_failed = false;
   // "content_blocking_add": the answer to the last custom list the page asked
   // to add; left out before the first.
   std::optional<SettingsContentBlockingAdd> content_blocking_add;

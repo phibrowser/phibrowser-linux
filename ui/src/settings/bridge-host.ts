@@ -58,6 +58,12 @@ export class BridgeSettingsHost implements SettingsHost {
   resetShortcut(commandId: number): void {
     this.bridge.send({ type: 'set_shortcut_reset', command_id: commandId });
   }
+  resetAllShortcuts(): void {
+    this.bridge.send({ type: 'set_shortcuts_reset_all' });
+  }
+  retryShortcuts(): void {
+    this.bridge.send({ type: 'set_shortcuts_retry' });
+  }
   signOut(): void {
     this.bridge.send({ type: 'set_sign_out' });
   }

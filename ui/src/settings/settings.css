@@ -2065,6 +2065,34 @@ body {
   font-weight: 600;
 }
 
+.shortcuts-title-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.shortcut-reset-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.shortcut-reset-all-icon {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .shortcuts-body {
   display: flex;
   min-height: 0;

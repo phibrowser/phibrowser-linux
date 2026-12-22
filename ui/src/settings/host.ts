@@ -765,6 +765,11 @@ export interface SettingsState {
   readonly shortcutKey: ShortcutKey | null;
   /** True in the one state that follows a shortcut change that was not saved. */
   readonly shortcutSaveFailed: boolean;
+  /**
+   * True in every state while the open account's saved shortcuts cannot be
+   * read: the pane shows its line and records nothing.
+   */
+  readonly shortcutsLoadFailed: boolean;
   /** Every profile, in the framework's order. */
   readonly profiles: readonly ProfileSummary[];
   /** Every stored Space, in the Space strip's order. */
@@ -999,6 +1004,10 @@ export interface SettingsHost {
   setShortcut(commandId: number, key: ShortcutKey | null): void;
   /** The command has its default keys again. */
   resetShortcut(commandId: number): void;
+  /** Reset All to Defaults, after the page's confirmation. */
+  resetAllShortcuts(): void;
+  /** Read the saved shortcuts again. */
+  retryShortcuts(): void;
   /** An item of the "Add skill to\u2026" menu: a target's id, or "all". */
   installSkill(which: string): void;
   /** The answer to the client's "Replace the existing skill?". */
@@ -1128,6 +1137,7 @@ export const INITIAL_STATE: SettingsState = {
   shortcuts: [],
   shortcutKey: null,
   shortcutSaveFailed: false,
+  shortcutsLoadFailed: false,
   profiles: [],
   spaces: [],
   defaultSpace: '',

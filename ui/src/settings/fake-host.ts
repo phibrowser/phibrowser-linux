@@ -71,6 +71,12 @@ export class FakeSettingsHost implements SettingsHost {
   resetShortcut(commandId: number): void {
     this.calls.push(`resetShortcut:${String(commandId)}`);
   }
+  resetAllShortcuts(): void {
+    this.calls.push('resetAllShortcuts');
+  }
+  retryShortcuts(): void {
+    this.calls.push('retryShortcuts');
+  }
   signOut(): void {
     this.calls.push('signOut');
   }

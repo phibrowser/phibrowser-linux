@@ -520,6 +520,11 @@ class ClientDelegate : public phi_framework::PhiFrameworkDelegate,
   // write that fails is told to the page and leaves the keys as they were
   // (Mac ShortcutConfiguration.swift:192-202).
   void SetShortcutRequest(int id, std::optional<ShortcutOverride> state);
+  // Reset All to Defaults of the Shortcuts pane (confirmed there) and Retry of
+  // an unreadable file: the open account's file, then the keys to the shell
+  // and one new state for the page, whatever came of it.
+  void ResetAllShortcutsRequest();
+  void RetryShortcutsRequest();
   // The settings page asked to delete `profile_id`, or,
   // with `for_shell` non-zero, the app menu of that Phi window did:
   // the same guards; a failure is told where it was

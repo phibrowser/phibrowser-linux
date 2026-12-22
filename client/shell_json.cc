@@ -1228,6 +1228,9 @@ bool ParseSettingsMessage(std::string_view json, SettingsMessage* message) {
        .type = SettingsMessage::Type::kResetShortcut,
        .needs_text = false,
        .needs_command_id = true},
+      {"set_shortcuts_reset_all", SettingsMessage::Type::kShortcutsResetAll,
+       false},
+      {"set_shortcuts_retry", SettingsMessage::Type::kShortcutsRetry, false},
   };
   return ParseByTable(json, kTypes, message);
 }
@@ -1682,6 +1685,7 @@ std::string MakeSettingsState(const SettingsView& view) {
       {"archive_error", view.archive_error},
       {"rename_failed", view.rename_failed},
       {"shortcut_save_failed", view.shortcut_save_failed},
+      {"shortcuts_load_failed", view.shortcuts_load_failed},
       {"developer_mode", view.developer_mode},
       {"double_click_close", view.double_click_close},
       {"group_tabs_from_links", view.group_tabs_from_links},

@@ -129,6 +129,14 @@ class SettingsActions : public SyncPaneActions {
   // with SettingsWindow::ShortcutSaveFailed.
   virtual void SetShortcut(int command_id,
                            const std::optional<ShortcutOverride>& state) = 0;
+  // Whether the open account's shortcuts file failed to read: the pane then
+  // shows its line and records nothing (Mac ShortcutsViewModel.swift:91).
+  virtual bool ShortcutsLoadFailed() const = 0;
+  // Reset All to Defaults, confirmed in the page (Mac
+  // ShortcutsViewModel.swift:489-491), and Retry of an unreadable file (:493).
+  // Each sends the state again, whatever came of it.
+  virtual void ResetAllShortcuts() = 0;
+  virtual void RetryShortcuts() = 0;
   // The user asked for a profile with this name (the page's create dialog,
   // Mac ProfilesSettingsView.swift:301-305). The name is as typed: the rule
   // and the framework call are the client's.
@@ -515,7 +523,9 @@ class SettingsWindow {
     kSyncSetupStartOverCancelRequest,
     kSyncSetupStartOverFinish,
     kSetShortcut,  // A new key, none, or the defaults again.
-    kReread        // The client's own, see kRereadMs.
+    kShortcutsResetAll,
+    kShortcutsRetry,
+    kReread  // The client's own, see kRereadMs.
   };
   struct Posted;
   static void RunPosted(void* context);

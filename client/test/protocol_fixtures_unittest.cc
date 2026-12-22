@@ -2506,6 +2506,7 @@ TEST(SettingsFixturesTest, TheFixturesAreTheOnesThisTestKnows) {
                                    "state-shortcut-key",
                                    "state-shortcut-save-failed",
                                    "state-shortcuts",
+                                   "state-shortcuts-load-failed",
                                    "state-skill-failed",
                                    "state-sync",
                                    "state-sync-cleanup",
@@ -2580,6 +2581,8 @@ TEST(SettingsFixturesTest, TheFixturesAreTheOnesThisTestKnows) {
                                    "shortcut-recording-on",
                                    "shortcut-reset",
                                    "shortcut-set",
+                                   "shortcuts-reset-all",
+                                   "shortcuts-retry",
                                    "sign-out",
                                    "skill-answer",
                                    "skill-install",
@@ -2811,6 +2814,24 @@ TEST(SettingsFixturesTest, TheShortcutRecordingStatesAreTheFixtures) {
   EXPECT_TRUE(
       JsonEq(LoadCompact("client-to-settings", "state-shortcut-save-failed"),
              MakeSettingsState(view)));
+}
+
+TEST(SettingsFixturesTest, TheShortcutsLoadFailureIsTheFixture) {
+  SettingsView view;
+  view.shortcuts_load_failed = true;
+  EXPECT_TRUE(
+      JsonEq(LoadCompact("client-to-settings", "state-shortcuts-load-failed"),
+             MakeSettingsState(view)));
+}
+
+TEST(SettingsFixturesTest, TheShortcutsResetAllAndRetryMessagesAreRead) {
+  SettingsMessage message;
+  ASSERT_TRUE(ParseSettingsMessage(
+      LoadCompact("settings-to-client", "shortcuts-reset-all"), &message));
+  EXPECT_EQ(message.type, SettingsMessage::Type::kShortcutsResetAll);
+  ASSERT_TRUE(ParseSettingsMessage(
+      LoadCompact("settings-to-client", "shortcuts-retry"), &message));
+  EXPECT_EQ(message.type, SettingsMessage::Type::kShortcutsRetry);
 }
 
 TEST(SettingsFixturesTest, TheShortcutMessagesAreRead) {

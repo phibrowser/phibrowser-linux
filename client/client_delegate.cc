@@ -695,6 +695,11 @@ struct ClientDelegate::Account final
                    const std::optional<ShortcutOverride>& state) override {
     owner->SetShortcutRequest(command_id, state);
   }
+  bool ShortcutsLoadFailed() const override {
+    return owner->custom_shortcuts_.load_failed();
+  }
+  void ResetAllShortcuts() override { owner->ResetAllShortcutsRequest(); }
+  void RetryShortcuts() override { owner->RetryShortcutsRequest(); }
   std::string DefaultSpaceId() const override {
     return owner->shell_ ? owner->shell_->DefaultSpaceForSettings()
                          : std::string();
@@ -3009,10 +3014,46 @@ void ClientDelegate::SetShortcutRequest(int id,
   if (!store_open_ ||
       !custom_shortcuts_.Set(CustomShortcutsPath(user_data_dir_, data_account_),
                              id, state)) {
-    if (settings_) {
+    // A file that cannot be read shows its own line, not a save failure (Mac
+    // ShortcutsViewModel.swift:509-518).
+    if (settings_ && !custom_shortcuts_.load_failed()) {
       settings_->ShortcutSaveFailed();
     }
     return;
+  }
+  shell_->SetShortcutOverrides(custom_shortcuts_.overrides());
+}
+
+void ClientDelegate::ResetAllShortcutsRequest() {
+  if (!shell_ || !store_open_) {
+    return;
+  }
+  // A file that failed is copied beside itself first; nothing is written
+  // when the copy fails (Mac ShortcutConfiguration.swift:165-182).
+  if (!custom_shortcuts_.RestoreDefaults(
+          CustomShortcutsPath(user_data_dir_, data_account_))) {
+    if (!custom_shortcuts_.load_failed()) {
+      if (settings_) {
+        settings_->ShortcutSaveFailed();
+      }
+      return;
+    }
+    // The load line stands and is shown again (Mac posts its change notice
+    // whatever the result, Shortcuts+Custom.swift:429-446).
+  }
+  shell_->SetShortcutOverrides(custom_shortcuts_.overrides());
+}
+
+void ClientDelegate::RetryShortcutsRequest() {
+  if (!shell_ || !store_open_) {
+    return;
+  }
+  if (!custom_shortcuts_.Reload(
+          CustomShortcutsPath(user_data_dir_, data_account_))) {
+    std::fprintf(stderr,
+                 "[PhiClient] custom shortcuts could not be loaded (%s); the "
+                 "default keys apply and the file is left as it is\n",
+                 custom_shortcuts_.load_error().c_str());
   }
   shell_->SetShortcutOverrides(custom_shortcuts_.overrides());
 }

@@ -81,6 +81,9 @@ class NoActions final : public SettingsActions {
                  : std::vector<SettingsShortcutGroup>();
   }
   void SetShortcut(int, const std::optional<ShortcutOverride>&) override {}
+  bool ShortcutsLoadFailed() const override { return false; }
+  void ResetAllShortcuts() override {}
+  void RetryShortcuts() override {}
   // The controller whose table and Spaces the pane shows.
   const LinuxShellController* shell = nullptr;
   void CreateProfile(const std::string&) override {}

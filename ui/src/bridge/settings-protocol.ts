@@ -865,6 +865,8 @@ export type SettingsPageMessage =
       readonly key: ShortcutKey | null;
     }
   | { readonly type: 'set_shortcut_reset'; readonly command_id: number }
+  | { readonly type: 'set_shortcuts_reset_all' }
+  | { readonly type: 'set_shortcuts_retry' }
   | { readonly type: 'set_skill_install'; readonly text: string }
   | { readonly type: 'set_skill_answer'; readonly text: 'replace' | 'cancel' }
   | {
@@ -1423,6 +1425,7 @@ export function parseSettingsState(raw: unknown): SettingsState | null {
     shortcuts: shortcutsOf(value['shortcuts']),
     shortcutKey: shortcutKeyOf(value['shortcut_key']),
     shortcutSaveFailed: value['shortcut_save_failed'] === true,
+    shortcutsLoadFailed: value['shortcuts_load_failed'] === true,
     profiles,
     spaces,
     defaultSpace,

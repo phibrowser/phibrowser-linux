@@ -37,6 +37,7 @@ describe('parseSettingsState', () => {
       shortcuts: [],
       shortcutKey: null,
       shortcutSaveFailed: false,
+      shortcutsLoadFailed: false,
       profiles: [
         { id: 'Default', name: 'Person 1', isDefault: true, spaceCount: 2 },
         { id: 'P 1', name: 'Work', isDefault: false, spaceCount: 0 },
@@ -94,6 +95,7 @@ describe('parseSettingsState', () => {
       shortcuts: [],
       shortcutKey: null,
       shortcutSaveFailed: false,
+      shortcutsLoadFailed: false,
       profiles: [],
       spaces: [],
       defaultSpace: '',
@@ -822,6 +824,7 @@ describe('the shared settings fixtures', () => {
       'state-shortcut-key',
       'state-shortcut-save-failed',
       'state-shortcuts',
+      'state-shortcuts-load-failed',
       'state-skill-failed',
       'state-sync',
       'state-sync-cleanup',
@@ -895,6 +898,8 @@ describe('the shared settings fixtures', () => {
       'shortcut-recording-on',
       'shortcut-reset',
       'shortcut-set',
+      'shortcuts-reset-all',
+      'shortcuts-retry',
       'sign-out',
       'skill-answer',
       'skill-install',
@@ -975,6 +980,7 @@ describe('the shared settings fixtures', () => {
       shortcuts: [],
       shortcutKey: null,
       shortcutSaveFailed: false,
+      shortcutsLoadFailed: false,
       profiles: [
         { id: 'Default', name: 'Person 1', isDefault: true, spaceCount: 2 },
         { id: 'Profile 1', name: 'Work', isDefault: false, spaceCount: 0 },
@@ -2089,6 +2095,18 @@ describe('parseSettingsState: recording a shortcut', () => {
     );
     expect(wire({ type: 'set_shortcut_reset', command_id: 34014 })).toEqual(
       fixture('shortcut-reset'),
+    );
+    expect(wire({ type: 'set_shortcuts_reset_all' })).toEqual(fixture('shortcuts-reset-all'));
+    expect(wire({ type: 'set_shortcuts_retry' })).toEqual(fixture('shortcuts-retry'));
+  });
+
+  it('reads the load failure, left false when absent', () => {
+    expect(
+      parseSettingsState(TO_PAGE.get('state-shortcuts-load-failed')!)?.shortcutsLoadFailed,
+    ).toBe(true);
+    expect(parseSettingsState(TO_PAGE.get('state')!)?.shortcutsLoadFailed).toBe(false);
+    expect(parseSettingsState(STATE(',"shortcuts_load_failed":1'))?.shortcutsLoadFailed).toBe(
+      false,
     );
   });
 });

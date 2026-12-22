@@ -11,6 +11,7 @@ import {
   type RefObject,
 } from 'react';
 import type { SettingsHost, ShortcutGroup, ShortcutKeycap, ShortcutRow } from './host';
+import { ConfirmDelete } from './ConfirmDelete';
 import { t } from './i18n';
 import { actionOfEvent, actionOfTakenKey, type RecorderAction } from './shortcut-recorder';
 import {
@@ -164,6 +165,7 @@ function Detail({
   listed,
   held,
   recordRef,
+  canRecord,
   onRecord,
   onReset,
 }: {
@@ -171,6 +173,8 @@ function Detail({
   /** The held modifiers while the row is recorded, else null. */
   readonly held: Held | null;
   readonly recordRef: RefObject<HTMLButtonElement | null>;
+  /** False while the saved shortcuts cannot be read (Mac canEdit). */
+  readonly canRecord: boolean;
   readonly onRecord: () => void;
   readonly onReset: () => void;
 }) {
@@ -182,6 +186,7 @@ function Detail({
         type="button"
         className="shortcut-record"
         data-recording={held !== null ? 'true' : undefined}
+        disabled={!canRecord}
         aria-label={held !== null ? t('settings.shortcuts.recordingPrompt') : rowText(row)}
         onClick={onRecord}
       >
@@ -213,7 +218,7 @@ function Detail({
   );
 }
 
-/** A line under the title with its Dismiss (Mac ShortcutsStatusSection.swift:30-52). */
+/** A line under the title with its button (Mac ShortcutsStatusSection.swift:30-52). */
 function StatusLine({
   text,
   dismiss,
@@ -250,10 +255,13 @@ function StatusLine({
 export function ShortcutsPane({
   host,
   shortcuts,
+  loadFailed,
   customizedFromUnassigned,
 }: {
   readonly host: SettingsHost;
   readonly shortcuts: readonly ShortcutGroup[];
+  /** The saved shortcuts could not be read: nothing is recorded (Mac canEdit). */
+  readonly loadFailed: boolean;
   /**
    * The commands without any key that this page gave one: removing it goes
    * back to no change (Mac commandsCustomizedFromUnassigned,
@@ -266,6 +274,7 @@ export function ShortcutsPane({
   const [held, setHeld] = useState<Held>(NOTHING_HELD);
   const [message, setMessage] = useState<'escape' | 'modifier' | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
+  const [confirmingReset, setConfirmingReset] = useState(false);
   const recordRef = useRef<HTMLButtonElement>(null);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<ShortcutFilter>(ALL);
@@ -306,7 +315,11 @@ export function ShortcutsPane({
   useEffect(
     () =>
       host.subscribe(() => {
-        if (host.getState().shortcutSaveFailed) setSaveFailed(true);
+        const state = host.getState();
+        // One failure line at a time, the load one first (Mac's
+        // persistenceFailure is one value, ShortcutsViewModel.swift:509-518).
+        if (state.shortcutsLoadFailed) setSaveFailed(false);
+        else if (state.shortcutSaveFailed) setSaveFailed(true);
       }),
     [host],
   );
@@ -474,8 +487,32 @@ export function ShortcutsPane({
           }}
         />
       </div>
-      <h2 className="shortcuts-title">{t('settings.shortcuts.sectionTitle')}</h2>
-      {saveFailed && (
+      <div className="shortcuts-title-line">
+        <h2 className="shortcuts-title">{t('settings.shortcuts.sectionTitle')}</h2>
+        <button
+          type="button"
+          className="shortcut-reset-all"
+          onClick={() => {
+            setRecordingId(null);
+            setConfirmingReset(true);
+          }}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true" className="shortcut-reset-all-icon">
+            <path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5v3h-3" />
+          </svg>
+          {t('settings.shortcuts.restoreDefaultsButton')}
+        </button>
+      </div>
+      {loadFailed && (
+        <StatusLine
+          text={t('settings.shortcuts.persistence.loadFailed')}
+          dismiss={t('settings.shortcuts.persistence.retry')}
+          onDismiss={() => {
+            host.retryShortcuts();
+          }}
+        />
+      )}
+      {saveFailed && !loadFailed && (
         <StatusLine
           text={t('settings.shortcuts.persistence.saveFailed')}
           dismiss={t('settings.shortcuts.persistence.dismiss')}
@@ -543,6 +580,7 @@ export function ShortcutsPane({
                         type="button"
                         tabIndex={-1}
                         className="shortcut-row-key"
+                        disabled={loadFailed}
                         title={t('settings.shortcuts.detail.recordHelp')}
                         onClick={(event) => {
                           event.stopPropagation();
@@ -564,6 +602,7 @@ export function ShortcutsPane({
               listed={current}
               held={recordingId === current.row.commandId ? held : null}
               recordRef={recordRef}
+              canRecord={!loadFailed}
               onRecord={() => {
                 if (recordingId === current.row.commandId) setRecordingId(null);
                 else startRecording(current.row.commandId);
@@ -579,6 +618,22 @@ export function ShortcutsPane({
           )}
         </section>
       </div>
+      {confirmingReset && (
+        <ConfirmDelete
+          title={t('settings.shortcuts.restoreConfirmation.title')}
+          message={t('settings.shortcuts.restoreConfirmation.message')}
+          deleteLabel={t('settings.shortcuts.restoreConfirmation.confirmButton')}
+          cancelLabel={t('settings.shortcuts.restoreConfirmation.cancelButton')}
+          focusCancel
+          onDelete={() => {
+            setConfirmingReset(false);
+            host.resetAllShortcuts();
+          }}
+          onCancel={() => {
+            setConfirmingReset(false);
+          }}
+        />
+      )}
     </div>
   );
 }
