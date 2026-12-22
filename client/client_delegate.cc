@@ -431,6 +431,12 @@ struct ClientDelegate::Account final
   // tab from it (phi_framework_api.h:1026-1038), the controller what Ctrl+T
   // does, the settings page shows it.
   void SettingsChanged() override {
+    // The agent channel's master switch goes first: while the other readers
+    // below take their turn, a request that arrives must already meet the new
+    // value, or one that turns the switch off would still be let in.
+    if (owner->agent_channel_) {
+      owner->agent_channel_->SetSwitch(AgentControlSwitchOn(*preferences));
+    }
     const bool omnibox = !preferences->Setting(kOpenNewTabPageOnCmdT);
     if (FrameworkPort* port = owner->port()) {
       port->SetNewTabOpensOmnibox(omnibox);
@@ -485,10 +491,6 @@ struct ClientDelegate::Account final
     }
     if (owner->settings_) {
       owner->settings_->Refresh();
-    }
-    // The agent channel's master switch.
-    if (owner->agent_channel_) {
-      owner->agent_channel_->SetSwitch(AgentControlSwitchOn(*preferences));
     }
   }
   // Without a configured uploader nothing is sent.
@@ -1001,9 +1003,12 @@ struct ClientDelegate::Account final
       // phi_coordinator.cc:4463-4481: off is a kill switch, and turning it
       // on again does not let agents in by itself.
       preferences->SetSetting(kCDPAgentAccessEnabled, false);
-      // Also when the agents' switch was off already: a connection held for
-      // "Agent access request" is cut too.
+      // The switch is off before anything is cut or any other reader of the
+      // settings is told, so no request gets in between. Sever also cuts a
+      // connection held for "Agent access request" when the agents' switch
+      // was off already.
       if (owner->agent_channel_) {
+        owner->agent_channel_->SetSwitch(AgentControlSwitchOn(*preferences));
         owner->agent_channel_->Sever();
       }
     }

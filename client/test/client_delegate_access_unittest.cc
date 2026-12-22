@@ -120,6 +120,9 @@ class FakePort : public FrameworkPort {
     log.push_back("close-browser:" + std::to_string(window_id));
   }
   void SetNewTabOpensOmnibox(bool enabled) override {
+    if (watched_channel != nullptr && switch_seen_at_first_settings == -1) {
+      switch_seen_at_first_settings = watched_channel->switch_on() ? 1 : 0;
+    }
     log.push_back(enabled ? "new-tab-omnibox=1" : "new-tab-omnibox=0");
   }
   void SetAppearance(int appearance) override {
@@ -227,6 +230,10 @@ class FakePort : public FrameworkPort {
   }
   uint64_t incognito_token = 41;
   std::vector<std::string> log;
+  // The channel's switch as it stood at the first settings call the port
+  // got after `watched_channel` was set: 0 off, 1 on, -1 not seen.
+  const AgentChannel* watched_channel = nullptr;
+  int switch_seen_at_first_settings = -1;
 };
 
 class FakePresenter : public OnboardingPresenter {
@@ -427,6 +434,39 @@ TEST_F(DelegateAccessTest, TheAgentSwitchNeedsBothKeys) {
   delegate_.SetAgentChannel(&channel);
   Start();
   EXPECT_TRUE(channel.switch_on());
+}
+
+// Developer mode turned off closes the channel first: a request that comes
+// while the rest of the settings fan out finds the switch already off.
+TEST_F(DelegateAccessTest, DeveloperModeOffTurnsTheChannelSwitchOffFirst) {
+  OpenGlobalPreferences(root_.string())
+      ->SetSetting(kDeveloperModeEnabled, true);
+  OpenGlobalPreferences(root_.string())
+      ->SetSetting(kCDPAgentAccessEnabled, true);
+  AgentChannel channel;
+  delegate_.SetAgentChannel(&channel);
+  SettingsWindow settings(&host_);
+  delegate_.SetSettingsWindow(&settings);
+  shell_.SetSettings(&settings);
+  SaveGuestChoice();
+  Start();
+  settings.Open();
+  shell_.OnShellPageReady(settings.shell());
+  ASSERT_TRUE(channel.switch_on());
+  port_.watched_channel = &channel;
+  port_.switch_seen_at_first_settings = -1;
+  shell_.OnShellPageMessage(
+      settings.shell(), R"({"v":1,"type":"set_developer_mode","text":"off"})");
+  host_.RunTasks();
+  EXPECT_EQ(0, port_.switch_seen_at_first_settings);
+  EXPECT_FALSE(channel.switch_on());
+  // Turning it on again lets nobody in by itself.
+  shell_.OnShellPageMessage(
+      settings.shell(), R"({"v":1,"type":"set_developer_mode","text":"on"})");
+  host_.RunTasks();
+  EXPECT_FALSE(channel.switch_on());
+  shell_.SetSettings(nullptr);
+  channel.Stop();
 }
 
 TEST_F(DelegateAccessTest, WithoutAPresenterTheWindowOpensAsBefore) {
