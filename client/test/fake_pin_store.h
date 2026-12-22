@@ -28,11 +28,14 @@ class FakePinStore : public PinStore {
     const auto it = by_owner.find(profile + "|" + space);
     return it == by_owner.end() ? records : it->second;
   }
+  using PinStore::CreatePin;
   std::string CreatePin(const std::string& profile,
                         const std::string& space,
                         const std::string& url,
-                        const std::string& title) override {
-    calls.push_back("create " + profile + " " + space + " " + url);
+                        const std::string& title,
+                        std::optional<size_t> index) override {
+    calls.push_back("create " + profile + " " + space + " " + url +
+                    (index ? " at " + std::to_string(*index) : ""));
     if (!succeed) {
       return "";
     }
@@ -40,7 +43,8 @@ class FakePinStore : public PinStore {
     r.guid = "G" + std::to_string(++counter);
     r.url = url;
     r.title = title;
-    records.push_back(r);
+    const size_t at = std::min(index.value_or(records.size()), records.size());
+    records.insert(records.begin() + static_cast<std::ptrdiff_t>(at), r);
     return r.guid;
   }
   // One call for the whole unit ("unit <layout> <url>...", then " at <index>"

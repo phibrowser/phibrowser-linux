@@ -623,12 +623,14 @@ TEST(ProtocolFixturesTest, PageToClientFixturesAreTheOnesTheClientKnows) {
                                    "pin_menu",
                                    "pin_icon_picker",
                                    "pin_move",
+                                   "pin_unpin",
                                    "tab_new",
                                    "tab_reopen",
                                    "toggle_sidebar",
                                    "tab_select",
                                    "tab_set_muted",
                                    "tab_move",
+                                   "tab_pin",
                                    "bm_click",
                                    "bm_root_toggle",
                                    "bm_menu",
@@ -759,6 +761,10 @@ TEST(ProtocolFixturesTest, TabActionFixturesAreRead) {
   EXPECT_EQ(PageActionKind::kTabMove, action.kind);
   EXPECT_EQ(101, action.id);
   EXPECT_EQ(103, action.before);
+  action = ReadAction("tab_pin");
+  EXPECT_EQ(PageActionKind::kTabPin, action.kind);
+  EXPECT_EQ(101, action.id);
+  EXPECT_EQ("4F2A-2", action.before_guid);
   EXPECT_EQ(PageActionKind::kTabNew, ReadAction("tab_new").kind);
   EXPECT_EQ(PageActionKind::kTabReopen, ReadAction("tab_reopen").kind);
   action = ReadAction("tab_double_click");
@@ -969,6 +975,10 @@ TEST(ProtocolFixturesTest, PinActionFixturesAreRead) {
   EXPECT_EQ(PageActionKind::kPinMove, action.kind);
   EXPECT_EQ("4F2A-1", action.guid);
   EXPECT_EQ("4F2A-2", action.before_guid);
+  action = ReadAction("pin_unpin");
+  EXPECT_EQ(PageActionKind::kPinUnpin, action.kind);
+  EXPECT_EQ("4F2A-1", action.guid);
+  EXPECT_EQ(103, action.before);
   // The answer to open_pin_icon_picker.
   action = ReadAction("pin_icon_picker");
   EXPECT_EQ(PageActionKind::kPinIconPicker, action.kind);

@@ -367,6 +367,29 @@ TEST_F(PinnedTest, AMoveOfNoCellOfTheWindowAsksTheStoreNothing) {
   EXPECT_TRUE(source_.pins.calls.empty());
 }
 
+// A tab row dropped in the grid, then that cell dropped back in the list: the
+// page is told both ways.
+TEST_F(PinnedTest, ADraggedTabIsPinnedInItsPlaceAndADraggedCellUnpinned) {
+  source_.pins.records = {Rec("A", "https://a/"), Rec("B", "https://b/")};
+  const ShellId shell = Start();
+  source_.pins.calls.clear();
+  host_.posts.clear();
+  Page(shell, R"({"v":1,"type":"tab_pin","id":2,"before_guid":"B"})");
+  ASSERT_EQ(source_.pins.records.size(), 3u);
+  const std::string made = source_.pins.records[1].guid;
+  EXPECT_EQ(OrderIn(LastPage(shell, "\"pinned\"")), "A " + made + " B");
+  // The framework tells the tab's new mark.
+  ViewOf marked(100, tabs_.windows[100]);
+  controller_.OnWindowChanged(marked.view,
+                              phi_framework::WindowChangeReason::kTabs);
+  tabs_.calls.clear();
+  Page(shell,
+       R"({"v":1,"type":"pin_unpin","guid":")" + made + R"(","before":3})");
+  EXPECT_EQ(OrderIn(LastPage(shell, "\"pinned\"")), "A B");
+  EXPECT_EQ(tabs_.CountCalls("open"), 0);
+  EXPECT_EQ(tabs_.CountCalls("before 100 2 3"), 1);
+}
+
 TEST_F(PinnedTest, APressOnAnOpenCellOnlySwitchesToItsTab) {
   source_.pins.records = {Rec("A", "https://a/")};
   tabs_.windows[100] = ThreeTabs();

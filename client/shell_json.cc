@@ -1937,6 +1937,7 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
       {"tab_new", PageActionKind::kTabNew, false, false, false},
       {"tab_set_muted", PageActionKind::kTabSetMuted, true, true, false},
       {"tab_move", PageActionKind::kTabMove, true, false, false},
+      {"tab_pin", PageActionKind::kTabPin, true, false, false},
       {"tab_reopen", PageActionKind::kTabReopen, false, false, false},
       {"window_minimize", PageActionKind::kWindowMinimize, false, false, false},
       {"window_maximize", PageActionKind::kWindowMaximize, false, false, false},
@@ -1997,6 +1998,8 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
        false, false, true, false, false, true, true},
       {"pin_move", PageActionKind::kPinMove, false, false, false, false, false,
        false, false, false, true},
+      {"pin_unpin", PageActionKind::kPinUnpin, false, false, false, false,
+       false, false, false, false, true},
       {"bm_click", PageActionKind::kBmClick, false, false, false, false, false,
        false, false, false, true},
       {"bm_root_toggle", PageActionKind::kBmRootToggle, false, false, false},
@@ -2045,6 +2048,14 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
       {"space_card", PageActionKind::kSpaceCard, false, false, false, false,
        false, true},
       {"space_card_hide", PageActionKind::kSpaceCardHide, false, false, false},
+  };
+  // The kinds that name a place: before a tab, before a pinned record.
+  const auto needs_before = [](PageActionKind kind) {
+    return kind == PageActionKind::kTabMove ||
+           kind == PageActionKind::kPinUnpin;
+  };
+  const auto needs_before_guid = [](PageActionKind kind) {
+    return kind == PageActionKind::kPinMove || kind == PageActionKind::kTabPin;
   };
   TopLevel top;
   if (!action || !ReadTopLevel(json, &top) || !top.version_valid ||
@@ -2095,11 +2106,10 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
         (type.kind == PageActionKind::kGroupCollapse &&
          !top.bools.count("collapsed")) ||
         (type.kind == PageActionKind::kSpaceCard && !SpaceCard(top)) ||
-        (type.kind == PageActionKind::kTabMove && !top.before_valid) ||
+        (needs_before(type.kind) && !top.before_valid) ||
+        (needs_before_guid(type.kind) && !top.strings.count("before_guid")) ||
         (type.kind == PageActionKind::kSpaceMove &&
          !top.strings.count("before_space_id")) ||
-        (type.kind == PageActionKind::kPinMove &&
-         !top.strings.count("before_guid")) ||
         // A double click is decided on its keys: none may be missing.
         (type.kind == PageActionKind::kTabDoubleClick &&
          (!top.bools.count("ctrl") || !top.bools.count("shift") ||
@@ -2110,13 +2120,13 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
     result.kind = type.kind;
     result.id = type.needs_id ? top.id : 0;
     result.muted = type.needs_muted && top.muted;
-    if (type.kind == PageActionKind::kTabMove) {
+    if (needs_before(type.kind)) {
       result.before = top.before;
     }
     if (type.kind == PageActionKind::kSpaceMove) {
       result.before_space_id = top.strings.at("before_space_id");
     }
-    if (type.kind == PageActionKind::kPinMove) {
+    if (needs_before_guid(type.kind)) {
       result.before_guid = top.strings.at("before_guid");
     }
     if (type.kind == PageActionKind::kTabDoubleClick) {

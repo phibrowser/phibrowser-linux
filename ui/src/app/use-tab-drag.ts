@@ -1,11 +1,18 @@
 // Copyright 2026 Phinomenon Inc.
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { ClientStore, Tab } from '../bridge';
 import {
+  dragOf,
+  endSidebarDrag,
+  isOver,
+  onSidebarDragEnd,
+  sidebarDrag,
+  startSidebarDrag,
+} from './sidebar-drag';
+import {
   dropSlot,
-  TAB_DRAG_TYPE,
   type DropLayout,
   type DropSlot,
   type DropTarget,
@@ -82,29 +89,22 @@ function measure(list: Element): DropLayout {
   return { units, targets };
 }
 
-/** The point is inside the list's part its scroll box (its parent) shows. */
-function insideList(list: Element, x: number, y: number): boolean {
-  return [list, list.parentElement].every((element) => {
-    if (!element) return true;
-    const box = element.getBoundingClientRect();
-    return x >= box.left && x < box.right && y >= box.top && y < box.bottom;
-  });
-}
-
-function carriesTab(data: DataTransfer | null): data is DataTransfer {
-  return data !== null && Array.from(data.types).includes(TAB_DRAG_TYPE);
+/** The pointer is inside the list's part its scroll box (its parent) shows. */
+function insideList(list: Element, event: MouseEvent): boolean {
+  return isOver(list, event) && (!list.parentElement || isOver(list.parentElement, event));
 }
 
 /**
- * A tab row's drag in the list (HTML5 drag and drop): the ref for the list's
- * element, where to draw the drop line in it (null for none) and whether the
- * drag is over the list (the New Tab row then sits in the list instead of
- * sticking to its edge: Mac SidebarTabListViewController.swift:6163-6176
- * calling :5155-5166 removes the floating New Tab cell while a drag is over
- * the list and puts it back when the drag leaves or ends). Only the list's
- * own drop moves a tab, by one `tab_move`: a web page that accepts the drag
- * makes dragend say "move" as well. The list is a region, not a control:
- * listeners, not React props.
+ * The list as the source of a tab row's drag and as the target of one or of a
+ * pinned cell's (HTML5 drag and drop): the ref for the list's element, where to
+ * draw the drop line in it (null for none) and whether the drag is over the
+ * list (the New Tab row then sits in the list instead of sticking to its edge:
+ * Mac SidebarTabListViewController.swift:6163-6176 calling :5155-5166 removes
+ * the floating New Tab cell while a drag is over the list and puts it back when
+ * the drag leaves or ends). Only the list's own drop acts, by one `tab_move`
+ * or, for a pinned cell (Mac :461, :1515-1518), one `pin_unpin`: a web page that
+ * accepts the drag makes dragend say "move" as well. The list is a region, not
+ * a control: listeners, not React props.
  */
 export function useTabDrag(
   client: ClientStore,
@@ -115,22 +115,26 @@ export function useTabDrag(
   readonly over: boolean;
 } {
   const listRef = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ source: number; slot: DropSlot | null } | null>(null);
+  const slot = useRef<DropSlot | null>(null);
   const [lineTop, setLineTop] = useState<number | null>(null);
   const [over, setOver] = useState(false);
-  const end = useCallback(() => {
-    drag.current = null;
-    setLineTop(null);
-    setOver(false);
-  }, []);
+  useEffect(
+    () =>
+      onSidebarDragEnd(() => {
+        slot.current = null;
+        setLineTop(null);
+        setOver(false);
+      }),
+    [],
+  );
   useEffect(() => {
     const list = listRef.current;
     if (!list) return undefined;
     let pressedControl = false;
-    const show = (slot: DropSlot | null) => {
-      if (drag.current) drag.current.slot = slot;
+    const show = (next: DropSlot | null) => {
+      slot.current = next;
       // 2 px high, centred on the edge between the two units.
-      setLineTop(slot ? slot.lineY - list.getBoundingClientRect().top - 1 : null);
+      setLineTop(next ? next.lineY - list.getBoundingClientRect().top - 1 : null);
     };
     // Mac: a press on the row's close button is the button's own
     // (SideTabView.swift:58, an NSButton, :425), so it starts no drag.
@@ -144,35 +148,42 @@ export function useTabDrag(
         event.preventDefault();
         return;
       }
-      event.dataTransfer.setData(TAB_DRAG_TYPE, '');
-      event.dataTransfer.effectAllowed = 'move';
-      drag.current = { source: tabIdOf(row), slot: null };
+      startSidebarDrag(event.dataTransfer, { kind: 'tab', id: tabIdOf(row) });
     };
     const onOver = (event: DragEvent) => {
-      if (!drag.current || !carriesTab(event.dataTransfer)) return;
+      const dragged = dragOf(event);
+      if (!dragged || !event.dataTransfer) return;
       setOver(true);
-      const slot = dropSlot(measure(list), event.clientY, drag.current.source);
-      show(slot);
-      if (!slot) return;
+      const source = dragged.kind === 'tab' ? dragged.id : null;
+      const next = dropSlot(measure(list), event.clientY, source);
+      show(next);
+      if (!next) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
     };
     // Fired between the list's own children too: only a point outside it
     // ends the line (a drag that leaves the page leaves at 0, 0).
     const onLeave = (event: DragEvent) => {
-      if (drag.current && !insideList(list, event.clientX, event.clientY)) {
+      if (sidebarDrag() && !insideList(list, event)) {
         show(null);
         setOver(false);
       }
     };
     const onDrop = (event: DragEvent) => {
-      const current = drag.current;
-      if (!current || !carriesTab(event.dataTransfer)) return;
+      const dragged = dragOf(event);
+      if (!dragged) return;
       event.preventDefault();
-      if (current.slot) {
-        client.send({ type: 'tab_move', id: current.source, before: current.slot.before });
+      if (!slot.current) {
+        endSidebarDrag();
+        return;
       }
-      end();
+      const { before } = slot.current;
+      if (dragged.kind === 'tab') client.send({ type: 'tab_move', id: dragged.id, before });
+      else client.send({ type: 'pin_unpin', guid: dragged.guid, before });
+      endSidebarDrag('list');
+    };
+    const onEnd = () => {
+      endSidebarDrag();
     };
     list.addEventListener('mousedown', onDown, true);
     list.addEventListener('dragstart', onStart);
@@ -184,7 +195,7 @@ export function useTabDrag(
     list.addEventListener('dragover', onOver);
     list.addEventListener('dragleave', onLeave);
     list.addEventListener('drop', onDrop);
-    list.addEventListener('dragend', end);
+    list.addEventListener('dragend', onEnd);
     return () => {
       list.removeEventListener('mousedown', onDown, true);
       list.removeEventListener('dragstart', onStart);
@@ -192,13 +203,13 @@ export function useTabDrag(
       list.removeEventListener('dragover', onOver);
       list.removeEventListener('dragleave', onLeave);
       list.removeEventListener('drop', onDrop);
-      list.removeEventListener('dragend', end);
+      list.removeEventListener('dragend', onEnd);
     };
-  }, [client, end]);
+  }, [client]);
   // A tab closed during its drag: the drag ends there.
   useEffect(() => {
-    const source = drag.current?.source;
-    if (source !== undefined && !items?.some((tab) => tab.id === source)) end();
-  }, [items, end]);
+    const dragged = sidebarDrag();
+    if (dragged?.kind === 'tab' && !items?.some((tab) => tab.id === dragged.id)) endSidebarDrag();
+  }, [items]);
   return { listRef, lineTop, over };
 }

@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <utility>
@@ -68,6 +69,12 @@ std::string CopyLinkText(const std::string& url) {
     return url;
   }
   return "phi://" + url.substr(sizeof(kChrome) - 1);
+}
+
+bool TakesDropBefore(const std::vector<TabItem>& items, int32_t before) {
+  const auto at = std::ranges::find(items, before, &TabItem::id);
+  return at != items.end() && (at->group_id.empty() || at == items.begin() ||
+                               std::prev(at)->group_id != at->group_id);
 }
 
 const TabSplit* FindSplitOfTab(const std::vector<TabSplit>& splits,

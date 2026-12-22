@@ -1374,6 +1374,42 @@ TEST_P(SpaceSourceContractTest, APinnedSplitMovesWholeAndStaysWhole) {
   EXPECT_EQ(list[3].layout, "horizontal");
 }
 
+// Mac moveNormalTabToPinned with an anchor (BrowserState.swift:8854-8885): a
+// record is made at a row index of Pins, before a pinned split whole when the
+// index is its first row's; past the last row it is the last.
+TEST_P(SpaceSourceContractTest, APinnedRecordIsMadeAtARowIndex) {
+  using Titles = std::vector<std::string>;
+  {
+    auto source = Open();
+    PinStore* pins = source->Pins();
+    const auto titles = [&] {
+      return TitlesOf(pins->Pins("Default", "SPACE-A"));
+    };
+    for (const char* name : {"a", "b", "c"}) {
+      ASSERT_FALSE(pins->CreatePin("Default", "SPACE-A",
+                                   std::string("https://") + name + "/", name)
+                       .empty());
+    }
+    const std::string made =
+        pins->CreatePin("Default", "SPACE-A", "https://n/", "n", 1);
+    const std::vector<PinRecord> list = pins->Pins("Default", "SPACE-A");
+    ASSERT_EQ(TitlesOf(list), (Titles{"a", "n", "b", "c"}));
+    EXPECT_EQ(list[1].guid, made);
+    ASSERT_EQ(pins->CreatePinUnit("Default", "SPACE-A",
+                                  {{"https://l/", "l"}, {"https://r/", "r"}},
+                                  "horizontal", 2)
+                  .size(),
+              2u);
+    EXPECT_FALSE(
+        pins->CreatePin("Default", "SPACE-A", "https://m/", "m", 2).empty());
+    EXPECT_EQ(titles(), (Titles{"a", "n", "m", "l", "r", "b", "c"}));
+    EXPECT_FALSE(
+        pins->CreatePin("Default", "SPACE-A", "https://z/", "z", 7).empty());
+  }
+  EXPECT_EQ(TitlesOf(Open()->Pins()->Pins("Default", "SPACE-A")),
+            (Titles{"a", "n", "m", "l", "r", "b", "c", "z"}));
+}
+
 std::vector<std::string> UrlsOf(const std::vector<PinRecord>& records) {
   std::vector<std::string> urls;
   urls.reserve(records.size());

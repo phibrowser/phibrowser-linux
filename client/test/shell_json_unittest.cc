@@ -1081,6 +1081,35 @@ TEST_F(PageActionTest, PinMoveCarriesTheRecordAndTheOneItGoesBefore) {
   EXPECT_EQ("", action_.before_guid);
 }
 
+TEST_F(PageActionTest, TabPinCarriesTheTabAndTheRecordItGoesBefore) {
+  ASSERT_TRUE(Parse(R"({"v":1,"type":"tab_pin","id":101,"before_guid":"C"})"));
+  EXPECT_EQ(PageActionKind::kTabPin, action_.kind);
+  EXPECT_EQ(101, action_.id);
+  EXPECT_EQ("C", action_.before_guid);
+  ASSERT_TRUE(Parse(R"({"v":1,"type":"tab_pin","id":101,"before_guid":""})"));
+  EXPECT_EQ("", action_.before_guid);
+  ExpectRejected(R"({"v":1,"type":"tab_pin","before_guid":"C"})");
+  ExpectRejected(R"({"v":1,"type":"tab_pin","id":"101","before_guid":"C"})");
+  ExpectRejected(R"({"v":1,"type":"tab_pin","id":101})");
+  ExpectRejected(R"({"v":1,"type":"tab_pin","id":101,"before_guid":3})");
+  ExpectRejected(R"({"v":1,"type":"tab_pin","id":101,"before":102})");
+}
+
+TEST_F(PageActionTest, PinUnpinCarriesTheRecordAndTheTabItGoesBefore) {
+  ASSERT_TRUE(Parse(R"({"v":1,"type":"pin_unpin","guid":"A","before":102})"));
+  EXPECT_EQ(PageActionKind::kPinUnpin, action_.kind);
+  EXPECT_EQ("A", action_.guid);
+  EXPECT_EQ(102, action_.before);
+  ASSERT_TRUE(Parse(R"({"v":1,"type":"pin_unpin","guid":"A","before":0})"));
+  EXPECT_EQ(0, action_.before);
+  ExpectRejected(R"({"v":1,"type":"pin_unpin","before":102})");
+  ExpectRejected(R"({"v":1,"type":"pin_unpin","guid":"","before":102})");
+  ExpectRejected(R"({"v":1,"type":"pin_unpin","guid":"A"})");
+  ExpectRejected(R"({"v":1,"type":"pin_unpin","guid":"A","before":-1})");
+  ExpectRejected(R"({"v":1,"type":"pin_unpin","guid":"A","before":"102"})");
+  ExpectRejected(R"({"v":1,"type":"pin_unpin","guid":"A","before_guid":"C"})");
+}
+
 TEST_F(PageActionTest, PinMoveNeedsAGuidAndATextToStandBefore) {
   ExpectRejected(R"({"v":1,"type":"pin_move","before_guid":"C"})");
   ExpectRejected(R"({"v":1,"type":"pin_move","guid":"","before_guid":"C"})");

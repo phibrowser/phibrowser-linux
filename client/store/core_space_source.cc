@@ -166,7 +166,8 @@ class CoreSpaceSource final : public SpaceSource,
   std::string CreatePin(const std::string& profile_id,
                         const std::string& space_id,
                         const std::string& url,
-                        const std::string& title) override {
+                        const std::string& title,
+                        std::optional<size_t> index) override {
     if (!store_.is_open()) {
       return std::string();
     }
@@ -175,6 +176,9 @@ class CoreSpaceSource final : public SpaceSource,
     in.title = title;
     in.profile_id = profile_id;
     in.space_id = space_id;
+    if (index) {
+      in.index = static_cast<int>(*index);
+    }
     return store_.CreatePin(in);
   }
   // This store holds a pinned split of two panes only (PinUnit has two

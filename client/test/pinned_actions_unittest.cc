@@ -169,6 +169,33 @@ TEST(PinnedActionsTest, PinMakesARecordFromTheTabAndMarksIt) {
   EXPECT_EQ(f.store.records[0].title, "title https://a/");
 }
 
+// A tab dropped in the grid: its record is made in its place, before a pinned
+// split whole whichever pane names it.
+TEST(PinnedActionsTest, PinBeforeARecordMakesItThere) {
+  Fixture f;
+  f.store.records = {Rec("A", "https://a/"), Rec("L", "https://l/"),
+                     Rec("R", "https://r/"), Rec("Z", "https://z/")};
+  f.store.records[1].unit = f.store.records[2].unit = {"L", "R"};
+  const std::vector<TabItem> tabs = {Tab(5, "https://n/"),
+                                     Tab(6, "https://m/")};
+  f.actions.Pin(At(), tabs, 5, "Z");
+  f.actions.Pin(At(), tabs, 6, "R");
+  EXPECT_EQ(f.store.calls,
+            (std::vector<std::string>{"create P S https://n/ at 3",
+                                      "create P S https://m/ at 1"}));
+  EXPECT_EQ(f.backend.calls,
+            (std::vector<std::string>{"tag 7 5 G1", "keep 7 5", "tag 7 6 G2",
+                                      "keep 7 6"}));
+}
+
+TEST(PinnedActionsTest, PinBeforeNoRecordMakesNothing) {
+  Fixture f;
+  f.store.records = {Rec("A", "https://a/")};
+  f.actions.Pin(At(), {Tab(5, "https://n/")}, 5, "X");
+  EXPECT_TRUE(f.store.calls.empty());
+  EXPECT_TRUE(f.backend.calls.empty());
+}
+
 TEST(PinnedActionsTest, ThePinnedTabIsHiddenWhilePinning) {
   Fixture f;
   std::set<int32_t> hidden;
@@ -1175,6 +1202,77 @@ TEST(PinnedActionsTest, UnpinOfAClosedCellFallsBackToOpenAndReselect) {
   EXPECT_EQ(f.backend.calls,
             (std::vector<std::string>{"background 7 https://a/ 1",
                                       "open 7 https://a/", "activate 7 1"}));
+}
+
+// A cell dropped in the tab list (Mac movePinnedTabOut, BrowserState.swift:
+// 8938-8997): an open page moves to the place, whatever the new-tab position.
+TEST(PinnedActionsTest, UnpinToAPlaceMovesTheOpenTabThere) {
+  Fixture f;
+  f.actions.SetNewTabAnchor([](int64_t) { return 1; });
+  f.store.records = {Rec("A", "https://a/"), Rec("B", "https://b/")};
+  const std::vector<TabItem> tabs = {Tab(1, "https://x/"), Tab(2, "https://y/"),
+                                     Tab(5, "https://a/", "A"),
+                                     Tab(6, "https://b/", "B")};
+  f.actions.Unpin(At(), tabs, "A", 2);
+  f.actions.Unpin(At(), tabs, "B", 0);
+  EXPECT_TRUE(f.store.records.empty());
+  EXPECT_EQ(f.backend.calls,
+            (std::vector<std::string>{"tag 7 5 ", "before 7 5 2", "unkeep 7 5",
+                                      "tag 7 6 ", "toend 7 6", "unkeep 7 6"}));
+}
+
+// With no page open the saved address opens at the place in front (Mac
+// :8981-8994, tabs_proxy.cc InsertTabAt with ADD_ACTIVE), unlike the menu's
+// Unpin: no background tab, and the tab the user was on is not selected again.
+TEST(PinnedActionsTest, UnpinOfAClosedCellToAPlaceOpensInFrontThere) {
+  Fixture f;
+  f.store.records = {Rec("A", "https://a/"), Rec("B", "https://b/")};
+  const std::vector<TabItem> tabs = {Tab(1, "https://x/", "", true),
+                                     Tab(2, "https://y/")};
+  f.actions.Unpin(At(), tabs, "A", 2);
+  f.actions.Unpin(At(), tabs, "B", 0);
+  EXPECT_TRUE(f.store.records.empty());
+  EXPECT_EQ(f.backend.calls,
+            (std::vector<std::string>{"open 7 https://a/", "place 7 9000 2",
+                                      "open 7 https://b/"}));
+}
+
+// A pinned split's cell comes out as its split at the place (:8951-8970).
+TEST(PinnedActionsTest, UnpinSplitToAPlacePutsTheSplitThere) {
+  Fixture f;
+  f.actions.SetNewTabAnchor([](int64_t) { return 1; });
+  const std::vector<PinRecord> pair = {Paired("L", "https://l/", "R"),
+                                       Paired("R", "https://r/", "L")};
+  f.store.records = pair;
+  f.actions.UnpinSplit(
+      At(),
+      {Tab(1, "https://x/"), Tab(2, "https://y/"),
+       Pane(5, "https://l/", "s1", "L"), Pane(6, "https://r/", "s1", "R")},
+      "L", 2);
+  EXPECT_EQ(f.backend.calls,
+            (std::vector<std::string>{"tag 7 5 ", "unkeep 7 5", "tag 7 6 ",
+                                      "unkeep 7 6", "before 7 5 2"}));
+  // Closed: the split opens, then goes there whole.
+  f.backend.calls.clear();
+  f.store.records = pair;
+  f.backend.windows[7].items = {Tab(1, "https://x/"), Tab(2, "https://y/"),
+                                Pane(9001, "https://r/", "s1"),
+                                Pane(9000, "https://l/", "s1")};
+  f.actions.UnpinSplit(At(), {Tab(1, "https://x/"), Tab(2, "https://y/")}, "L",
+                       2);
+  EXPECT_EQ(f.backend.calls,
+            (std::vector<std::string>{"open 7 https://l/", "open 7 https://r/",
+                                      "split 7 9001 9000", "snapshot 7",
+                                      "before 7 9001 2"}));
+}
+
+// A record alone named to UnpinSplit is unpinned at the place too.
+TEST(PinnedActionsTest, UnpinSplitOfASingleRecordKeepsThePlace) {
+  Fixture f;
+  f.store.records = {Rec("A", "https://a/")};
+  f.actions.UnpinSplit(At(), {Tab(2, "https://y/"), Tab(5, "https://a/", "A")},
+                       "A", 2);
+  EXPECT_EQ(f.backend.CountCalls("before 7 5 2"), 1);
 }
 
 TEST(PinnedActionsTest, UnpinWhenTheStoreRefusesChangesNothing) {

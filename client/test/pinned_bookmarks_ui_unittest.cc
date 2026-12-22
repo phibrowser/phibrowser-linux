@@ -10,6 +10,7 @@
 // order of the slices), a call out that re-enters, a window that
 // keeps no profile data, a forgotten window, and the models going away.
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -645,6 +646,102 @@ TEST_F(PinnedSplitUiTest, AMoveAsksTheStoreOnceAndSendsTheSliceAgain) {
   EXPECT_TRUE(spaces_.counted_pins.calls.empty());
   move("A", "NONE");
   EXPECT_TRUE(spaces_.counted_pins.calls.empty());
+}
+
+// A tab row dropped in the grid: the page shows an empty slot until its next
+// pinned slice, so the window gets one whatever came of it.
+TEST_F(PinnedSplitUiTest, ATabDroppedInTheGridIsPinnedBeforeTheCellNamed) {
+  PinnedAndOpen();
+  const auto pin = [this](int32_t tab, const char* before) {
+    spaces_.counted_pins.calls.clear();
+    host_.slice_log.clear();
+    PageAction action;
+    action.kind = PageActionKind::kTabPin;
+    action.id = tab;
+    action.before_guid = before;
+    module_->OnPinAction(kShell, action);
+    EXPECT_EQ(host_.slice_log, (std::vector<std::pair<ShellId, StateSlices>>{
+                                   {kShell, StateSlices::kPinned}}));
+  };
+  const auto created = [this] {
+    return std::any_of(
+        spaces_.counted_pins.calls.begin(), spaces_.counted_pins.calls.end(),
+        [](const std::string& call) { return call.rfind("create", 0) == 0; });
+  };
+  host_.normal_tabs[kShell] = {Tab(3, "https://x/")};
+  pin(3, "R");
+  ASSERT_EQ(spaces_.counted_pins.records.size(), 4u);
+  EXPECT_EQ(spaces_.counted_pins.records[1].url, "https://x/");
+  EXPECT_GT(host_.refreshes, 0);
+  EXPECT_EQ(host_.tabs.CountCalls("tag 100 3 "), 1);
+  // Refused by the store; no cell of the grid; no normal tab of the window (a
+  // pinned split's pane, a tab that is gone).
+  spaces_.counted_pins.succeed = false;
+  pin(3, "");
+  spaces_.counted_pins.succeed = true;
+  pin(3, "NONE");
+  EXPECT_FALSE(created());
+  pin(5, "");
+  EXPECT_FALSE(created());
+  pin(99, "");
+  EXPECT_FALSE(created());
+  EXPECT_EQ(spaces_.counted_pins.records.size(), 4u);
+}
+
+// A cell dropped in the tab list, a split's as its split; then a pinned
+// slice, as above.
+TEST_F(PinnedSplitUiTest, ACellDroppedInTheTabListIsUnpinnedAtThePlace) {
+  PinnedAndOpen();
+  TabItem first = Tab(8, "https://g1/");
+  TabItem second = Tab(9, "https://g2/");
+  first.group_id = second.group_id = "g";
+  host_.normal_tabs[kShell] = {Tab(3, "https://x/"), first, second};
+  const auto unpin = [this](const char* guid, int32_t before) {
+    host_.tabs.calls.clear();
+    host_.slice_log.clear();
+    PageAction action;
+    action.kind = PageActionKind::kPinUnpin;
+    action.guid = guid;
+    action.before = before;
+    module_->OnPinAction(kShell, action);
+    EXPECT_EQ(host_.slice_log, (std::vector<std::pair<ShellId, StateSlices>>{
+                                   {kShell, StateSlices::kPinned}}));
+  };
+  // No cell of the window; a tab that is not in the list; inside a group.
+  unpin("NONE", 3);
+  unpin("A", 99);
+  unpin("A", 5);
+  unpin("A", 9);
+  EXPECT_EQ(spaces_.counted_pins.records.size(), 3u);
+  EXPECT_TRUE(host_.tabs.calls.empty());
+  // Before a group's first tab: before the group.
+  unpin("L", 8);
+  ASSERT_EQ(spaces_.counted_pins.records.size(), 1u);
+  EXPECT_EQ(host_.tabs.calls.back(), "before 100 5 8");
+  EXPECT_GT(host_.refreshes, 0);
+  unpin("A", 0);
+  EXPECT_TRUE(spaces_.counted_pins.records.empty());
+  EXPECT_EQ(host_.tabs.CountCalls("open 100 https://a/"), 1);
+}
+
+// A record that names a split of which nothing else is here is drawn as a cell
+// of its own and its menu unpins it: so does the drag.
+TEST_F(PinnedSplitUiTest, ACellOfASplitThatIsNotWholeIsUnpinnedAlone) {
+  PinnedAndOpen();
+  auto& records = spaces_.counted_pins.records;
+  std::erase_if(records, [](const PinRecord& r) { return r.guid == "R"; });
+  host_.raw_tabs[kShell] = {Tab(3, "https://x/"), Tab(5, "https://l/", "L")};
+  RunPass(host_.raw_tabs[kShell]);
+  host_.tabs.calls.clear();
+  host_.normal_tabs[kShell] = {Tab(3, "https://x/")};
+  PageAction action;
+  action.kind = PageActionKind::kPinUnpin;
+  action.guid = "L";
+  action.before = 3;
+  module_->OnPinAction(kShell, action);
+  EXPECT_TRUE(std::ranges::none_of(
+      records, [](const PinRecord& r) { return r.guid == "L"; }));
+  EXPECT_EQ(host_.tabs.CountCalls("before 100 5 3"), 1);
 }
 
 TEST_F(PinnedSplitUiTest, CtrlWInAPaneClosesThePinnedSplit) {

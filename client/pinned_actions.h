@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -64,8 +65,14 @@ class PinnedActions {
              const std::vector<TabItem>& tabs,
              const std::string& guid);
   // Pin: makes a record of the tab and binds the tab to it. A tab that
-  // is bound already (any mark) is left alone.
-  void Pin(const Where& where, const std::vector<TabItem>& tabs, int32_t tab);
+  // is bound already (any mark) is left alone. The record goes before the unit
+  // of the record `before`, "" for the end (a drag into the grid, Mac
+  // moveNormalTab(tabId:toPinnd:), BrowserState.swift:8828-8846); nothing is
+  // done when there is no such record.
+  void Pin(const Where& where,
+           const std::vector<TabItem>& tabs,
+           int32_t tab,
+           const std::string& before = std::string());
   // Pin Split (Mac pinSplit, BrowserState+Split.swift:1220-1268): the two
   // to four panes of `split`, in slot order, become one unit of records
   // appended to the grid with the split's layout, in one write, and each
@@ -87,10 +94,12 @@ class PinnedActions {
   // (OpenPagesAsSplit) in the grid's order with the stored layout, and then
   // the open panes close (kept when the split did not open); nothing when a
   // record has no address. A record alone: Unpin. A record whose unit is
-  // not whole: nothing, and the problem sink hears it.
+  // not whole: nothing, and the problem sink hears it. `before` is as for
+  // Unpin.
   void UnpinSplit(const Where& where,
                   const std::vector<TabItem>& tabs,
-                  const std::string& guid);
+                  const std::string& guid,
+                  std::optional<int32_t> before = std::nullopt);
   // Before a pane is added to the live `split` (Mac makeSplitNormalOpened,
   // BrowserState+Split.swift:1692-1717, demotePinnedSplitLeavingPlaceholder
   // :1723-1760). It applies when every pane of the split is bound to a
@@ -171,9 +180,15 @@ class PinnedActions {
             const std::string& before);
   // Unpin: the record goes; this Browser's tab bound to it, if
   // any, becomes a normal tab, else the saved URL opens as a normal tab.
+  // Without `before` the tab goes to the new-tab position and a page that was
+  // not open opens in the background (the menu's command). With it (a drag
+  // into the tab list) the tab goes before the tab `before`, 0 for the end,
+  // and a page that was not open opens in front (Mac movePinnedTabOut,
+  // BrowserState.swift:8938-8997).
   void Unpin(const Where& where,
              const std::vector<TabItem>& tabs,
-             const std::string& guid);
+             const std::string& guid,
+             std::optional<int32_t> before = std::nullopt);
   // The cell's page goes back to the saved URL.
   void ReturnToSaved(const Where& where,
                      const std::vector<TabItem>& tabs,

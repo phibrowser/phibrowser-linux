@@ -3,8 +3,16 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { ClientStore, PinnedCell } from '../bridge';
-import { PIN_DRAG_TYPE, pinOrder, pinPlace, pinTarget } from './pin-drag';
-import type { PinnedLayout } from './pinned-layout';
+import { pinOrder, pinPlace, pinTarget } from './pin-drag';
+import { pinnedLayout, type PinnedLayout } from './pinned-layout';
+import {
+  dragOf,
+  endSidebarDrag,
+  isOver,
+  onSidebarDragEnd,
+  sidebarDrag,
+  startSidebarDrag,
+} from './sidebar-drag';
 
 /**
  * How the cells make way. Mac animates each change with AppKit's own timing
@@ -13,10 +21,6 @@ import type { PinnedLayout } from './pinned-layout';
  */
 const SLIDE = { duration: 200, easing: 'ease-in-out' } as const;
 
-function carriesPin(data: DataTransfer | null): data is DataTransfer {
-  return data !== null && Array.from(data.types).includes(PIN_DRAG_TYPE);
-}
-
 function reducedMotion(): boolean {
   return (
     typeof window.matchMedia === 'function' &&
@@ -24,55 +28,86 @@ function reducedMotion(): boolean {
   );
 }
 
-/** The place the dragged cell is shown at, until the drag ends without a drop. */
+/** What the grid shows for a drag, until the drag ends without a drop. */
 interface Preview {
-  readonly guid: string;
+  /** The dragged cell; null: the empty slot a dragged tab row would take. */
+  readonly guid: string | null;
   readonly index: number;
-  /** After the grid's own drop: the slice it was dropped on; the next one ends the preview. */
+  /**
+   * After our own drop, in the grid or of a cell in the tab list: the slice it
+   * was dropped on; the next one ends the preview.
+   */
   readonly dropped?: readonly PinnedCell[];
+  /** The cell was dropped in the tab list: its slot stays empty. */
+  readonly away?: true;
 }
 
+/** The grid's places in order: a cell, or null for the empty slot. */
+type Places = readonly (PinnedCell | null)[];
+
 /**
- * A cell's drag in the pinned grid (HTML5 drag and drop; `region` is the
- * element that takes it): the cells in the order to show and the cell whose
- * slot is to be empty. The other cells make way as the pointer passes over
- * them; leaving the grid keeps the order shown (Mac
- * PinnedTabViewController.swift:1736-1753). Only the grid's own drop moves the
- * cell, by one `pin_move`: a web page that accepts the drag makes dragend say
- * "move" as well.
+ * The grid as the source of a cell's drag and as the target of one or of a tab
+ * row's (HTML5 drag and drop; `region` is the element that takes it, `width`
+ * what its layout is worked out for): the places in the order to show, their
+ * layout, and the cell whose slot is to be empty. The other cells make way as
+ * the pointer passes over them. A dragged cell leaving the grid keeps the
+ * order shown; a dragged tab's slot closes (Mac
+ * PinnedTabViewController.swift:1736-1753). Only the grid's own drop acts, by
+ * one `pin_move` or `tab_pin`: a web page that accepts the drag makes dragend
+ * say "move" as well.
  */
 export function usePinDrag(
   client: ClientStore,
   region: RefObject<HTMLElement | null>,
   items: readonly PinnedCell[],
-  layout: PinnedLayout,
-): { readonly shown: readonly PinnedCell[]; readonly hidden: string | null } {
-  const drag = useRef<{ readonly guid: string; index: number | null } | null>(null);
+  width: number,
+): { readonly places: Places; readonly layout: PinnedLayout; readonly hidden: string | null } {
+  // Where the drag in progress would land, null before it was over a place.
+  const place = useRef<number | null>(null);
   // The dragged cell until its dragend, and the frame that empties its slot.
   const source = useRef<{ readonly guid: string; readonly frame: number } | null>(null);
-  const latest = useRef({ items, layout });
+  const latest = useRef({ items, width });
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [hidden, setHidden] = useState<string | null>(null);
+  const [emptied, setEmptied] = useState<string | null>(null);
   const previewing =
     preview !== null && (preview.dropped === undefined || preview.dropped === items);
-  const shown = useMemo(
-    () => (previewing ? pinOrder(items, preview.guid, preview.index) : items),
-    [previewing, preview, items],
-  );
+  const places = useMemo<Places>(() => {
+    if (!previewing || items.length === 0) return items;
+    if (preview.guid !== null) return pinOrder(items, preview.guid, preview.index);
+    return [...items.slice(0, preview.index), null, ...items.slice(preview.index)];
+  }, [previewing, preview, items]);
+  const layout = useMemo(() => pinnedLayout(width, places.length), [width, places.length]);
 
   useLayoutEffect(() => {
-    latest.current = { items, layout };
+    latest.current = { items, width };
     // The dragged cell left the grid (unpinned elsewhere): the drag ends there;
     // no dragend comes from an element that is gone.
-    const dragged = source.current;
-    if (dragged && !items.some((item) => item.guid === dragged.guid)) {
-      cancelAnimationFrame(dragged.frame);
+    const cell = source.current;
+    if (cell && !items.some((item) => item.guid === cell.guid)) {
+      cancelAnimationFrame(cell.frame);
       source.current = null;
-      drag.current = null;
-      setPreview(null);
-      setHidden(null);
+      setEmptied(null);
+      endSidebarDrag();
     }
-  }, [items, layout]);
+  }, [items, width]);
+
+  useEffect(
+    () =>
+      onSidebarDragEnd((dragged, by) => {
+        const index = place.current;
+        place.current = null;
+        if (by === 'grid') return; // onDrop set what is shown.
+        if (by === undefined || dragged.kind !== 'pin') {
+          setPreview(null);
+          return;
+        }
+        const { guid } = dragged;
+        const dropped = latest.current.items;
+        const own = dropped.findIndex((item) => item.guid === guid);
+        setPreview({ guid, index: index ?? own, dropped, away: true });
+      }),
+    [],
+  );
 
   useEffect(() => {
     const node = region.current;
@@ -81,55 +116,79 @@ export function usePinDrag(
       const cell = event.target instanceof Element ? event.target.closest('.pin-cell') : null;
       const guid = cell?.getAttribute('data-guid');
       if (!guid || !event.dataTransfer) return;
-      event.dataTransfer.setData(PIN_DRAG_TYPE, '');
-      event.dataTransfer.effectAllowed = 'move';
-      drag.current = { guid, index: null };
+      startSidebarDrag(event.dataTransfer, { kind: 'pin', guid });
       setPreview(null);
       // After the drag image was taken (Mac :1379-1386).
       const frame = requestAnimationFrame(() => {
-        setHidden(guid);
+        setEmptied(guid);
       });
       source.current = { guid, frame };
     };
     const accept = (event: DragEvent) => {
-      if (!drag.current || !carriesPin(event.dataTransfer)) return null;
+      const dragged = dragOf(event);
+      if (!dragged || !event.dataTransfer) return null;
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
-      return drag.current;
+      return dragged;
     };
     const onOver = (event: DragEvent) => {
-      const current = accept(event);
-      if (!current) return;
+      const dragged = accept(event);
       const box = node.querySelector('.pin-grid')?.getBoundingClientRect();
-      if (!box) return;
+      if (!dragged || !box) return;
       const now = latest.current;
-      const count = now.items.length;
+      const isTab = dragged.kind === 'tab';
+      // The places shown: a dragged tab's slot is one more than the cells.
+      const count = now.items.length + (isTab && place.current !== null ? 1 : 0);
       const target = pinTarget(
-        now.layout,
+        pinnedLayout(now.width, count),
         count,
         event.clientX - box.left,
         event.clientY - box.top,
       );
-      const index = target === 'end' ? count - 1 : target;
-      if (index === null || index === current.index) return;
-      current.index = index;
-      setPreview({ guid: current.guid, index });
+      const end = isTab ? now.items.length : count - 1;
+      // A tab that was over no place yet goes to the end (Mac sends a drop it
+      // cannot place there, PinnedTabViewController.swift:1463-1476).
+      const index = target === 'end' ? end : (target ?? place.current ?? (isTab ? end : null));
+      if (index === null || index === place.current) return;
+      place.current = index;
+      setPreview({ guid: isTab ? null : dragged.guid, index });
+    };
+    // The element under the pointer changes as the cells make way, and the event
+    // for a new one is a dragenter alone: refused, a release before the next
+    // dragover would not drop. A tab row that comes in gets its slot with it.
+    const onEnter = (event: DragEvent) => {
+      if (dragOf(event)?.kind === 'tab') onOver(event);
+      else accept(event);
+    };
+    // Fired between the grid's own cells too.
+    const onLeave = (event: DragEvent) => {
+      if (sidebarDrag()?.kind !== 'tab' || isOver(node, event)) return;
+      place.current = null;
+      setPreview(null);
     };
     const onDrop = (event: DragEvent) => {
-      const current = drag.current;
-      if (!current || !carriesPin(event.dataTransfer)) return;
+      const dragged = dragOf(event);
+      if (!dragged) return;
       event.preventDefault();
-      drag.current = null;
-      const { guid, index } = current;
+      const index = place.current;
       const from = latest.current.items;
-      const order = index === null ? from : pinOrder(from, guid, index);
-      if (index === null || order === from) {
+      if (index === null) {
         setPreview(null);
-        return;
+      } else if (dragged.kind === 'tab') {
+        client.send({ type: 'tab_pin', id: dragged.id, before_guid: from[index]?.guid ?? '' });
+        setPreview({ guid: null, index, dropped: from });
+      } else {
+        const { guid } = dragged;
+        const order = pinOrder(from, guid, index);
+        if (order === from) {
+          setPreview(null);
+        } else {
+          const next = order[order.findIndex((item) => item.guid === guid) + 1];
+          client.send({ type: 'pin_move', guid, before_guid: next?.guid ?? '' });
+          setPreview({ guid, index, dropped: from });
+        }
       }
-      const next = order[order.findIndex((item) => item.guid === guid) + 1];
-      client.send({ type: 'pin_move', guid, before_guid: next?.guid ?? '' });
-      setPreview({ guid, index, dropped: from });
+      endSidebarDrag('grid');
     };
     const stopHiding = () => {
       if (source.current) cancelAnimationFrame(source.current.frame);
@@ -137,24 +196,21 @@ export function usePinDrag(
     };
     const onEnd = () => {
       stopHiding();
-      setHidden(null);
-      if (!drag.current) return;
-      drag.current = null;
-      setPreview(null);
+      setEmptied(null);
+      endSidebarDrag();
     };
     node.addEventListener('dragstart', onStart);
-    // The element under the pointer changes as the cells make way, and the event
-    // for a new one is a dragenter alone: refused, a release before the next
-    // dragover would not drop.
-    node.addEventListener('dragenter', accept);
+    node.addEventListener('dragenter', onEnter);
     node.addEventListener('dragover', onOver);
+    node.addEventListener('dragleave', onLeave);
     node.addEventListener('drop', onDrop);
     node.addEventListener('dragend', onEnd);
     return () => {
       stopHiding();
       node.removeEventListener('dragstart', onStart);
-      node.removeEventListener('dragenter', accept);
+      node.removeEventListener('dragenter', onEnter);
       node.removeEventListener('dragover', onOver);
+      node.removeEventListener('dragleave', onLeave);
       node.removeEventListener('drop', onDrop);
       node.removeEventListener('dragend', onEnd);
     };
@@ -162,21 +218,22 @@ export function usePinDrag(
 
   // The cells slide from the places they had, by the layout: a box read now
   // could be in the middle of an earlier slide.
-  const before = useRef({ shown, layout, previewing });
+  const before = useRef({ places, layout, previewing });
   useLayoutEffect(() => {
     const was = before.current;
-    before.current = { shown, layout, previewing };
-    if (was.shown === shown || !(was.previewing || previewing) || reducedMotion()) return;
-    const cells = region.current?.querySelectorAll<HTMLElement>('.pin-cell') ?? [];
-    for (const [index, cell] of Array.from(cells).entries()) {
-      const old = was.shown.findIndex((item) => item.guid === cell.dataset['guid']);
-      if (old < 0 || old === index || typeof cell.animate !== 'function') continue;
+    before.current = { places, layout, previewing };
+    if (was.places === places || !(was.previewing || previewing) || reducedMotion()) return;
+    for (const cell of region.current?.querySelectorAll<HTMLElement>('.pin-cell') ?? []) {
+      const isCell = (item: PinnedCell | null) => item?.guid === cell.dataset['guid'];
+      const old = was.places.findIndex(isCell);
+      if (old < 0 || typeof cell.animate !== 'function') continue;
       const from = pinPlace(was.layout, old);
-      const to = pinPlace(layout, index);
+      const to = pinPlace(layout, places.findIndex(isCell));
+      if (from.x === to.x && from.y === to.y) continue;
       const offset = `translate(${String(from.x - to.x)}px, ${String(from.y - to.y)}px)`;
       cell.animate([{ transform: offset }, { transform: 'none' }], SLIDE);
     }
-  }, [region, shown, layout, previewing]);
+  }, [region, places, layout, previewing]);
 
-  return { shown, hidden };
+  return { places, layout, hidden: previewing && preview.away ? preview.guid : emptied };
 }

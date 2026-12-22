@@ -338,7 +338,8 @@ void PinnedActions::OpenBound(const Where& where,
 
 void PinnedActions::Pin(const Where& where,
                         const std::vector<TabItem>& tabs,
-                        int32_t tab) {
+                        int32_t tab,
+                        const std::string& before) {
   if (!store_) {
     return;
   }
@@ -353,8 +354,21 @@ void PinnedActions::Pin(const Where& where,
   if (!item || !item->tag.empty() || !item->split_id.empty()) {
     return;
   }
+  std::optional<size_t> index;
+  if (!before.empty()) {
+    const std::vector<PinRecord> records =
+        store_->Pins(where.profile_id, where.space_id);
+    const PinRecord* anchor = Find(records, before);
+    if (!anchor) {
+      return;
+    }
+    // Before a pinned split is before its first record: never between them.
+    const std::vector<const PinRecord*> unit = UnitOf(records, *anchor);
+    index = static_cast<size_t>((unit.empty() ? anchor : unit.front()) -
+                                records.data());
+  }
   const std::string guid = store_->CreatePin(where.profile_id, where.space_id,
-                                             item->url, item->title);
+                                             item->url, item->title, index);
   if (guid.empty()) {
     return;
   }
@@ -379,7 +393,8 @@ void PinnedActions::Pin(const Where& where,
 
 void PinnedActions::Unpin(const Where& where,
                           const std::vector<TabItem>& tabs,
-                          const std::string& guid) {
+                          const std::string& guid,
+                          std::optional<int32_t> before) {
   if (!store_) {
     return;
   }
@@ -391,7 +406,7 @@ void PinnedActions::Unpin(const Where& where,
   }
   const std::string url = record->url;
   const std::string title = record->title;
-  const int32_t anchor = NewTabAnchor(where.instance);
+  const int32_t anchor = before ? *before : NewTabAnchor(where.instance);
   if (!store_->RemovePin(guid, where.profile_id, where.space_id)) {
     return;
   }
@@ -405,6 +420,12 @@ void PinnedActions::Unpin(const Where& where,
     }
     bound_[where.instance].erase(open->id);
     kept_[where.instance].erase(open->id);
+    return;
+  }
+  if (before) {
+    // Mac opens it in front (BrowserState.swift:8981-8994, the framework's
+    // InsertTabAt with ADD_ACTIVE), unlike the menu's Unpin.
+    PlaceNewTab(where.instance, backend_->OpenTab(where.instance, url), anchor);
     return;
   }
   ReopenUnpinned(where, tabs, url, title, anchor);
@@ -523,7 +544,8 @@ void PinnedActions::PinSplit(const Where& where,
 
 void PinnedActions::UnpinSplit(const Where& where,
                                const std::vector<TabItem>& tabs,
-                               const std::string& guid) {
+                               const std::string& guid,
+                               std::optional<int32_t> before) {
   if (!store_) {
     return;
   }
@@ -541,10 +563,10 @@ void PinnedActions::UnpinSplit(const Where& where,
       }
       return;
     }
-    Unpin(where, tabs, guid);
+    Unpin(where, tabs, guid, before);
     return;
   }
-  const int32_t anchor = NewTabAnchor(where.instance);
+  const int32_t anchor = before ? *before : NewTabAnchor(where.instance);
   std::vector<const TabItem*> open;
   open.reserve(unit.size());
   for (const PinRecord* member : unit) {
@@ -1105,7 +1127,7 @@ void PinnedActions::PlaceAtNewTabPosition(int64_t instance,
     return;
   }
   if (!backend_->MoveTabBefore(instance, tab, anchor) && problem_) {
-    problem_("the unpinned tab could not be moved to the new-tab position");
+    problem_("the unpinned tab could not be moved to its place");
   }
 }
 
@@ -1114,7 +1136,7 @@ void PinnedActions::PlaceNewTab(int64_t instance, int32_t tab, int32_t anchor) {
   // its opener relationships (PlaceNewTabBefore).
   if (anchor != 0 && tab != 0) {
     if (!backend_->PlaceNewTabBefore(instance, tab, anchor) && problem_) {
-      problem_("the reopened tab could not be placed at the new-tab position");
+      problem_("the reopened tab could not be placed where it goes");
     }
   }
 }

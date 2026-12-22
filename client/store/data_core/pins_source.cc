@@ -277,12 +277,13 @@ std::vector<PinRecord> PinsSource::Pins(const std::string& profile_id,
 
 // The old store (phi_local_store.cc CreatePin): an empty url is refused,
 // the owner is the scope's (OwnerFor, here OwnerUnder), the Pin is
-// appended. The core's CreatePins with one entry and no index has that
-// shape (phi_host.proto CreatePins: "Absent: append").
+// appended or goes in at a row index. The core's CreatePins with one entry
+// has that shape (phi_host.proto CreatePins.index: "Absent: append").
 std::string PinsSource::CreatePin(const std::string& profile_id,
                                   const std::string& space_id,
                                   const std::string& url,
-                                  const std::string& title) {
+                                  const std::string& title,
+                                  std::optional<size_t> index) {
   const std::shared_ptr<const model::PinsView> view = View();
   if (!view || url.empty()) {
     return std::string();
@@ -293,6 +294,9 @@ std::string PinsSource::CreatePin(const std::string& profile_id,
   create.owner =
       PinOwnerOf(OwnerUnder(ScopeOf(view->scope), profile_id, space_id));
   create.scope_generation = view->scope_generation;
+  if (index) {
+    create.index = static_cast<int64_t>(*index);
+  }
   host_v1::NewPin& entry = create.entries.emplace_back();
   entry.title = title;
   entry.url = UserText(url);

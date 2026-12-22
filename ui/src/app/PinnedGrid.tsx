@@ -1,7 +1,7 @@
 // Copyright 2026 Phinomenon Inc.
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ClientStore, PinnedCell } from '../bridge';
 import { AgentBadge } from './AgentBadge';
 import { useStoredEmojiListed } from './emoji-catalog';
@@ -11,7 +11,7 @@ import { PhiDefaultIcon } from './PhiDefaultIcon';
 import { usesPhiDefaultIcon } from './phi-default-icon';
 import { PhiIcon } from './PhiIcon';
 import { keepPageKeyboard } from './press-keyboard';
-import { pinnedLayout, PIN_EDGE, PIN_PAD_BOTTOM, PIN_PAD_TOP } from './pinned-layout';
+import { PIN_EDGE, PIN_PAD_BOTTOM, PIN_PAD_TOP } from './pinned-layout';
 import { t } from './i18n';
 import { OpenDot } from './OpenDot';
 import { usePinDrag } from './use-pin-drag';
@@ -185,11 +185,7 @@ export function PinnedGrid({ client, inert }: PinnedGridProps) {
     [client],
   );
 
-  const layout = useMemo(
-    () => pinnedLayout(width || DEFAULT_WIDTH, items.length),
-    [width, items.length],
-  );
-  const { shown, hidden } = usePinDrag(client, region, items, layout);
+  const { places, layout, hidden } = usePinDrag(client, region, items, width || DEFAULT_WIDTH);
 
   return (
     <section
@@ -219,7 +215,10 @@ export function PinnedGrid({ client, inert }: PinnedGridProps) {
           gridTemplateColumns: `repeat(${String(layout.columns || 1)}, ${String(layout.cellWidth)}px)`,
         }}
       >
-        {shown.map((cell) => {
+        {places.map((cell) => {
+          // The slot a tab row dragged over the grid would take (Mac's hidden
+          // placeholder, PinnedTabViewController.swift:979-986).
+          if (cell === null) return <div key="slot" className="pin-slot" aria-hidden="true" />;
           // A pinned split is one cell for its two to four panes (Mac
           // PinnedSplitItem.swift): its panes in order.
           const panes = [cell, ...(cell.panes ?? [])];

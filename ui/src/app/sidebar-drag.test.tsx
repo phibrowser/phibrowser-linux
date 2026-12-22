@@ -1,0 +1,397 @@
+// Copyright 2026 Phinomenon Inc.
+// Licensed under the Apache License, Version 2.0; see the LICENSE file.
+
+/*
+ * Drags between the pinned grid and the tab list, both drawn as the sidebar
+ * draws them. jsdom has no DataTransfer and no layout: the events carry a
+ * plain object and every box is stubbed.
+ */
+
+import { act, createEvent, fireEvent, render } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PinnedCell, ShellState } from '../bridge';
+import { PinnedGrid } from './PinnedGrid';
+import { endSidebarDrag } from './sidebar-drag';
+import { TabList } from './TabList';
+import { makeClient, makeTab } from './test-helpers';
+
+class Transfer {
+  types: string[] = [];
+  effectAllowed = 'uninitialized';
+  dropEffect = 'none';
+  setData(type: string) {
+    if (!this.types.includes(type)) this.types.push(type);
+  }
+}
+
+const cells = (guids: string): PinnedCell[] =>
+  Array.from(guids, (guid) => ({
+    guid,
+    title: guid,
+    url: `https://${guid}.example/`,
+    icon: '',
+    tab: 0,
+    active: false,
+    unloaded: false,
+    favicon: 0,
+    stored: 0,
+  }));
+
+function box(element: Element, left: number, top: number, width: number, height: number) {
+  vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(new DOMRect(left, top, width, height));
+}
+
+type Point = readonly [number, number];
+
+/*
+ * The grid is laid out for a width of 240 (three columns of 69.3 at a pitch of
+ * 77.3, rows of 45 at a pitch of 53) from 8, 100; its region ends below its
+ * second row. The list is from 0, 300: rows at a pitch of 36.
+ */
+const cellAt = (index: number): Point => [
+  8 + 30 + (index % 3) * 77,
+  100 + 20 + Math.floor(index / 3) * 53,
+];
+const GAP: Point = [8 + 73, 120];
+const BAND: Point = [30, 100 + 98 + 3];
+const rowAt = (index: number, part: 'upper' | 'lower'): Point => [
+  100,
+  300 + index * 36 + (part === 'upper' ? 8 : 28),
+];
+const BLANK: Point = [100, 700];
+const OUTSIDE: Point = [600, 400];
+
+const animate = vi.fn();
+let frames: FrameRequestCallback[];
+
+function setup(guids = 'ABCD', state: Partial<ShellState> = {}) {
+  const utils = makeClient();
+  const { container } = render(
+    <>
+      <PinnedGrid client={utils.client} />
+      <div className="tabs">
+        <TabList client={utils.client} />
+      </div>
+    </>,
+  );
+  utils.emit({
+    pinned: { items: cells(guids) },
+    tabs: { items: [makeTab(1), makeTab(2), makeTab(3)] },
+    ...state,
+  });
+  const region = container.querySelector<HTMLElement>('.pinned')!;
+  const list = container.querySelector<HTMLElement>('.tab-list')!;
+  box(region, 8, 95, 224, 109);
+  box(region.querySelector('.pin-grid')!, 8, 100, 224, 98);
+  box(list.parentElement!, 0, 300, 240, 500);
+  box(list, 0, 300, 240, 500);
+  const rows = () =>
+    list.querySelectorAll('.tab-rows .tab-row, .tab-rows .split-row, .tab-group-header');
+  const layRows = () => {
+    [...rows(), list.querySelector('.new-tab-row')!].forEach((row, index) => {
+      box(row, 0, 300 + index * 36, 240, 36);
+    });
+  };
+  layRows();
+  /** The grid's places in order, `_` for the empty slot. */
+  const grid = () =>
+    Array.from(
+      region.querySelector('.pin-grid')!.children,
+      (node) => (node as HTMLElement).dataset['guid'] ?? '_',
+    ).join('');
+  const cell = (guid: string) => region.querySelector<HTMLElement>(`[data-guid="${guid}"]`)!;
+  const row = (id: number) => list.querySelector<HTMLElement>(`[data-tab-id="${String(id)}"]`)!;
+  const line = () => list.querySelector<HTMLElement>('.tab-drop-line')?.style.top ?? null;
+  const send = (
+    type: 'dragEnter' | 'dragOver' | 'drop' | 'dragLeave',
+    target: Element,
+    at: Point,
+    data: Transfer,
+  ) => {
+    const event = createEvent[type](target, { dataTransfer: data });
+    Object.defineProperty(event, 'clientX', { value: at[0] });
+    Object.defineProperty(event, 'clientY', { value: at[1] });
+    return fireEvent(target, event);
+  };
+  const start = (source: Element) => {
+    const data = new Transfer();
+    fireEvent.mouseDown(source, { button: 0 });
+    fireEvent.dragStart(source, { dataTransfer: data });
+    utils.bridge.sent.length = 0;
+    return data;
+  };
+  const end = (source: Element, data: Transfer) =>
+    fireEvent.dragEnd(source, { dataTransfer: data });
+  return { ...utils, region, list, layRows, grid, cell, row, line, send, start, end };
+}
+
+const runFrames = () => {
+  act(() => {
+    for (const callback of frames.splice(0)) callback(0);
+  });
+};
+
+beforeEach(() => {
+  frames = [];
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+  animate.mockClear();
+  Object.defineProperty(Element.prototype, 'animate', { value: animate, configurable: true });
+});
+
+afterEach(() => {
+  endSidebarDrag();
+  Reflect.deleteProperty(Element.prototype, 'animate');
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+describe('a tab row dragged over the pinned grid', () => {
+  it('opens an empty slot where the pointer is and the cells make way', () => {
+    const { region, row, grid, line, send, start } = setup();
+    const data = start(row(2));
+    expect(send('dragOver', region, cellAt(1), data)).toBe(false);
+    expect(data.dropEffect).toBe('move');
+    expect(grid()).toBe('A_BCD');
+    expect(line()).toBeNull();
+    const slot = region.querySelector('.pin-slot')!;
+    expect(slot.getAttribute('aria-hidden')).toBe('true');
+    // B, C and D slid from their places; A did not.
+    expect(animate).toHaveBeenCalledTimes(3);
+    // Over a gap: as it is. Over another cell: there.
+    expect(send('dragOver', region, GAP, data)).toBe(false);
+    expect(grid()).toBe('A_BCD');
+    send('dragOver', region, cellAt(3), data);
+    expect(grid()).toBe('ABC_D');
+    send('dragOver', region, cellAt(0), data);
+    expect(grid()).toBe('_ABCD');
+  });
+
+  it('takes the band below the last row, and a gap before any cell, as the end', () => {
+    const { region, row, grid, send, start, end } = setup();
+    let data = start(row(2));
+    send('dragOver', region, BAND, data);
+    expect(grid()).toBe('ABCD_');
+    end(row(2), data);
+    data = start(row(2));
+    send('dragOver', region, GAP, data);
+    expect(grid()).toBe('ABCD_');
+  });
+
+  it('grows by a row for a slot that needs one', () => {
+    const { region, row, grid, send, start, end } = setup('ABC');
+    expect(region.style.height).toBe('56px');
+    const data = start(row(2));
+    send('dragOver', region, cellAt(0), data);
+    expect(grid()).toBe('_ABC');
+    expect(region.style.height).toBe('109px');
+    end(row(2), data);
+    expect(region.style.height).toBe('56px');
+  });
+
+  it('closes the slot when the pointer leaves the grid, not between its cells', () => {
+    const { region, list, row, grid, line, send, start } = setup();
+    const data = start(row(3));
+    send('dragOver', region, cellAt(1), data);
+    send('dragLeave', region, cellAt(2), data);
+    expect(grid()).toBe('A_BCD');
+    send('dragLeave', region, rowAt(0, 'upper'), data);
+    expect(grid()).toBe('ABCD');
+    send('dragOver', list, rowAt(0, 'upper'), data);
+    expect(line()).toBe('-1px');
+    // The next visit starts afresh: a gap is the end again.
+    send('dragOver', region, GAP, data);
+    expect(grid()).toBe('ABCD_');
+  });
+
+  it.each(['none', 'move'])('closes the slot at an end without a drop (%s)', (effect) => {
+    const { region, row, grid, bridge, send, start, end } = setup();
+    const data = start(row(2));
+    send('dragOver', region, cellAt(1), data);
+    data.dropEffect = effect;
+    end(row(2), data);
+    expect(grid()).toBe('ABCD');
+    expect(bridge.sent).toEqual([]);
+  });
+
+  it('closes the slot when the dragged tab is gone', () => {
+    const { region, row, grid, emit, send, start } = setup();
+    const data = start(row(2));
+    send('dragOver', region, cellAt(1), data);
+    emit({ tabs: { items: [makeTab(1), makeTab(3)] } });
+    expect(grid()).toBe('ABCD');
+    expect(send('dragOver', region, cellAt(1), data)).toBe(true);
+  });
+
+  it('pins the tab at the slot by one message and keeps the slot until the next slice', () => {
+    const { region, row, grid, bridge, emit, send, start, end } = setup();
+    const data = start(row(2));
+    send('dragOver', region, cellAt(1), data);
+    expect(send('drop', region, GAP, data)).toBe(false);
+    end(row(2), data);
+    expect(bridge.sent).toEqual([{ type: 'tab_pin', id: 2, before_guid: 'B' }]);
+    expect(grid()).toBe('A_BCD');
+    // The tab leaves the list first.
+    emit({ tabs: { items: [makeTab(1), makeTab(3)] } });
+    expect(grid()).toBe('A_BCD');
+    animate.mockClear();
+    emit({ pinned: { items: cells('ANBCD') } });
+    expect(grid()).toBe('ANBCD');
+    expect(animate).not.toHaveBeenCalled();
+  });
+
+  it('names no cell for the end, and closes the slot on a slice that refused', () => {
+    const { region, row, grid, bridge, emit, send, start, end } = setup();
+    const data = start(row(2));
+    send('dragOver', region, BAND, data);
+    send('drop', region, BAND, data);
+    end(row(2), data);
+    expect(bridge.sent).toEqual([{ type: 'tab_pin', id: 2, before_guid: '' }]);
+    emit({ pinned: { items: cells('ABCD') } });
+    expect(grid()).toBe('ABCD');
+  });
+
+  // The event for an element the pointer comes onto is a dragenter alone.
+  it('pins at the cell under a release right after the pointer came in', () => {
+    const { region, row, bridge, send, start } = setup();
+    const data = start(row(2));
+    expect(send('dragEnter', region, cellAt(2), data)).toBe(false);
+    send('drop', region, cellAt(2), data);
+    expect(bridge.sent).toEqual([{ type: 'tab_pin', id: 2, before_guid: 'C' }]);
+  });
+
+  it("opens no slot for a tab's marker while no tab row is dragged", () => {
+    const { region, cell, grid, send, start } = setup();
+    const marked = Object.assign(new Transfer(), { types: ['application/x-phi-tab'] });
+    expect(send('dragOver', region, cellAt(1), marked)).toBe(true);
+    start(cell('A'));
+    expect(send('dragOver', region, cellAt(1), marked)).toBe(true);
+    expect(grid()).toBe('ABCD');
+  });
+});
+
+describe('a pinned cell dragged over the tab list', () => {
+  it('shows the line where a tab row would land and unpins there by one message', () => {
+    const { list, cell, line, bridge, send, start } = setup();
+    const data = start(cell('B'));
+    expect(send('dragOver', list, rowAt(1, 'lower'), data)).toBe(false);
+    expect(data.dropEffect).toBe('move');
+    expect(line()).toBe('71px');
+    expect(send('drop', list, rowAt(1, 'lower'), data)).toBe(false);
+    expect(line()).toBeNull();
+    expect(bridge.sent).toEqual([{ type: 'pin_unpin', guid: 'B', before: 3 }]);
+  });
+
+  it('goes to the end from the blank area', () => {
+    const { list, cell, line, bridge, send, start } = setup();
+    const data = start(cell('A'));
+    send('dragOver', list, BLANK, data);
+    expect(line()).toBe('107px');
+    send('drop', list, BLANK, data);
+    expect(bridge.sent).toEqual([{ type: 'pin_unpin', guid: 'A', before: 0 }]);
+  });
+
+  it('is refused over a group member', () => {
+    const { list, cell, line, send, start } = setup('AB', {
+      tabs: {
+        items: [makeTab(1, { group: 'g' }), makeTab(2)],
+        groups: [{ id: 'g', title: '', color: 'blue', collapsed: false }],
+      },
+    });
+    const data = start(cell('A'));
+    // The header is the first box, its member the second.
+    expect(send('dragOver', list, rowAt(1, 'upper'), data)).toBe(true);
+    expect(line()).toBeNull();
+    expect(send('dragOver', list, rowAt(0, 'upper'), data)).toBe(false);
+  });
+
+  it('takes the New Tab row out of its stuck place while it is over the list', () => {
+    const { list, cell, send, start, end } = setup();
+    const over = () => list.getAttribute('data-drag-over');
+    const data = start(cell('A'));
+    expect(over()).toBeNull();
+    send('dragOver', list, rowAt(0, 'upper'), data);
+    expect(over()).toBe('true');
+    send('dragLeave', list, OUTSIDE, data);
+    expect(over()).toBeNull();
+    send('dragOver', list, rowAt(0, 'upper'), data);
+    // The end of the drag is told to the cell, not to the list.
+    end(cell('A'), data);
+    expect(over()).toBeNull();
+  });
+
+  it('keeps its slot empty in the grid from the drop until the next slice', () => {
+    const { region, list, cell, grid, emit, send, start, end } = setup();
+    const data = start(cell('A'));
+    runFrames();
+    send('dragOver', region, cellAt(2), data);
+    expect(grid()).toBe('BCAD');
+    send('dragOver', list, BLANK, data);
+    expect(grid()).toBe('BCAD');
+    send('drop', list, BLANK, data);
+    end(cell('A'), data);
+    expect(grid()).toBe('BCAD');
+    expect(cell('A').style.visibility).toBe('hidden');
+    // Refused: the cell is back in its place.
+    emit({ pinned: { items: cells('ABCD') } });
+    expect(grid()).toBe('ABCD');
+    expect(cell('A').style.visibility).toBe('');
+  });
+
+  it('keeps its slot empty also when it never moved in the grid', () => {
+    const { list, cell, grid, emit, send, start, end } = setup();
+    const data = start(cell('B'));
+    runFrames();
+    send('dragOver', list, BLANK, data);
+    send('drop', list, BLANK, data);
+    end(cell('B'), data);
+    expect(grid()).toBe('ABCD');
+    expect(cell('B').style.visibility).toBe('hidden');
+    emit({ pinned: { items: cells('ACD') } });
+    expect(grid()).toBe('ACD');
+  });
+
+  it('puts the grid back at an end without a drop', () => {
+    const { region, list, cell, grid, bridge, send, start, end } = setup();
+    const data = start(cell('A'));
+    runFrames();
+    send('dragOver', region, cellAt(2), data);
+    send('dragOver', list, BLANK, data);
+    data.dropEffect = 'move';
+    end(cell('A'), data);
+    expect(grid()).toBe('ABCD');
+    expect(cell('A').style.visibility).toBe('');
+    expect(bridge.sent).toEqual([]);
+  });
+
+  it('ends over the list when the cell left the grid', () => {
+    const { list, cell, line, emit, bridge, send, start } = setup();
+    const data = start(cell('A'));
+    send('dragOver', list, BLANK, data);
+    emit({ pinned: { items: cells('BCD') } });
+    expect(line()).toBeNull();
+    expect(send('dragOver', list, BLANK, data)).toBe(true);
+    send('drop', list, BLANK, data);
+    expect(bridge.sent).toEqual([]);
+  });
+});
+
+describe('a whole drag between the two', () => {
+  it('leaves no timer and asks for one animation frame, for the cell that hides', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });
+    const { region, list, cell, row, send, start, end } = setup();
+    const tab = start(row(2));
+    send('dragOver', region, cellAt(1), tab);
+    send('dragLeave', region, OUTSIDE, tab);
+    send('dragOver', region, cellAt(1), tab);
+    send('drop', region, cellAt(1), tab);
+    end(row(2), tab);
+    expect(frames).toHaveLength(0);
+    const pin = start(cell('A'));
+    send('dragOver', list, BLANK, pin);
+    send('drop', list, BLANK, pin);
+    end(cell('A'), pin);
+    expect(frames).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

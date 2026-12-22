@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PinnedCell } from '../bridge';
 import { PIN_DRAG_TYPE } from './pin-drag';
 import { PinnedGrid } from './PinnedGrid';
+import { endSidebarDrag } from './sidebar-drag';
 import { makeClient } from './test-helpers';
 
 /** The parts of a DataTransfer the grid uses (jsdom has none). */
@@ -110,6 +111,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  endSidebarDrag();
   Reflect.deleteProperty(Element.prototype, 'animate');
   vi.unstubAllGlobals();
   vi.restoreAllMocks();

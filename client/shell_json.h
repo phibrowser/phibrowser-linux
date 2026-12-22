@@ -200,6 +200,7 @@ enum class PageActionKind {
                     // answer to open_pin_icon_picker)
   kPinMove,         // guid, before_guid: a cell dragged to another place in
                     // the grid
+  kPinUnpin,        // guid, before: a cell dragged into the tab list
   kBmClick,         // guid: a press on a bookmark or folder row
   kBmRootToggle,    //       a press on the section's header
   kBmMenu,          // guid, x, y: a right click on a bookmark row
@@ -248,19 +249,22 @@ enum class PageActionKind {
   kTabRemoveFromSplit,
   // id, before: a tab row dragged to another place in the list.
   kTabMove,
+  // id, before_guid: a tab row dragged into the pinned grid.
+  kTabPin,
   // space_id, before_space_id: a Space dragged to another place in the strip.
   kSpaceMove,
 };
 
 struct PageAction {
   PageActionKind kind = PageActionKind::kTabNew;
-  int32_t id = 0;      // kTabSelect, kTabClose, kTabSetMuted, kTabMove.
+  int32_t id = 0;      // kTabSelect, kTabClose, kTabSetMuted, kTabMove,
+                       // kTabPin.
   bool muted = false;  // kTabSetMuted.
-  // kTabMove: the tab `id` is to stand before, 0 for after the last tab of
-  // the list.
+  // kTabMove, kPinUnpin: the tab that `id`, or what `guid`'s cell becomes, is
+  // to stand before, 0 for after the last tab of the list.
   int32_t before = 0;
-  // kPinMove: the record whose cell `guid`'s is to stand before, "" for after
-  // the last cell.
+  // kPinMove, kTabPin: the record whose cell `guid`'s, or the new one, is to
+  // stand before, "" for after the last cell.
   std::string before_guid;
   // kTabDoubleClick: the modifier keys held (all four are always sent).
   bool ctrl = false;

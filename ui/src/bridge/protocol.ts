@@ -794,6 +794,16 @@ export interface TabMoveMessage {
   readonly id: number;
   readonly before: number;
 }
+/**
+ * A tab row dropped in the pinned grid: `id` is to be pinned before the cell
+ * of `before_guid`, or last when that is "". The page shows an empty slot
+ * there until its next `pinned` slice.
+ */
+export interface TabPinMessage {
+  readonly type: 'tab_pin';
+  readonly id: number;
+  readonly before_guid: string;
+}
 
 /** Page -> client: show this Space; an unknown or current id is ignored by the client. */
 export interface SpaceSelectMessage {
@@ -1165,7 +1175,9 @@ export interface NotificationMenuMessage {
  * `pin_return` a double click (back to the saved URL), `pin_close` a middle
  * press (closes the cell's open tabs, the record stays), `pin_menu` a right
  * click (x, y as for tab_menu), `pin_move` a cell dropped at another place in
- * the grid: before the cell of `before_guid`, or last when that is "".
+ * the grid: before the cell of `before_guid`, or last when that is "",
+ * `pin_unpin` a cell dropped in the tab list: before the tab `before`, or
+ * after the last tab of the list when that is 0.
  */
 export interface PinClickMessage {
   readonly type: 'pin_click';
@@ -1189,6 +1201,11 @@ export interface PinMoveMessage {
   readonly type: 'pin_move';
   readonly guid: string;
   readonly before_guid: string;
+}
+export interface PinUnpinMessage {
+  readonly type: 'pin_unpin';
+  readonly guid: string;
+  readonly before: number;
 }
 /**
  * Page -> client: the answer to open_pin_icon_picker: the
@@ -1311,6 +1328,7 @@ export type PageMessage =
   | TabSetMutedMessage
   | TabReopenMessage
   | TabMoveMessage
+  | TabPinMessage
   | NavBackMessage
   | ToggleSidebarMessage
   | ContentCoverMessage
@@ -1358,6 +1376,7 @@ export type PageMessage =
   | PinCloseMessage
   | PinMenuMessage
   | PinMoveMessage
+  | PinUnpinMessage
   | PinIconPickerAnchorMessage
   | BmClickMessage
   | BmRootToggleMessage

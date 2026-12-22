@@ -8582,6 +8582,8 @@ bool IsPinOrBookmarkRequest(PageActionKind kind) {
     case PageActionKind::kPinMenu:
     case PageActionKind::kPinIconPicker:
     case PageActionKind::kPinMove:
+    case PageActionKind::kPinUnpin:
+    case PageActionKind::kTabPin:
     case PageActionKind::kBmClick:
     case PageActionKind::kBmRootToggle:
     case PageActionKind::kBmMenu:
@@ -8603,12 +8605,9 @@ void MoveDraggedTab(TabBackend* backend,
                     const std::vector<TabItem>& items,
                     int32_t tab,
                     int32_t before) {
-  const auto index_of = [&items](int32_t id) {
-    return std::ranges::find(items, id, &TabItem::id) - items.begin();
-  };
-  const auto moving = static_cast<size_t>(index_of(tab));
-  if (moving == items.size() || !items[moving].group_id.empty() ||
-      !items[moving].split_id.empty()) {
+  const auto moving = std::ranges::find(items, tab, &TabItem::id);
+  if (moving == items.end() || !moving->group_id.empty() ||
+      !moving->split_id.empty()) {
     return;
   }
   if (before == 0) {
@@ -8620,17 +8619,9 @@ void MoveDraggedTab(TabBackend* backend,
     }
     return;
   }
-  const auto anchor = static_cast<size_t>(index_of(before));
-  if (anchor == items.size() || anchor == moving) {
-    return;
+  if (before != tab && TakesDropBefore(items, before)) {
+    backend->MoveTabBefore(window, tab, before);
   }
-  // Before a group's first tab is before the group; any other member is
-  // inside it.
-  const std::string& group = items[anchor].group_id;
-  if (!group.empty() && anchor > 0 && items[anchor - 1].group_id == group) {
-    return;
-  }
-  backend->MoveTabBefore(window, tab, before);
 }
 
 }  // namespace
@@ -8705,6 +8696,8 @@ void LinuxShellController::HandleAction(phi_framework::ShellId shell,
     case PageActionKind::kPinMenu:
     case PageActionKind::kPinIconPicker:
     case PageActionKind::kPinMove:
+    case PageActionKind::kPinUnpin:
+    case PageActionKind::kTabPin:
       if (action.kind == PageActionKind::kPinClick) {
         // Mac PinnedTabViewController.swift:1082.
         group_overview_.Clear(shell);
@@ -8964,6 +8957,8 @@ void LinuxShellController::HandleAction(phi_framework::ShellId shell,
     case PageActionKind::kPinClose:
     case PageActionKind::kPinMenu:
     case PageActionKind::kPinMove:
+    case PageActionKind::kPinUnpin:
+    case PageActionKind::kTabPin:
     case PageActionKind::kPinIconPicker:
     case PageActionKind::kBmClick:
     case PageActionKind::kBmRootToggle:

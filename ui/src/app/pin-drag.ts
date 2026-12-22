@@ -12,8 +12,9 @@ import { PIN_CELL_HEIGHT, PIN_SPACING, type PinnedLayout } from './pinned-layout
 
 /**
  * The one type a pinned cell's drag carries in its dataTransfer, with an
- * empty value: what is dragged stays in the page. A drag without it (a tab
- * row, a file, a link) is none of the grid's.
+ * empty value: what is dragged stays in the page (sidebar-drag.ts). The grid
+ * takes a tab row's drag too, by that row's own type; a file or a link carries
+ * neither and is none of the grid's.
  */
 export const PIN_DRAG_TYPE = 'application/x-phi-pin';
 

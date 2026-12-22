@@ -91,6 +91,11 @@ std::string CopyLinkText(const std::string& url);
 const TabSplit* FindSplitOfTab(const std::vector<TabSplit>& splits,
                                int32_t tab);
 
+// Whether a drag may put a tab before the tab `before` of `items`: it is one of
+// them, and in a group only its first tab, which stands for before the group;
+// before any other member would be inside it.
+bool TakesDropBefore(const std::vector<TabItem>& items, int32_t before);
+
 // NavStateView of the active tab, whatever kind it is (normal, pinned,
 // bookmark); `url` is "" when there is no tab.
 struct NavState {

@@ -61,13 +61,22 @@ class PinStore {
   // store is not usable.
   virtual std::vector<PinRecord> Pins(const std::string& profile_id,
                                       const std::string& space_id) = 0;
-  // Appends a record with a new guid (Mac moveNormalTabToPinned makes one,
-  // BrowserState.swift:8455-8506); the same URL twice is two records. The
-  // guid, "" when the store refuses.
+  // Makes a record with a new guid (Mac moveNormalTabToPinned,
+  // BrowserState.swift:8854-8885): appended when `index` is empty, else at
+  // that row index of Pins (the core's CreatePins.index). The same URL twice
+  // is two records. The guid, "" when the store refuses.
   virtual std::string CreatePin(const std::string& profile_id,
                                 const std::string& space_id,
                                 const std::string& url,
-                                const std::string& title) = 0;
+                                const std::string& title,
+                                std::optional<size_t> index) = 0;
+  // The same, appended.
+  std::string CreatePin(const std::string& profile_id,
+                        const std::string& space_id,
+                        const std::string& url,
+                        const std::string& title) {
+    return CreatePin(profile_id, space_id, url, title, std::nullopt);
+  }
   // Pin Split (Mac pinSplit, BrowserState+Split.swift:1252-1258): one record
   // for each of two to four `panes` in slot order, put into the grid as ONE
   // unit with `layout`, in one write: appended when `index` is empty, else

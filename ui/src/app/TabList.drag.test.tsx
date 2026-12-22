@@ -11,6 +11,7 @@
 import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ShellState, Tab } from '../bridge';
+import { endSidebarDrag } from './sidebar-drag';
 import { TAB_DRAG_TYPE } from './tab-drag';
 import { TabList } from './TabList';
 import { makeClient, makeTab } from './test-helpers';
@@ -96,6 +97,7 @@ function start(row: Element, target: Element = row) {
 }
 
 afterEach(() => {
+  endSidebarDrag();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -331,8 +333,8 @@ describe('dragging a tab row', () => {
   });
 });
 
-describe('a pinned cell dragged over the tab list', () => {
-  it('is not accepted', () => {
+describe("a pinned cell's marker over the tab list", () => {
+  it('is not accepted while no pinned cell is dragged', () => {
     const { row, line, bridge } = setup();
     // Its type alone refuses it, also when a row's drag has not ended.
     start(row(1));

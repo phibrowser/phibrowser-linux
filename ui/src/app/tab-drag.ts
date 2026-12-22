@@ -107,12 +107,13 @@ function slotOver(over: DropTarget, y: number, count: number): number | null {
  * cannot: over a row as slotOver says; below every row, after the last unit
  * (Mac SidebarTabListViewController.swift:2093-2114). A slot that leaves the
  * tab where it is (just before or after it) is refused, so it shows no line
- * (SidebarGroupDropResolver.swift:170-200).
+ * (SidebarGroupDropResolver.swift:170-200). With `source` null what is dragged
+ * comes from outside the list (a pinned cell): no slot is its own.
  */
-export function dropSlot(layout: DropLayout, y: number, source: number): DropSlot | null {
+export function dropSlot(layout: DropLayout, y: number, source: number | null): DropSlot | null {
   const { units, targets } = layout;
-  const from = units.findIndex((unit) => unit.first === source);
-  if (from < 0) return null;
+  const from = source === null ? null : units.findIndex((unit) => unit.first === source);
+  if (from === -1) return null;
   let to: number;
   const over = targets.find((target) => target.top <= y && y < target.bottom);
   if (over) {
@@ -124,9 +125,13 @@ export function dropSlot(layout: DropLayout, y: number, source: number): DropSlo
     if (y < lowest) return null;
     to = units.length;
   }
-  if (to === from || to === from + 1) return null;
+  if (from !== null && (to === from || to === from + 1)) return null;
   const next = units[to];
   if (next) return { before: next.first, lineY: next.top };
   const last = units[units.length - 1];
-  return last ? { before: 0, lineY: last.bottom } : null;
+  if (last) return { before: 0, lineY: last.bottom };
+  // A list without a tab: at the side of the New Tab row the tab will be on.
+  const newTab = targets.find(({ kind }) => kind === 'new-tab-top' || kind === 'new-tab-bottom');
+  if (!newTab) return null;
+  return { before: 0, lineY: newTab.kind === 'new-tab-top' ? newTab.bottom : newTab.top };
 }

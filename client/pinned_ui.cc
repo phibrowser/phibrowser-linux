@@ -528,6 +528,11 @@ void PinnedBookmarksUi::OnPinAction(phi_framework::ShellId shell,
     OpenIconPicker(shell, action);
     return;
   }
+  if (action.kind == PageActionKind::kTabPin ||
+      action.kind == PageActionKind::kPinUnpin) {
+    OnDropBetweenGridAndList(shell, action);
+    return;
+  }
   const PinCell* cell = FindCell(state->pinned, action.guid);
   if (!cell) {
     return;  // Not a cell of this window's grid.
@@ -565,6 +570,36 @@ void PinnedBookmarksUi::OnPinAction(phi_framework::ShellId shell,
     default:
       break;
   }
+}
+
+void PinnedBookmarksUi::OnDropBetweenGridAndList(phi_framework::ShellId shell,
+                                                 const PageAction& action) {
+  const std::vector<PinCell> cells = Pinned(shell);
+  const std::vector<TabItem> normal = host_.NormalTabs(shell);
+  const PinnedActions::Where where = WhereOf(shell);
+  if (where.instance != 0) {
+    if (action.kind == PageActionKind::kTabPin) {
+      if (std::ranges::find(normal, action.id, &TabItem::id) != normal.end() &&
+          (action.before_guid.empty() || FindCell(cells, action.before_guid))) {
+        pinned_->Pin(where, host_.RawTabs(shell), action.id,
+                     action.before_guid);
+      }
+    } else if (const PinCell* cell = FindCell(cells, action.guid);
+               cell &&
+               (action.before == 0 || TakesDropBefore(normal, action.before))) {
+      // As the cell's menu chooses between Unpin and Unpin Split View.
+      if (PinnedUnit(cells, *cell).empty()) {
+        pinned_->Unpin(where, host_.RawTabs(shell), action.guid, action.before);
+      } else {
+        pinned_->UnpinSplit(where, host_.RawTabs(shell), action.guid,
+                            action.before);
+      }
+    }
+  }
+  host_.RefreshAllTabs();
+  // The page shows what was dropped until its next pinned slice, so it gets
+  // one also when nothing was done.
+  host_.SendStateSlice(shell, StateSlices::kPinned);
 }
 
 void PinnedBookmarksUi::CloseOpenTabs(int64_t browser,

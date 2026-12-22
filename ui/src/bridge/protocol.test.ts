@@ -1255,6 +1255,7 @@ describe('page -> client fixtures', () => {
     tab_new: { type: 'tab_new' },
     tab_set_muted: { type: 'tab_set_muted', id: 102, muted: true },
     tab_move: { type: 'tab_move', id: 101, before: 103 },
+    tab_pin: { type: 'tab_pin', id: 101, before_guid: '4F2A-2' },
     tab_reopen: { type: 'tab_reopen' },
     toggle_sidebar: { type: 'toggle_sidebar' },
     content_cover: { type: 'content_cover', left: 240, duration_ms: 0 },
@@ -1380,6 +1381,7 @@ describe('page -> client fixtures', () => {
     pin_close: { type: 'pin_close', guid: '4F2A-1' },
     pin_menu: { type: 'pin_menu', guid: '4F2A-1', x: 40, y: 120 },
     pin_move: { type: 'pin_move', guid: '4F2A-1', before_guid: '4F2A-2' },
+    pin_unpin: { type: 'pin_unpin', guid: '4F2A-1', before: 103 },
     pin_icon_picker: {
       type: 'pin_icon_picker',
       guid: '4F2A-1',

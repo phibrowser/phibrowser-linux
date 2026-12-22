@@ -136,6 +136,41 @@ describe('where a dragged tab lands', () => {
     expect(dropSlot(layout, y, source)).toBeNull();
   });
 
+  // A pinned cell dragged into the list is no unit of it (source null): the
+  // same places, none of them its own.
+  it.each([
+    ['A upper', FOUR, 10, { before: 101, lineY: 0 }],
+    ['B upper', FOUR, 40, { before: 102, lineY: 36 }],
+    ['B lower', FOUR, 60, { before: 103, lineY: 72 }],
+    ['the blank area', FOUR, 200, { before: 0, lineY: 144 }],
+    ['a split row, lower half', MIXED, 60, { before: 103, lineY: 72 }],
+    ["a group header's upper half", MIXED, 80, { before: 103, lineY: 72 }],
+    ["a group header's lower half", MIXED, 100, null],
+    ['a group member', MIXED, 110, null],
+    ['the bookmark section', TOP, 50, null],
+  ])('a pinned cell over %s', (_name, layout, y, slot) => {
+    expect(dropSlot(layout, y, null)).toEqual(slot);
+  });
+
+  // The line of a list without a tab stands at the New Tab row's side.
+  it.each([
+    ['the New Tab row', 110, { before: 0, lineY: 100 }],
+    ['the blank area', 200, { before: 0, lineY: 100 }],
+    ['the bookmark section', 50, null],
+  ])('a pinned cell over %s of a list without a tab', (_name, y, slot) => {
+    const empty: DropLayout = {
+      units: [],
+      targets: [target('new-tab-bottom', -1, 100), target('bookmarks', -1, 0, 100)],
+    };
+    expect(dropSlot(empty, y, null)).toEqual(slot);
+  });
+
+  it('draws the line below a New Tab row at the top of a list without a tab', () => {
+    const empty: DropLayout = { units: [], targets: [target('new-tab-top', -1, 100)] };
+    expect(dropSlot(empty, 110, null)).toEqual({ before: 0, lineY: 136 });
+    expect(dropSlot(empty, 110, 101)).toBeNull();
+  });
+
   it('takes the first target that holds the point: a row drawn over others wins', () => {
     // The New Tab row stuck at the bottom of the region, over the last row
     // (the upper half of D there would be before D).
