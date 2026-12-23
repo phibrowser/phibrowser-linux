@@ -701,6 +701,32 @@ TEST_F(IncognitoWindowTest, ItsAppMenuHasNoBookmarksMenu) {
   }
 }
 
+// Mac CommandDispatcher.swift:374-379: off the record the key is taken and
+// nothing opens; a normal window opens the Bookmarks page.
+TEST_F(IncognitoWindowTest, CtrlShiftOIsTakenAndOpensNothingOffTheRecord) {
+  Start();
+  const ShellId incognito = Incognito(300);
+  ASSERT_NE(incognito, 0);
+  commands_.calls.clear();
+  tabs_.calls.clear();
+  bool handled = false;
+  controller_.OnShellKey(
+      incognito, 300, 'O',
+      phi_framework::kShellKeyCtrl | phi_framework::kShellKeyShift, &handled);
+  host_.RunTasks();
+  EXPECT_TRUE(handled);
+  EXPECT_TRUE(commands_.calls.empty());
+  EXPECT_EQ(tabs_.CountCalls("open "), 0);
+  handled = false;
+  controller_.OnShellKey(
+      first_, 100, 'O',
+      phi_framework::kShellKeyCtrl | phi_framework::kShellKeyShift, &handled);
+  host_.RunTasks();
+  EXPECT_TRUE(handled);
+  EXPECT_EQ(commands_.calls,
+            std::vector<std::string>{"new_tab 100 'chrome://bookmarks'"});
+}
+
 TEST_F(IncognitoWindowTest, ANormalWindowsMenusKeepTheirRows) {
   host_.visited_json[100] = NormalVisits();
   Start();

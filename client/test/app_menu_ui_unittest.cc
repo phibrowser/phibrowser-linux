@@ -310,8 +310,11 @@ TEST_F(AppMenuUiTest, EachKindOfRowDecodesIntoItsCommand) {
        }},
       {app_menu_id::kManageExtensions, Kind::kOpenInNewTab,
        [](const MenuCommand& c) { return c.url == "chrome://extensions"; }},
-      {"app_manage_bookmarks", Kind::kOpenBookmarkManager,
-       [](const MenuCommand& c) { return c.browser == kBrowser; }},
+      {"app_manage_bookmarks", Kind::kKey,
+       [](const MenuCommand& c) {
+         return c.browser == kBrowser &&
+                c.command == Command::kShowBookmarkManager;
+       }},
       {app_menu_id::kPrint, Kind::kChromium,
        [](const MenuCommand& c) {
          return c.browser == kBrowser && c.idc == 35003;

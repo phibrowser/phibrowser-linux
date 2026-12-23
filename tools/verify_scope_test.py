@@ -725,7 +725,7 @@ MENU_CC = "client:client/app_menu.cc"
 
 DRIVES = {
     "declares": 'import key_helpers as keys\n'
-                'keys.inert("Control_L+Shift_L+n")\n',
+                'keys.not_client("Control_L+Shift_L+n")\n',
     "incog": 'import key_helpers as keys\n'
              'keys.press(s, "new_incognito_window")\n',
     "newtab": 'import key_helpers as keys\nkeys.press(s, "new_tab")\n',

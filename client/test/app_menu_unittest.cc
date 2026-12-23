@@ -244,16 +244,15 @@ TEST(AppMenuTest, RootAndSubmenusAreTheDecidedOnes) {
 }
 
 // Mac AppController+Menu.swift:3792-3796: Manage Bookmarks needs a window, not
-// a page. It is no client command: resolved as one it would be the empty
-// action, which is New Tab.
-TEST(AppMenuTest, ManageBookmarksNeedsAWindowOnlyAndResolvesToNoCommand) {
+// a page. Its row runs the client's Bookmark Manager command, whose key it
+// shows.
+TEST(AppMenuTest, ManageBookmarksNeedsAWindowOnlyAndRunsTheBookmarkManager) {
   FakeCommandHost host;
   for (const bool placeholder : {false, true}) {
     const MenuSpec menu = BuildAppMenu(host, 100, placeholder, 0, 0);
     const MenuItem* row = FindById(menu.items, "app_manage_bookmarks");
     ASSERT_NE(row, nullptr);
     EXPECT_TRUE(row->enabled) << placeholder;
-    EXPECT_EQ(row->shortcut, "");
     EXPECT_EQ(!placeholder,
               FindById(menu.items, app_menu_id::kBookmarkTab)->enabled);
   }
@@ -261,7 +260,9 @@ TEST(AppMenuTest, ManageBookmarksNeedsAWindowOnlyAndResolvesToNoCommand) {
   ASSERT_NE(FindById(none.items, "app_manage_bookmarks"), nullptr);
   EXPECT_FALSE(FindById(none.items, "app_manage_bookmarks")->enabled);
   AppMenuAction action;
-  EXPECT_FALSE(ResolveAppMenuItem("app_manage_bookmarks", &action));
+  ASSERT_TRUE(ResolveAppMenuItem("app_manage_bookmarks", &action));
+  EXPECT_EQ(AppMenuAction::Kind::kClient, action.kind);
+  EXPECT_EQ(Command::kShowBookmarkManager, action.command);
   EXPECT_FALSE(ResolveAppMenuItem("app_bookmarks", &action));
 }
 
@@ -712,6 +713,7 @@ TEST(AppMenuTest, ShortcutLabelsMatchTheKeyTable) {
       {app_menu_id::kZoomOut, "Ctrl+-"},
       {app_menu_id::kZoomReset, "Ctrl+0"},
       {app_menu_id::kShowHistory, "Ctrl+H"},
+      {app_menu_id::kManageBookmarks, "Ctrl+Shift+O"},
       // Ctrl+S is Toggle Sidebar now; Chromium's Save
       // Page As keeps no chord of its own here.
       {app_menu_id::kSavePage, ""},
@@ -794,6 +796,9 @@ TEST(AppMenuTest, ClientCommandLabelsAreInTheKeyTable) {
        Command::kShowHistory},
       {app_menu_id::kToggleSidebar, 'S', phi_framework::kShellKeyCtrl,
        Command::kToggleSidebar},
+      {app_menu_id::kManageBookmarks, 'O',
+       phi_framework::kShellKeyCtrl | phi_framework::kShellKeyShift,
+       Command::kShowBookmarkManager},
   };
   for (const auto& row : rows) {
     AppMenuAction action;
@@ -1351,6 +1356,25 @@ TEST(AppMenuTest, AMovedCommandShowsItsNewKey) {
   EXPECT_EQ("Ctrl+F9", FindById(menu.items, app_menu_id::kNewTab)->shortcut);
   const MenuSpec profile = BuildProfileButtonMenu(host, 100, 0, 0, false, keys);
   EXPECT_EQ("Ctrl+F9", FindById(profile.items, app_menu_id::kNewTab)->shortcut);
+}
+
+// The row shows the key in use, a changed one too, and none when it is turned
+// off.
+TEST(AppMenuTest, ManageBookmarksShowsTheKeyInUse) {
+  FakeCommandHost host;
+  EXPECT_EQ("Ctrl+Shift+O", FindById(MenuWithKeys(host, DefaultKeys()).items,
+                                     "app_manage_bookmarks")
+                                ->shortcut);
+  const KeyTextFn moved = KeyTextsOf(
+      TableOfTheMenus({{kCommandIdShowBookmarkManager,
+                        CustomKey(0x78, phi_framework::kShellKeyCtrl)}}));
+  EXPECT_EQ("Ctrl+F9",
+            FindById(MenuWithKeys(host, moved).items, "app_manage_bookmarks")
+                ->shortcut);
+  const KeyTextFn off = KeyTextsOf(
+      TableOfTheMenus({{kCommandIdShowBookmarkManager, ShortcutOverride()}}));
+  EXPECT_EQ("", FindById(MenuWithKeys(host, off).items, "app_manage_bookmarks")
+                    ->shortcut);
 }
 
 // Mac Shortcuts+Custom.swift:371-377: no key for a disabled command.

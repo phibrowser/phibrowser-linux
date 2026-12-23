@@ -56,6 +56,8 @@ constexpr CommandRow kCommands[] = {
     {Command::kMoveTabRight, false},
     {Command::kToggleFullscreen, true},
     {Command::kInert, false},
+    // Mac swallows the key (CommandDispatcher.swift:55-60, :463-467).
+    {Command::kShowBookmarkManager, false},
     {Command::kDownloads, false},
     {Command::kOpenSettings, true},
     {Command::kOpenAbout, true},
@@ -236,7 +238,6 @@ TEST(AgentLockTest, AMenuRowActsOnlyWhenItsCommandWould) {
       {Kind::kReopenClosedTab, false},
       {Kind::kOpenVisited, false},
       {Kind::kOpenInNewTab, false},
-      {Kind::kOpenBookmarkManager, false},
       {Kind::kChromium, false},
       {Kind::kRunExtension, false},
       // The application's sign-in (Mac

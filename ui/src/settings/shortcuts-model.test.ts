@@ -127,6 +127,18 @@ describe('titles and descriptions', () => {
     ]);
   });
 
+  it("has the Bookmark Manager row and finds it by Mac's search word", () => {
+    // Mac ShortcutsViewModel.swift:561-562, ShortcutDescriptions.swift:103-104.
+    expect([titleOf(row(40011, null)), descriptionOf(row(40011, null))]).toEqual([
+      'Bookmark Manager',
+      'Open the bookmark manager.',
+    ]);
+    const groups = listedGroups([{ id: 'bookmarks', rows: [row(35000, null), row(40011, null)] }]);
+    expect(titles(visibleGroups(groups, { kind: 'all' }, 'bookmarks'))).toEqual([
+      'Bookmark Manager',
+    ]);
+  });
+
   it("finds the later commands by Mac's search words", () => {
     const rows = [row(40000, null), row(35004, null), row(35012, null)];
     const groups = listedGroups([{ id: 'file', rows }]);

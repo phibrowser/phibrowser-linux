@@ -73,6 +73,7 @@ inline constexpr int kCommandIdBookmarkTab = 35000;
 inline constexpr int kCommandIdFocusAddressBar = 39001;
 inline constexpr int kCommandIdDevTools = 40004;
 inline constexpr int kCommandIdShowHistory = 40010;
+inline constexpr int kCommandIdShowBookmarkManager = 40011;
 inline constexpr int kCommandIdDownloads = 40012;
 inline constexpr int kCommandIdOpenSettings = 40015;
 inline constexpr int kCommandIdToggleDevTools = 40237;

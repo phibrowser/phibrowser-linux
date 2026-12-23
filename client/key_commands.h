@@ -47,9 +47,10 @@ enum class Command {
   kToggleReaderView,  // Ctrl+Alt+R: toggles Reader View.
   kViewSource,        // No chord: Ctrl+U in a Reader panel only.
   kShowHistory,       // Ctrl+H: the window's History tab, or a new one.
-  kShowDownloads,     // No chord: the window's downloads tab, or a new one.
-  kClearBrowsingData,  // No chord: Ctrl+Shift+Delete there only.
-  kViewArchive,        // No chord (the History menu's row only).
+  kShowBookmarkManager,  // Ctrl+Shift+O: the Bookmarks page in a new tab.
+  kShowDownloads,        // No chord: the window's downloads tab, or a new one.
+  kClearBrowsingData,    // No chord: Ctrl+Shift+Delete there only.
+  kViewArchive,          // No chord (the History menu's row only).
   // Ctrl+Shift+L, Mac's PHI_TOGGLE_BALANCED_LAYOUT: Balanced, or
   // Performance when Balanced is on already.
   kToggleBalancedLayout,

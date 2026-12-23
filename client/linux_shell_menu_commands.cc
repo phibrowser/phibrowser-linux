@@ -260,7 +260,6 @@ void LinuxShellController::RunMenuCommand(phi_framework::ShellId shell,
     case Kind::kReopenClosedTab:
     case Kind::kOpenVisited:
     case Kind::kOpenInNewTab:
-    case Kind::kOpenBookmarkManager:
     case Kind::kChromium:
       break;
   }
@@ -292,9 +291,6 @@ void LinuxShellController::RunMenuCommand(phi_framework::ShellId shell,
       } else {
         tab_backend_->Navigate(browser, command.url);
       }
-      return;
-    case Kind::kOpenBookmarkManager:
-      ShowBookmarkManager(*window, browser);
       return;
     case Kind::kOpenInNewTab:
       if (tab_backend_) {

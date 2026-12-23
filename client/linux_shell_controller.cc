@@ -7108,6 +7108,9 @@ void LinuxShellController::RunKey(const KeyCommand& key,
     case Command::kShowHistory:
       ShowHistory(*window, target);
       break;
+    case Command::kShowBookmarkManager:
+      ShowBookmarkManager(*window, target);
+      break;
     case Command::kShowDownloads:
       ShowDownloads(*window, target);
       break;

@@ -236,11 +236,6 @@ std::optional<MenuCommand> AppMenuUi::Decode(const Opened& opened,
     command.url = "chrome://extensions";
     return command;
   }
-  // Mac AppController+Menu.swift:1692-1699: the Bookmarks page in a new tab.
-  if (id == app_menu_id::kManageBookmarks) {
-    command.kind = MenuCommand::Kind::kOpenBookmarkManager;
-    return command;
-  }
   // The access side's: the login page for a guest.
   if (id == app_menu_id::kSignIn) {
     command.kind = MenuCommand::Kind::kSignIn;

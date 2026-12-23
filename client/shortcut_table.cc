@@ -36,7 +36,7 @@ bool Same(Chord a, Chord b) {
 // A command of the client's default table. `keys` holds the default key
 // first, then its alias; kNoKey fills the rest.
 struct ClientRow {
-  int id;  // Mac's command id; 0 for the inert row, which is no command.
+  int id;  // Mac's command id.
   Command command;
   int space_index;
   // A page never gets the command's key: the Windows client's
@@ -45,7 +45,7 @@ struct ClientRow {
   bool reserved;
   // No override: Quit (Mac Shortcuts+Custom.swift:161), the F12 developer
   // tools toggle (Chromium's built-in key, Mac Preferences/Shortcuts/
-  // README.md:198-200) and the inert row.
+  // README.md:198-200).
   bool fixed;
   Chord keys[2];
 };
@@ -342,14 +342,15 @@ constexpr ClientRow kClientRows[] = {
      false,
      {{kVk1 + 8, kCtrl}, kNoKey}},
     {kCommandIdQuit, Command::kQuit, 0, true, true, {{kVkQ, kCtrl}, kNoKey}},
-    // Chromium's Ctrl+Shift+O (its bookmark manager, which Phi leaves
-    // out) does nothing. It is not reserved: the page gets
-    // it first. Every command's key wins over it.
-    {0,
-     Command::kInert,
+    // Chromium's IDC_SHOW_BOOKMARK_MANAGER chord on Linux and Windows (Mac
+    // Option+Cmd+B, Shortcuts.swift:675): the Bookmarks page in a new tab. A
+    // key the page left comes to the client before Chromium's accelerator,
+    // which then does not run.
+    {kCommandIdShowBookmarkManager,
+     Command::kShowBookmarkManager,
      0,
      false,
-     true,
+     false,
      {{kVkO, kCtrl | kShellKeyShift}, kNoKey}},
 };
 
@@ -376,9 +377,6 @@ constexpr SystemRow kSystemRows[] = {
 constexpr int kFirstPhiCommandId = 90000;
 
 const ClientRow* FindClientRow(int id) {
-  if (id == 0) {
-    return nullptr;
-  }
   for (const ClientRow& row : kClientRows) {
     if (row.id == id) {
       return &row;
@@ -452,12 +450,8 @@ std::vector<ChromiumAccelerator> WithTaskManagersKeys(
 // The order in which commands that share a key take it. A command that
 // cannot change keeps its key; then the smaller command id, as Mac resolves
 // equivalent bindings (CommandDispatcher.swift:539-546; for one key Mac keeps
-// a single command, :70-77, so the order itself is a choice); the inert row
-// comes after every command.
+// a single command, :70-77, so the order itself is a choice).
 int Rank(const ClientRow& row) {
-  if (row.id == 0) {
-    return kFirstPhiCommandId * 10;
-  }
   return row.fixed ? row.id - kFirstPhiCommandId * 10 : row.id;
 }
 
@@ -668,7 +662,7 @@ ShortcutTable::Answer ShortcutTable::Resolve(Chord chord) const {
     if (best && Rank(*best) <= Rank(row)) {
       continue;
     }
-    const ShortcutOverride* state = row.id != 0 ? OverrideOf(row.id) : nullptr;
+    const ShortcutOverride* state = OverrideOf(row.id);
     bool owns = false;
     if (!state) {
       owns = Same(row.keys[0], chord) || Same(row.keys[1], chord);
@@ -679,8 +673,7 @@ ShortcutTable::Answer ShortcutTable::Resolve(Chord chord) const {
       best = &row;
     }
   }
-  // The inert row is no command: a Chromium command given its key comes first.
-  if (best && best->id != 0) {
+  if (best) {
     answer.kind = Answer::Kind::kClient;
     answer.command = {best->command, best->space_index};
     answer.id = best->id;
@@ -779,9 +772,6 @@ std::vector<Chord> ShortcutTable::ReservedChords() const {
 std::vector<int> ShortcutTable::OwnersOf(Chord chord) const {
   std::vector<int> owners;
   for (const ClientRow& row : kClientRows) {
-    if (row.id == 0) {
-      continue;
-    }
     for (const Chord& key : KeysOf(row.id)) {
       if (Same(key, chord)) {
         owners.push_back(row.id);
@@ -846,7 +836,7 @@ std::vector<ReadOnlyBinding> ShortcutTable::ReadOnlyBindings() const {
   }
   // The client's fixed commands, but Quit (Mac isSystemShortcut).
   for (const ClientRow& row : kClientRows) {
-    if (row.fixed && row.id != 0 && row.id != kCommandIdQuit) {
+    if (row.fixed && row.id != kCommandIdQuit) {
       keys_of[row.id] = KeysOf(row.id);
     }
   }

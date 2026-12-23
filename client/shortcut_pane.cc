@@ -154,7 +154,7 @@ const std::vector<GroupSpec>& Groups() {
       {"history",
        {kCommandIdHome, kCommandIdBack, kCommandIdForward,
         kCommandIdShowHistory, kCommandIdClearBrowsingData}},
-      {"bookmarks", {kCommandIdBookmarkTab}},
+      {"bookmarks", {kCommandIdBookmarkTab, kCommandIdShowBookmarkManager}},
       {"window",
        {kCommandIdManageExtensions, kCommandIdDownloads,
         kCommandIdTaskManager}},

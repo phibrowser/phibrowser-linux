@@ -186,14 +186,13 @@ const Row kRows[] = {
          Client(Command::kBookmarkTab),
          Needs::kPage),
     Sep(app_menu_id::kBookmarks),
-    // Not a command of this table: AppMenuUi decodes it, and
-    // ResolveAppMenuItem refuses it. A window is enough, also an empty one
-    // (Mac AppController+Menu.swift:3792-3796).
+    // The Bookmarks page in a new tab (Mac AppController+Menu.swift:1692-1699).
+    // A window is enough, also an empty one (:3792-3796).
     Item(app_menu_id::kManageBookmarks,
          "app.bookmarksMenu.openManager",
-         0,
+         kCommandIdShowBookmarkManager,
          app_menu_id::kBookmarks,
-         {},
+         Client(Command::kShowBookmarkManager),
          Needs::kWindow),
     // Windows' place, after Bookmarks (phi_app_menu.cc:241). Linux differs:
     // the row opens or switches to the downloads page, as the popup's footer
@@ -818,9 +817,7 @@ bool ParseExtensionItemId(const std::string& id, std::string* extension_id) {
 }
 
 bool ResolveAppMenuItem(const std::string& id, AppMenuAction* out) {
-  // Manage Bookmarks has no action in the table: its empty one would read as
-  // New Tab.
-  if (id.empty() || id == app_menu_id::kManageBookmarks) {
+  if (id.empty()) {
     return false;
   }
   if (id == app_menu_id::kNextSpace || id == app_menu_id::kPreviousSpace) {

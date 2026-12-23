@@ -237,7 +237,7 @@ constexpr Baseline kToday[] = {
     {kComma, kC, Command::kOpenSettings, 0, false},
     {'N', kC | kS, Command::kNewIncognitoWindow, 0, true},
     {'N', kC | kA, Command::kNewIncognitoSpace, 0, true},
-    {'O', kC | kS, Command::kInert, 0, false},
+    {'O', kC | kS, Command::kShowBookmarkManager, 0, false},
     {'A', kC | kS, Command::kTabSearch, 0, false},
     {'L', kC | kS, Command::kToggleBalancedLayout, 0, false},
     {'S', kC, Command::kToggleSidebar, 0, false},
@@ -510,12 +510,20 @@ TEST(ShortcutTableTest, AClientCommandWinsAndOfTwoTheSmallerIdWins) {
   const KeyCommand print = Map(table, 'S', kC | kA);
   EXPECT_EQ(Command::kChromiumCommand, print.command);
   EXPECT_EQ(kIdcPrint, print.chromium_id);
-  // A command's key wins over the inert Ctrl+Shift+O.
-  table.SetOverrides({{kCommandIdTabSearch, Custom('O', kC | kS)}});
-  EXPECT_EQ(Command::kTabSearch, Map(table, 'O', kC | kS).command);
+  // Bookmark Manager's Ctrl+Shift+O is a client command's key like another:
+  // a Chromium command given it does not take it, a client command with a
+  // smaller id does, and one with a larger id does not.
   table.SetOverrides({{kIdcFind, Custom('O', kC | kS)}});
-  EXPECT_EQ(kIdcFind, Map(table, 'O', kC | kS).chromium_id);
-  EXPECT_TRUE(table.KeyOf(kIdcFind).has_value());
+  EXPECT_EQ(Command::kShowBookmarkManager, Map(table, 'O', kC | kS).command);
+  table.SetOverrides({{kCommandIdTabSearch, Custom('O', kC | kS)}});
+  EXPECT_EQ(Command::kShowBookmarkManager, Map(table, 'O', kC | kS).command);
+  table.SetOverrides({{kCommandIdNewTab, Custom('O', kC | kS)}});
+  EXPECT_EQ(Command::kNewTab, Map(table, 'O', kC | kS).command);
+  // Moved off the key, Bookmark Manager leaves it to the command given it.
+  table.SetOverrides({{kCommandIdTabSearch, Custom('O', kC | kS)},
+                      {kCommandIdShowBookmarkManager, Custom(kF9, kC)}});
+  EXPECT_EQ(Command::kTabSearch, Map(table, 'O', kC | kS).command);
+  EXPECT_EQ(Command::kShowBookmarkManager, Map(table, kF9, kC).command);
 }
 
 // A reserved command is reserved on its new key; a
@@ -661,15 +669,15 @@ TEST(ShortcutTableTest, OnlyTheAllowedChromiumIdsTakeAnOverride) {
   // toggle; Shift+Esc's own number, which is Task Manager's.
   // Chromium's commands that stay as they are: Find Next and Previous, Close
   // Find or Stop, Focus Next Pane, and the ones whose effect nothing in Phi
-  // shows (the bookmark commands, Search the Web, Pin Tab and the group
-  // commands but Create New Tab Group).
+  // shows (Bookmark All Tabs and the bookmark bar, Search the Web, Pin Tab
+  // and the group commands but Create New Tab Group).
   for (const int id :
        {kIdcSelectTab0, kIdcSelectLastTab, kIdcCycleToNextTab,
         kIdcCycleToPrevTab, kIdcDevToolsToggle, kIdcTaskManagerShortcut,
         kIdcFindNext, kIdcCloseFindOrStop, kIdcFocusNextPane,
-        kIdcBookmarkAllTabs, kIdcShowBookmarkManager, kIdcToggleBookmarkBar,
-        kIdcSearchTheWeb, kIdcPinTab, kIdcAddNewTabToGroup, kIdcGroupTab,
-        kIdcCloseTabGroup, kIdcFocusNextTabGroup, kIdcFocusPreviousTabGroup}) {
+        kIdcBookmarkAllTabs, kIdcToggleBookmarkBar, kIdcSearchTheWeb,
+        kIdcPinTab, kIdcAddNewTabToGroup, kIdcGroupTab, kIdcCloseTabGroup,
+        kIdcFocusNextTabGroup, kIdcFocusPreviousTabGroup}) {
     table.SetOverrides({{id, Custom(kF9, kC)}});
     EXPECT_TRUE(table.overrides().empty()) << id;
     EXPECT_FALSE(Maps(table, kF9, kC)) << id;
@@ -706,6 +714,35 @@ TEST(ShortcutTableTest, MoveTabLeftAndRightAreTheClientsOnChromiumsKeys) {
     table.SetOverrides({{move.id, Disabled()}});
     EXPECT_EQ(Command::kInert, Map(table, move.key, kC | kS).command);
   }
+}
+
+// Bookmark Manager is a command of the client on Chromium's Ctrl+Shift+O (Mac
+// Option+Cmd+B, Shortcuts.swift:675): not reserved, the page gets the key
+// first. It can be moved, turned off and reset like Show History.
+TEST(ShortcutTableTest, BookmarkManagerIsACommandThatCanBeChangedAndReset) {
+  ShortcutTable table(LinuxRows());
+  EXPECT_EQ(AsSet(table.KeysOf(kIdcShowBookmarkManager)),
+            (ChordSet{{'O', kC | kS}}));
+  EXPECT_EQ(Command::kShowBookmarkManager, Map(table, 'O', kC | kS).command);
+  EXPECT_EQ(0u, Declared(table).count({'O', kC | kS}));
+  for (const ReadOnlyBinding& binding : table.ReadOnlyBindings()) {
+    EXPECT_NE(kIdcShowBookmarkManager, binding.id);
+  }
+  // Moved: the new key runs it, the old one runs nothing.
+  table.SetOverrides({{kIdcShowBookmarkManager, Custom(kF9, kC)}});
+  EXPECT_NE(nullptr, table.OverrideOf(kIdcShowBookmarkManager));
+  EXPECT_EQ(Command::kShowBookmarkManager, Map(table, kF9, kC).command);
+  EXPECT_EQ(Command::kInert, Map(table, 'O', kC | kS).command);
+  // Turned off: Chromium's own command does not run on the key either.
+  table.SetOverrides({{kIdcShowBookmarkManager, Disabled()}});
+  EXPECT_EQ(Command::kInert, Map(table, 'O', kC | kS).command);
+  // Reset: the default is no override.
+  table.SetOverrides({{kIdcShowBookmarkManager, Custom('O', kC | kS)}});
+  EXPECT_TRUE(table.overrides().empty());
+  EXPECT_EQ(Command::kShowBookmarkManager, Map(table, 'O', kC | kS).command);
+  // A command with a smaller id that was given the key takes it.
+  table.SetOverrides({{kCommandIdNewTab, Custom('O', kC | kS)}});
+  EXPECT_EQ(Command::kNewTab, Map(table, 'O', kC | kS).command);
 }
 
 // The commands that take no override still own Chromium's keys, for the

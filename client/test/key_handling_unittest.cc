@@ -254,10 +254,25 @@ TEST_F(KeyHandlingTest, UnknownChordsStayUnhandled) {
   EXPECT_TRUE(controller_.recorded_commands().empty());
 }
 
-// The chord is taken (so Chromium's accelerator does not run) and
-// nothing happens.
-TEST_F(KeyHandlingTest, InertChordsAreConsumedAndDoNothing) {
+// Ctrl+Shift+O is the client's Bookmark Manager: taken, and the Bookmarks
+// page opens in a new tab (the framework's own command never runs).
+TEST_F(KeyHandlingTest, CtrlShiftOOpensTheBookmarksPage) {
   ShellId shell = OpenWithInstance();
+  EXPECT_TRUE(ShellKey(shell, 100, 'O', kC | kS));
+  host_.RunTasks();
+  EXPECT_EQ(commands_.calls,
+            std::vector<std::string>{"new_tab 100 'chrome://bookmarks'"});
+}
+
+// A key turned off is taken (so Chromium's accelerator does not run) and
+// nothing happens, Chromium's own Bookmark Manager command included.
+TEST_F(KeyHandlingTest, ATurnedOffChordIsConsumedAndDoesNothing) {
+  host_.chromium_accelerators =
+      R"([{"command":40011,"vk":79,"ctrl":true,"shift":true,"alt":false,)"
+      R"("reserved":false}])";
+  ShellId shell = OpenWithInstance();
+  controller_.SetShortcutOverrides(
+      {{kCommandIdShowBookmarkManager, ShortcutOverride()}});
   EXPECT_TRUE(ShellKey(shell, 100, 'O', kC | kS));
   EXPECT_TRUE(PageKey(100, 'O', kC | kS));
   host_.RunTasks();

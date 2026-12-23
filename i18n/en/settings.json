@@ -624,6 +624,7 @@
   "settings.shortcuts.description.clearBrowsingData": "Choose which browsing data to clear.",
   "settings.shortcuts.command.bookmarkTab": "Bookmark Tab",
   "settings.shortcuts.description.bookmarkTab": "Bookmark the current page.",
+  "settings.shortcuts.description.bookmarks": "Open the bookmark manager.",
   "settings.shortcuts.command.showDownloads": "Downloads",
   "settings.shortcuts.description.downloads": "View your downloads.",
   "settings.shortcuts.command.taskManager": "Task Manager",

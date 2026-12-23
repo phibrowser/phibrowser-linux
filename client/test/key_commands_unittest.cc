@@ -125,12 +125,12 @@ TEST(KeyCommandsTest, F11IsTheWindowsAndThePageGetsItFirst) {
 }
 
 // Chromium's accelerator for IDC_SHOW_BOOKMARK_MANAGER
-// (accelerator_table.cc:150-151) opens a broken page; it does nothing until
-// the feature exists. Page-first like the other unreserved chords.
-TEST(KeyCommandsTest, CtrlShiftOIsInert) {
+// (accelerator_table.cc:150-151) opens the Bookmarks page. Page-first like the
+// other unreserved chords.
+TEST(KeyCommandsTest, CtrlShiftOShowsTheBookmarkManager) {
   KeyCommand got{Command::kQuit, -1};
   ASSERT_TRUE(MapChord('O', kC | kShellKeyShift, &got));
-  EXPECT_EQ(Command::kInert, got.command);
+  EXPECT_EQ(Command::kShowBookmarkManager, got.command);
   got = {Command::kQuit, 0};
   EXPECT_FALSE(MapChord('N', kC | kShellKeyShift | kShellKeyAlt, &got));
   EXPECT_FALSE(MapChord('O', kC, &got));

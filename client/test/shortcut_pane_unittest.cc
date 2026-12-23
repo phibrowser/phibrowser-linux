@@ -104,7 +104,8 @@ TEST(ShortcutPaneTest, TheGroupsAndRowsFollowMacsOrderWithoutAnyOverride) {
                         40023, 40005, 90000, 90032, 90021, 34030}));
   EXPECT_EQ(IdsOf(*GroupOf(groups, "history")),
             (std::vector<int>{33003, 33000, 33001, 40010, 40013}));
-  EXPECT_EQ(IdsOf(*GroupOf(groups, "bookmarks")), (std::vector<int>{35000}));
+  EXPECT_EQ(IdsOf(*GroupOf(groups, "bookmarks")),
+            (std::vector<int>{35000, 40011}));
   EXPECT_EQ(IdsOf(*GroupOf(groups, "window")),
             (std::vector<int>{40022, 40012, 40006}));
   EXPECT_EQ(IdsOf(*GroupOf(groups, "tab")),
@@ -575,9 +576,9 @@ TEST(ShortcutPaneTest, NoRowConflictsAtTheDefaults) {
   EXPECT_TRUE(ConflictIds(groups, kCommandIdSelectSpace0).empty());
 }
 
-// Chromium binds Ctrl+S to Save Page and Ctrl+Shift+O to the Bookmark Manager;
-// rows of the client took both keys. The two Chromium commands are rows of
-// the list with no key of their own, also when the client's row moves.
+// Chromium binds Ctrl+S to Save Page; a row of the client took the key. Save
+// Page is a row of the list with no key of its own, also when the client's
+// row moves.
 TEST(ShortcutPaneTest, ARowWhoseChromiumKeyTheClientTookShowsNoKey) {
   ShortcutTable table(ExportRows());
   table.SetOverrides({{kCommandIdToggleSidebar, Custom('S', kC | kA)}});
@@ -729,6 +730,8 @@ TEST(ShortcutPaneTest, TheReadOnlyListLeavesOutKeysTheClientTook) {
       (std::vector<SettingsKeycap>{Cap(0x7B, false, false, false, "F12")}),
       f12->keys);
   EXPECT_EQ(nullptr, LineOf(lines, kCommandIdQuit));
+  // Bookmark Manager is a row of the Bookmarks group, not a read-only line.
+  EXPECT_EQ(nullptr, LineOf(lines, 40011));
   EXPECT_EQ(nullptr, LineOf(lines, 50150));
   EXPECT_EQ(nullptr, LineOf(lines, kCommandIdFind));
   EXPECT_EQ(nullptr, LineOf(lines, kCommandIdPrint));

@@ -188,6 +188,12 @@ const COMMANDS: Readonly<Record<number, CommandText>> = {
     keywords: ['bookmark'],
     macName: 'IDC_BOOKMARK_THIS_TAB',
   },
+  40011: {
+    title: 'settings.shortcuts.command.bookmarkManager',
+    description: 'settings.shortcuts.description.bookmarks',
+    keywords: ['bookmarks'],
+    macName: 'IDC_SHOW_BOOKMARK_MANAGER',
+  },
   40012: {
     title: 'settings.shortcuts.command.showDownloads',
     description: 'settings.shortcuts.description.downloads',
@@ -369,7 +375,6 @@ const OWNER_TITLES: Readonly<Record<number, Key>> = {
   39005: 'settings.shortcuts.command.focusPreviousPane',
   33003: 'settings.shortcuts.command.goHome',
   39002: 'settings.shortcuts.command.searchTheWeb',
-  40011: 'settings.shortcuts.command.bookmarkManager',
   40134: 'settings.shortcuts.command.showProfiles',
   39007: 'settings.shortcuts.command.focusPopup',
   35007: 'settings.shortcuts.command.basicPrint',

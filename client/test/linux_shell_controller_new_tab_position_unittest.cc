@@ -33,6 +33,8 @@ using incognito_space_test::kCtrl;
 using phi_framework::ShellId;
 
 constexpr int32_t kVkT = 0x54;
+constexpr int32_t kVkO = 0x4F;
+constexpr uint32_t kShift = phi_framework::kShellKeyShift;
 
 PinRecord Pin(const char* guid, const char* url) {
   PinRecord record;
@@ -158,6 +160,22 @@ TEST_F(NewTabPositionTest, AtTheTopManageBookmarksPlacesANewTabEachTime) {
     Page(shell,
          R"({"v":1,"type":"app_menu","x":250,"y":32,"width":24,"height":24})");
     ChooseIn(shell, "app_manage_bookmarks");
+    EXPECT_EQ(tabs_.CountCalls("open 100 chrome://bookmarks"), time);
+    EXPECT_EQ(tabs_.CountCalls("place 100 "), time);
+  }
+  EXPECT_EQ(tabs_.CountCalls("activate "), 0);
+}
+
+// Ctrl+Shift+O runs the same command as the row: a new tab every time, at the
+// new-tab position.
+TEST_F(NewTabPositionTest, AtTheTopCtrlShiftOPlacesANewTabEachTime) {
+  const ShellId shell = Start();
+  controller_.SetNewTabsAtTop(true);
+  tabs_.windows[100].items[1].url = "chrome://bookmarks/";
+  tabs_.windows[100].items[1].visible_url = "chrome://bookmarks/";
+  Forget();
+  for (int time = 1; time <= 2; ++time) {
+    Key(shell, 100, kVkO, kCtrl | kShift);
     EXPECT_EQ(tabs_.CountCalls("open 100 chrome://bookmarks"), time);
     EXPECT_EQ(tabs_.CountCalls("place 100 "), time);
   }
