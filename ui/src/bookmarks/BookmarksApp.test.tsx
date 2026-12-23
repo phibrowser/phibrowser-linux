@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import type {
   BookmarkRow,
   BookmarksClientMessage,
@@ -12,7 +12,10 @@ import type {
 import { FakeBridge } from '../bridge/fake-page-bridge';
 import { BookmarksApp } from './BookmarksApp';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const folder = (guid: string, title: string, expanded: boolean, parent = ''): BookmarkRow => ({
   guid,
@@ -64,12 +67,48 @@ const cells = () =>
     .slice(1)
     .map((row) =>
       within(row)
-        .getAllByRole('cell')
+        .getAllByRole('gridcell')
         .map((cell) =>
           [...cell.querySelectorAll('.bookmarks-text')].map((text) => text.textContent),
         ),
     );
 const titles = () => cells().map(([website]) => website?.join('|'));
+const list = () => screen.getByRole('treegrid');
+const rowNamed = (title: string) =>
+  screen
+    .getAllByRole('row')
+    .slice(1)
+    .find((row) => row.querySelector('.bookmarks-text')?.textContent === title)!;
+/** The names of the selected rows. */
+const selected = () =>
+  screen
+    .queryAllByRole('row', { selected: true })
+    .map((row) => row.querySelector('.bookmarks-text')?.textContent);
+/** A press and its release on the element with |text|. */
+const press = (text: string) => {
+  const element = screen.getByText(text);
+  fireEvent.mouseDown(element);
+  fireEvent.click(element);
+};
+/** Both clicks of a double click, then its own event. */
+const doubleClick = (text: string) => {
+  press(text);
+  press(text);
+  fireEvent.doubleClick(screen.getByText(text));
+};
+const key = (name: string, more: Record<string, unknown> = {}) =>
+  fireEvent.keyDown(list(), { key: name, ...more });
+const rightPress = (text: string, at = { clientX: 40, clientY: 50 }) => {
+  const element = screen.getByText(text);
+  fireEvent.mouseDown(element, { button: 2 });
+  fireEvent.contextMenu(element, at);
+};
+const menuRows = () => screen.queryAllByRole('menuitem').map((item) => item.textContent);
+const choose = (name: string) => {
+  const item = screen.getByRole('menuitem', { name });
+  fireEvent.mouseDown(item);
+  fireEvent.click(item);
+};
 const images = (root: HTMLElement) => [...root.querySelectorAll('img')];
 const src = (panel: number, epoch: number, url: string) =>
   `/historyicon/${String(panel)}/${String(epoch)}/${encodeURIComponent(url)}.png`;
@@ -79,7 +118,7 @@ test('the page listens before it says ready, under the heading Bookmarks', () =>
   expect(bridge.log).toEqual(['subscribe', 'ready']);
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Bookmarks');
   // Nothing is known yet: neither a list nor the word that it is empty.
-  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.queryByRole('treegrid')).toBeNull();
   expect(container.textContent).toBe('Bookmarks');
 });
 
@@ -128,11 +167,10 @@ test('a folder asks to open or close and changes only with the next tree', () =>
   expect(bridge.sent[1]).toEqual({ type: 'bookmarks_expand', guid: 'f1', expanded: false });
 });
 
-test('a page row does nothing', () => {
+test('one click on a name or an address asks for nothing', () => {
   const { bridge, deliver } = start();
   deliver(rows(true));
-  fireEvent.click(screen.getByText('News'));
-  fireEvent.click(screen.getByText(NEWS));
+  for (const text of ['Reading', 'News', NEWS]) press(text);
   expect(bridge.sent).toEqual([]);
   expect(screen.getAllByRole('button')).toHaveLength(1);
 });
@@ -211,7 +249,7 @@ test('an empty Space says so and shows no column heads', () => {
   const { deliver } = start();
   deliver([]);
   expect(screen.getByText('No bookmarks in this Space')).toBeTruthy();
-  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.queryByRole('treegrid')).toBeNull();
   expect(screen.queryAllByRole('columnheader')).toEqual([]);
   deliver(rows(false));
   expect(screen.queryByText('No bookmarks in this Space')).toBeNull();
@@ -236,12 +274,12 @@ test('the Space is named beside the heading while the client names one', () => {
 test('a new tree keeps the rows that stay, and so the scroll place', () => {
   const { deliver } = start();
   deliver(rows(true));
-  const table = screen.getByRole('table');
+  const table = screen.getByRole('treegrid');
   const docs = screen.getByText('Docs');
   table.scrollTop = 40;
   deliver([page('b0', 'First', NEWS), ...rows(true)]);
   expect(titles()).toEqual(['First', 'Reading', 'News', 'Docs']);
-  expect(screen.getByRole('table')).toBe(table);
+  expect(screen.getByRole('treegrid')).toBe(table);
   expect(screen.getByText('Docs')).toBe(docs);
   expect(table.scrollTop).toBe(40);
 });
@@ -299,5 +337,327 @@ describe("a row's icon", () => {
     );
     expect(container.querySelectorAll('.bookmarks-folder-icon')).toHaveLength(1);
     expect(screen.queryByRole('img', { name: 'Website' })).toBeNull();
+  });
+});
+
+// Mac's table selects by itself; one row here (several come later).
+describe('the selection', () => {
+  test('is the one row that was pressed, in either column', () => {
+    const { deliver } = start();
+    deliver(rows(true));
+    expect(selected()).toEqual([]);
+    press('News');
+    expect(selected()).toEqual(['News']);
+    press('phi://docs/a?b=c');
+    expect(selected()).toEqual(['Docs']);
+    press('Reading');
+    expect(selected()).toEqual(['Reading']);
+  });
+
+  test('goes with a press below the rows, not with one on the column heads', () => {
+    const { container, deliver } = start();
+    deliver(rows(true));
+    press('News');
+    press('Website');
+    press('Bookmarks');
+    expect(selected()).toEqual(['News']);
+    fireEvent.mouseDown(container.querySelector('.bookmarks-rest')!);
+    expect(selected()).toEqual([]);
+  });
+
+  test("stays when a folder's triangle is pressed", () => {
+    const { bridge, deliver } = start();
+    deliver(rows(true));
+    press('News');
+    const triangle = screen.getByRole('button', { name: 'Reading' });
+    // The keyboard stays in the list: the press's default would take it.
+    expect(fireEvent.mouseDown(triangle)).toBe(false);
+    fireEvent.click(triangle);
+    fireEvent.doubleClick(triangle);
+    expect(selected()).toEqual(['News']);
+    expect(bridge.sent).toHaveLength(1);
+  });
+
+  // Mac BookmarkManagerViewController.swift:504-544, :583-593.
+  test('stays on its bookmark in a new tree and goes with its row', () => {
+    const { deliver } = start();
+    deliver(rows(true));
+    press('News');
+    deliver([
+      page('b0', 'First', NEWS),
+      folder('f1', 'Reading', true),
+      page('b1', 'Later', DOCS, 'f1'),
+    ]);
+    expect(selected()).toEqual(['Later']);
+    deliver([page('b0', 'First', NEWS)]);
+    expect(selected()).toEqual([]);
+    deliver(rows(true));
+    expect(selected()).toEqual([]);
+  });
+
+  test('goes with the folder that is closed over it, for good', () => {
+    const { deliver } = start();
+    deliver(rows(true));
+    press('News');
+    deliver(rows(false));
+    expect(selected()).toEqual([]);
+    deliver(rows(true));
+    expect(selected()).toEqual([]);
+  });
+});
+
+describe('the keyboard', () => {
+  // Mac BookmarkManagerViewController.swift:193-195.
+  test('is in the list from the first tree on, and stays there', () => {
+    const { deliver } = start();
+    deliver([]);
+    deliver(rows(true));
+    expect(document.activeElement).toBe(list());
+    // Text beside the list takes nothing from it.
+    expect(fireEvent.mouseDown(screen.getByRole('heading', { level: 1 }))).toBe(false);
+    expect(fireEvent.mouseDown(screen.getByText('News'))).toBe(true);
+  });
+
+  test('moves the selection by one row, to the ends, and shows the row', () => {
+    const { deliver } = start();
+    deliver(rows(true));
+    const shown: (string | null | undefined)[] = [];
+    for (const row of screen.getAllByRole('row')) {
+      row.scrollIntoView = (options) => {
+        expect(options).toEqual({ block: 'nearest' });
+        shown.push(row.querySelector('.bookmarks-text')?.textContent);
+      };
+    }
+    const seen = ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp'].map((name) => {
+      expect(key(name)).toBe(false);
+      return selected()[0];
+    });
+    expect(seen).toEqual(['Reading', 'News', 'Docs', 'Docs', 'News']);
+    expect(shown).toEqual(seen);
+    key('ArrowUp');
+    key('ArrowUp');
+    expect(selected()).toEqual(['Reading']);
+    expect(list().getAttribute('aria-activedescendant')).toBe(rowNamed('Reading').id);
+  });
+
+  test('takes the last row with Up when nothing is selected', () => {
+    const { deliver } = start();
+    deliver(rows(true));
+    key('ArrowUp');
+    expect(selected()).toEqual(['Docs']);
+  });
+
+  test('opens a closed folder with Right and closes an open one with Left', () => {
+    const { bridge, deliver } = start();
+    deliver(rows(false));
+    key('ArrowRight');
+    press('Reading');
+    key('ArrowLeft');
+    expect(bridge.sent).toEqual([]);
+    key('ArrowRight');
+    expect(bridge.sent).toEqual([{ type: 'bookmarks_expand', guid: 'f1', expanded: true }]);
+    deliver(rows(true));
+    key('ArrowRight');
+    expect(bridge.sent).toHaveLength(1);
+    key('ArrowLeft');
+    expect(bridge.sent[1]).toEqual({ type: 'bookmarks_expand', guid: 'f1', expanded: false });
+    press('News');
+    key('ArrowLeft');
+    key('ArrowRight');
+    expect(bridge.sent).toHaveLength(2);
+    expect(selected()).toEqual(['News']);
+  });
+
+  test('does nothing else: Return, Delete, a letter, a key with Ctrl or Alt', () => {
+    const { bridge, deliver } = start();
+    deliver(rows(true));
+    press('News');
+    for (const name of ['Enter', 'Delete', 'Backspace', 'a', ' ']) expect(key(name)).toBe(true);
+    expect(key('ArrowDown', { ctrlKey: true })).toBe(true);
+    expect(key('ArrowLeft', { altKey: true })).toBe(true);
+    expect(selected()).toEqual(['News']);
+    expect(bridge.sent).toEqual([]);
+  });
+});
+
+// Mac BookmarkManagerViewController.swift:676-690.
+describe('a double click', () => {
+  test('opens or closes a folder, in either column', () => {
+    const { bridge, deliver } = start();
+    deliver(rows(false));
+    doubleClick('Reading');
+    deliver(rows(true));
+    doubleClick('1 item');
+    expect(bridge.sent).toEqual([
+      { type: 'bookmarks_expand', guid: 'f1', expanded: true },
+      { type: 'bookmarks_expand', guid: 'f1', expanded: false },
+    ]);
+  });
+
+  test('opens a bookmark from its name, not from its address', () => {
+    const { bridge, deliver } = start();
+    deliver(rows(true));
+    doubleClick(NEWS);
+    expect(bridge.sent).toEqual([]);
+    doubleClick('News');
+    expect(bridge.sent).toEqual([{ type: 'bookmarks_open', guid: 'b1' }]);
+  });
+
+  test('opens a split bookmark from either column', () => {
+    const { bridge, deliver } = start();
+    deliver([SPLIT('vertical')]);
+    doubleClick('Two');
+    doubleClick('https://two.example/');
+    expect(bridge.sent).toEqual([
+      { type: 'bookmarks_open', guid: 's' },
+      { type: 'bookmarks_open', guid: 's' },
+    ]);
+  });
+});
+
+const SPLIT = (layout: string): BookmarkRow => ({
+  ...page('s', 'One', NEWS),
+  panes: [
+    { title: 'Two', url: 'https://two.example/' },
+    { title: 'Three', url: 'https://three.example/' },
+  ],
+  layout,
+});
+
+// Mac BookmarkManagerViewController.swift:47-55, :692-813.
+describe("a row's menu", () => {
+  const clipboard = () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    return writeText;
+  };
+
+  test('selects its row and offers what works', () => {
+    const { deliver } = start();
+    deliver(rows(true));
+    press('Docs');
+    rightPress('News');
+    expect(selected()).toEqual(['News']);
+    expect(menuRows()).toEqual(['Copy Link', 'Open in New Tab']);
+    rightPress('Reading');
+    expect(selected()).toEqual(['Reading']);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  test('does not come beside the rows', () => {
+    const { container, deliver } = start();
+    deliver(rows(true));
+    press('Docs');
+    fireEvent.mouseDown(container.querySelector('.bookmarks-rest')!, { button: 2 });
+    fireEvent.contextMenu(container.querySelector('.bookmarks-rest')!);
+    fireEvent.contextMenu(screen.getByText('Website'));
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(selected()).toEqual(['Docs']);
+  });
+
+  // Mac BookmarkManagerViewController.swift:1120-1128: phi:// for chrome://.
+  test('copies the address and closes, the keyboard back in the list', () => {
+    const writeText = clipboard();
+    const { bridge, deliver } = start();
+    deliver(rows(true));
+    rightPress('Docs');
+    expect(document.activeElement?.textContent).toBe('Copy Link');
+    choose('Copy Link');
+    expect(writeText).toHaveBeenCalledExactlyOnceWith('phi://docs/a?b=c');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(list());
+    expect(bridge.sent).toEqual([]);
+  });
+
+  test('opens the page in a new tab', () => {
+    const { bridge, deliver } = start();
+    deliver(rows(true));
+    rightPress('News');
+    choose('Open in New Tab');
+    expect(bridge.sent).toEqual([{ type: 'bookmarks_open_new_tab', guids: ['b1'] }]);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  test.each([
+    ['vertical', 'Copy Left URL', 'Copy Right URL'],
+    ['horizontal', 'Copy Top URL', 'Copy Bottom URL'],
+    ['', 'Copy Left URL', 'Copy Right URL'],
+  ])('of a split (%s) copies its first two addresses', (layout, first, second) => {
+    const writeText = clipboard();
+    const { deliver } = start();
+    deliver([SPLIT(layout)]);
+    rightPress('Two');
+    expect(menuRows()).toEqual([first, second, 'Open in New Tab']);
+    choose(first);
+    rightPress('One');
+    choose(second);
+    expect(writeText.mock.calls).toEqual([[NEWS], ['https://two.example/']]);
+  });
+
+  test('closes with Escape, Tab, a press elsewhere, a resize, and when the page loses the keyboard', () => {
+    const { deliver } = start();
+    deliver(rows(true));
+    const ways = [
+      () => fireEvent.keyDown(document.activeElement!, { key: 'Escape' }),
+      () => fireEvent.mouseDown(screen.getByRole('heading', { level: 1 })),
+      () => fireEvent.mouseDown(screen.getByRole('button', { name: 'Reading' })),
+      () => fireEvent.keyDown(document.activeElement!, { key: 'Tab' }),
+      () => fireEvent.blur(window),
+      () => fireEvent(window, new Event('resize')),
+    ];
+    for (const close of ways) {
+      rightPress('News');
+      expect(screen.queryByRole('menu')).not.toBeNull();
+      close();
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(document.activeElement).toBe(list());
+      expect(selected()).toEqual(['News']);
+    }
+  });
+
+  test('is walked with Up and Down, round its ends', () => {
+    const { deliver } = start();
+    deliver(rows(true));
+    rightPress('News');
+    const walked = ['ArrowDown', 'ArrowDown', 'ArrowUp'].map((name) => {
+      fireEvent.keyDown(document.activeElement!, { key: name });
+      return document.activeElement?.textContent;
+    });
+    expect(walked).toEqual(['Open in New Tab', 'Copy Link', 'Open in New Tab']);
+    // From the menu's own edge, which a press gives the keyboard.
+    const menu = screen.getByRole('menu');
+    menu.focus();
+    fireEvent.keyDown(menu, { key: 'ArrowUp' });
+    expect(document.activeElement?.textContent).toBe('Open in New Tab');
+    expect(selected()).toEqual(['News']);
+  });
+
+  test('stays over a tree that keeps its row and goes with the row', () => {
+    const { deliver } = start();
+    deliver(rows(true));
+    rightPress('News');
+    deliver([page('b0', 'First', NEWS), ...rows(true)]);
+    expect(menuRows()).toHaveLength(2);
+    deliver(rows(false));
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(list());
+  });
+
+  test('stays inside the window', () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 0, 200, 60),
+    );
+    const { deliver } = start();
+    deliver(rows(true));
+    const place = (clientX: number, clientY: number) => {
+      rightPress('News', { clientX, clientY });
+      const { left, top } = screen.getByRole('menu').style;
+      return [left, top];
+    };
+    expect(place(40, 50)).toEqual(['40px', '50px']);
+    expect(place(window.innerWidth - 1, window.innerHeight - 1)).toEqual([
+      `${String(window.innerWidth - 208)}px`,
+      `${String(window.innerHeight - 68)}px`,
+    ]);
   });
 });

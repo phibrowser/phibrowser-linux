@@ -39,6 +39,14 @@ std::string HostOf(const std::string& url) {
   return host.substr(0, host.find(':'));
 }
 
+// The folder, or the bookmark, `guid` of `nodes`; null when there is none.
+const BookmarkNode* FindRow(const std::vector<BookmarkNode>& nodes,
+                            const std::string& guid,
+                            bool folder) {
+  const auto found = std::ranges::find(nodes, guid, &BookmarkNode::guid);
+  return found != nodes.end() && found->folder == folder ? &*found : nullptr;
+}
+
 }  // namespace
 
 BookmarkManagerPages::BookmarkManagerPages(BookmarkManagerHost* host)
@@ -90,16 +98,39 @@ void BookmarkManagerPages::OnIconsReady(int32_t panel) {
 
 void BookmarkManagerPages::OnPageMessage(int32_t panel, std::string_view json) {
   const auto message = ParseBookmarkManagerPageMessage(json);
-  if (!HasPage(panel) || !message) {
+  const auto page = pages_.find(panel);
+  if (page == pages_.end() || !page->second.ready || !message) {
     return;
   }
-  const bool own_folder = std::ranges::any_of(
-      host_->Nodes(panel), [&message](const BookmarkNode& node) {
-        return node.folder && node.guid == message->guid;
-      });
-  if (own_folder &&
-      host_->SetFolderExpanded(message->guid, message->expanded)) {
-    host_->OnFoldersChanged();
+  const std::vector<BookmarkNode> nodes = host_->Nodes(panel);
+  switch (message->kind) {
+    case BookmarkManagerPageMessage::Kind::kExpand:
+      if (FindRow(nodes, message->guid, /*folder=*/true) &&
+          host_->SetFolderExpanded(message->guid, message->expanded)) {
+        host_->OnFoldersChanged();
+      }
+      break;
+    case BookmarkManagerPageMessage::Kind::kOpen:
+      if (FindRow(nodes, message->guid, /*folder=*/false)) {
+        host_->Open(panel, message->guid);
+      }
+      break;
+    case BookmarkManagerPageMessage::Kind::kOpenNewTab: {
+      std::vector<const BookmarkNode*> bookmarks;
+      for (const std::string& guid : message->guids) {
+        bookmarks.push_back(FindRow(nodes, guid, /*folder=*/false));
+      }
+      if (std::ranges::count(bookmarks, nullptr) != 0) {
+        return;
+      }
+      for (const BookmarkNode* bookmark : bookmarks) {
+        // The call before may have closed the page's tab.
+        if (HasPage(panel)) {
+          host_->OpenInNewTab(panel, *bookmark);
+        }
+      }
+      break;
+    }
   }
 }
 

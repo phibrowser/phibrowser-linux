@@ -40,6 +40,7 @@
 #include "client/agent_autoview.h"
 #include "client/agent_spaces_ui.h"
 #include "client/archive_pages.h"
+#include "client/bookmark_actions.h"
 #include "client/bookmark_manager_page.h"
 #include "client/bookmark_manager_page_json.h"
 #include "client/bookmark_store.h"
@@ -1202,8 +1203,42 @@ class LinuxShellController::BookmarkManagerLink final
     return store && store->SetFolderExpanded(guid, expanded);
   }
   void OnFoldersChanged() override { controller_->RefreshTabsStates(); }
+  void Open(int32_t panel, const std::string& guid) override {
+    if (const auto tab = ShownTab(panel)) {
+      controller_->pinned_bookmarks_.PressFromSearch(tab->shell,
+                                                     /*bookmark=*/true, guid);
+    }
+  }
+  void OpenInNewTab(int32_t panel, const BookmarkNode& bookmark) override {
+    const auto tab = ShownTab(panel);
+    const SpaceInfo* const space = SpaceOf(panel);
+    TabBackend* const tabs = controller_->tab_backend_;
+    if (!tab || !space || !tabs) {
+      return;
+    }
+    const BookmarkActions::Where where{tab->window, space->profile_id,
+                                       space->id};
+    // Binds nothing, so it needs neither the bindings nor the pinned tabs of
+    // the sidebar's own.
+    BookmarkActions actions(tabs, Store(), /*pinned=*/nullptr);
+    if (bookmark.panes.empty()) {
+      actions.OpenInNewTab(where, bookmark.guid);
+    } else {
+      actions.OpenSplitInNewTab(where, bookmark.guid);
+    }
+  }
 
  private:
+  // The tab of `panel` while its window presents the tab's Browser; none else:
+  // the page is then not on the screen and its message is a late one.
+  std::optional<HistoryTabPages::PanelTab> ShownTab(int32_t panel) const {
+    const auto tab = controller_->history_tab_pages_->TabOfPanel(panel);
+    if (!tab) {
+      return std::nullopt;
+    }
+    const Window* const window = controller_->FindWindow(tab->shell);
+    return window && window->presented == tab->window ? tab : std::nullopt;
+  }
   // The Space the tab of `panel` is in now, null for none.
   const SpaceInfo* SpaceOf(int32_t panel) const {
     const auto tab = controller_->history_tab_pages_->TabOfPanel(panel);

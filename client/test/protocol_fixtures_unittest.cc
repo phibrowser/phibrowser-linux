@@ -4223,7 +4223,7 @@ TEST(DownloadsFixturesTest, TheClientMessagesAreTheFixtures) {
 TEST(BookmarksFixturesTest, TheFixturesAreWrittenAndRead) {
   EXPECT_EQ((std::set<std::string>{"icons", "tree"}),
             FixtureNames("client-to-bookmarks"));
-  EXPECT_EQ((std::set<std::string>{"expand"}),
+  EXPECT_EQ((std::set<std::string>{"expand", "open", "open_new_tab"}),
             FixtureNames("bookmarks-to-client"));
   BookmarkManagerRow split{"b2", "", "Docs", "https://docs.example/"};
   split.panes = {{"maps.example", "https://maps.example/"},
@@ -4243,8 +4243,23 @@ TEST(BookmarksFixturesTest, TheFixturesAreWrittenAndRead) {
   ASSERT_TRUE(expand.has_value());
   const BookmarkManagerPageMessage read =
       expand.value_or(BookmarkManagerPageMessage{});
+  EXPECT_EQ(BookmarkManagerPageMessage::Kind::kExpand, read.kind);
   EXPECT_EQ("f1", read.guid);
   EXPECT_TRUE(read.expanded);
+  const auto open = ParseBookmarkManagerPageMessage(
+      LoadCompact("bookmarks-to-client", "open"));
+  ASSERT_TRUE(open.has_value());
+  const BookmarkManagerPageMessage opened =
+      open.value_or(BookmarkManagerPageMessage{});
+  EXPECT_EQ(BookmarkManagerPageMessage::Kind::kOpen, opened.kind);
+  EXPECT_EQ("b1", opened.guid);
+  const auto new_tab = ParseBookmarkManagerPageMessage(
+      LoadCompact("bookmarks-to-client", "open_new_tab"));
+  ASSERT_TRUE(new_tab.has_value());
+  const BookmarkManagerPageMessage in_new_tab =
+      new_tab.value_or(BookmarkManagerPageMessage{});
+  EXPECT_EQ(BookmarkManagerPageMessage::Kind::kOpenNewTab, in_new_tab.kind);
+  EXPECT_EQ((std::vector<std::string>{"b1"}), in_new_tab.guids);
 }
 
 // The extensions menu button and its popup.

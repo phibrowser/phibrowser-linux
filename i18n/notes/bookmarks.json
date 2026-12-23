@@ -6,5 +6,11 @@
   "bookmarkManager.emptyState.message": "Mac key; BookmarkManagerViewController.swift:562-567. In the middle of the page when the Space has no bookmark.",
   "bookmarkManager.faviconPlaceholderAccessibilityLabel": "Mac key; BookmarkManagerCellView.swift:440-447. Read out for the globe that stands for a page's icon until it is there.",
   "bookmarkManager.folder.childCount.one": "Mac bookmarkManager.folder.singleChildCount (\"1 item\"), BookmarkManagerCellView.swift:424-431. {0}: the number of rows directly in the folder.",
-  "bookmarkManager.folder.childCount.other": "Mac bookmarkManager.folder.multipleChildCount (\"%d items\"), BookmarkManagerCellView.swift:432-437. {0}: the number of rows directly in the folder, with a thousands separator; also for 0."
+  "bookmarkManager.folder.childCount.other": "Mac bookmarkManager.folder.multipleChildCount (\"%d items\"), BookmarkManagerCellView.swift:432-437. {0}: the number of rows directly in the folder, with a thousands separator; also for 0.",
+  "sidebar.bookmarkContextMenu.copyLinkAction": "Mac key; BookmarkManagerViewController.swift:758-765. A row of a bookmark's menu: its address goes to the clipboard.",
+  "sidebar.bookmarkContextMenu.copyLeftPrimaryUrl": "Mac key; BookmarkManagerViewController.swift:728-741. In the menu of a split bookmark whose pages are side by side: the first page's address.",
+  "sidebar.bookmarkContextMenu.copyRightSecondaryUrl": "Mac key; BookmarkManagerViewController.swift:743-756. In the menu of a split bookmark whose pages are side by side: the second page's address.",
+  "sidebar.bookmarkContextMenu.copyTopPrimaryUrl": "Mac key; BookmarkManagerViewController.swift:728-741. In the menu of a split bookmark whose pages are stacked: the first page's address.",
+  "sidebar.bookmarkContextMenu.copyBottomSecondaryUrl": "Mac key; BookmarkManagerViewController.swift:743-756. In the menu of a split bookmark whose pages are stacked: the second page's address.",
+  "sidebar.bookmarkContextMenu.openInNewTabAction": "Mac key; BookmarkManagerViewController.swift:788-796. A row of a bookmark's menu: its page opens in a tab that is not the bookmark's own."
 }

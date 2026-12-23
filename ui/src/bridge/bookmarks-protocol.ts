@@ -49,12 +49,14 @@ export type BookmarksClientMessage =
   /** Where the rows' icons are: ask again, under `epoch`, for those not got yet. */
   | { readonly type: 'bookmarks_icons'; readonly panel: number; readonly epoch: number };
 
-/** What the page tells the client: open or close a folder. */
-export interface BookmarksPageMessage {
-  readonly type: 'bookmarks_expand';
-  readonly guid: string;
-  readonly expanded: boolean;
-}
+/** What the page tells the client. */
+export type BookmarksPageMessage =
+  /** Open or close a folder. */
+  | { readonly type: 'bookmarks_expand'; readonly guid: string; readonly expanded: boolean }
+  /** Go to the bookmark's tab, or open its page bound to it. */
+  | { readonly type: 'bookmarks_open'; readonly guid: string }
+  /** Open the bookmarks' pages in new tabs bound to nothing. */
+  | { readonly type: 'bookmarks_open_new_tab'; readonly guids: readonly string[] };
 
 /** The JSON text of a page -> client message, version first. */
 export function encodeBookmarksMessage(message: BookmarksPageMessage): string {

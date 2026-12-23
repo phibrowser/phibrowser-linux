@@ -46,13 +46,40 @@ std::optional<BookmarkManagerPageMessage> ParseBookmarkManagerPageMessage(
   }
   const base::DictValue& message = value->GetDict();
   const std::string* type = message.FindString("type");
-  const std::string* guid = message.FindString("guid");
-  const std::optional<bool> expanded = message.FindBool("expanded");
-  if (message.FindInt("v") != kBookmarkManagerPageProtocolVersion || !type ||
-      *type != "bookmarks_expand" || !guid || guid->empty() || !expanded) {
+  if (message.FindInt("v") != kBookmarkManagerPageProtocolVersion || !type) {
     return std::nullopt;
   }
-  return BookmarkManagerPageMessage{*guid, *expanded};
+  using Kind = BookmarkManagerPageMessage::Kind;
+  BookmarkManagerPageMessage read;
+  if (*type == "bookmarks_open_new_tab") {
+    read.kind = Kind::kOpenNewTab;
+    const base::ListValue* guids = message.FindList("guids");
+    if (!guids || guids->empty()) {
+      return std::nullopt;
+    }
+    for (const base::Value& guid : *guids) {
+      if (!guid.is_string() || guid.GetString().empty()) {
+        return std::nullopt;
+      }
+      read.guids.push_back(guid.GetString());
+    }
+    return read;
+  }
+  const std::string* guid = message.FindString("guid");
+  if (!guid || guid->empty()) {
+    return std::nullopt;
+  }
+  read.guid = *guid;
+  if (*type == "bookmarks_open") {
+    read.kind = Kind::kOpen;
+    return read;
+  }
+  const std::optional<bool> expanded = message.FindBool("expanded");
+  if (*type != "bookmarks_expand" || !expanded) {
+    return std::nullopt;
+  }
+  read.expanded = *expanded;
+  return read;
 }
 
 std::string BookmarksTreeMessage(

@@ -3,6 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 import expandFixture from '../../../protocol/fixtures/bookmarks-to-client/expand.json';
+import openFixture from '../../../protocol/fixtures/bookmarks-to-client/open.json';
+import openNewTabFixture from '../../../protocol/fixtures/bookmarks-to-client/open_new_tab.json';
 import iconsFixture from '../../../protocol/fixtures/client-to-bookmarks/icons.json';
 import treeFixture from '../../../protocol/fixtures/client-to-bookmarks/tree.json';
 import { encodeBookmarksMessage, parseBookmarksMessage } from './bookmarks-protocol';
@@ -76,9 +78,15 @@ describe('parseBookmarksMessage', () => {
 });
 
 describe('encodeBookmarksMessage', () => {
-  it('writes the message the client reads', () => {
+  it('writes the messages the client reads', () => {
     expect(
       JSON.parse(encodeBookmarksMessage({ type: 'bookmarks_expand', guid: 'f1', expanded: true })),
     ).toEqual(expandFixture);
+    expect(JSON.parse(encodeBookmarksMessage({ type: 'bookmarks_open', guid: 'b1' }))).toEqual(
+      openFixture,
+    );
+    expect(
+      JSON.parse(encodeBookmarksMessage({ type: 'bookmarks_open_new_tab', guids: ['b1'] })),
+    ).toEqual(openNewTabFixture);
   });
 });

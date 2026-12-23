@@ -38,6 +38,14 @@ class BookmarkManagerHost {
   // BookmarkManagerViewController.swift:1558-1564, one state for both). The
   // host calls OnBookmarksChanged, which answers the page.
   virtual void OnFoldersChanged() = 0;
+  // A press on the bookmark's row in the sidebar of `panel`'s tab, a split
+  // bookmark's too: its tab or split is gone to, or its page opens bound to
+  // it (Mac BookmarkManagerViewController.swift:688, openBookmark). `guid` is
+  // a bookmark of that Space.
+  virtual void Open(int32_t panel, const std::string& guid) = 0;
+  // Its page, or a split bookmark's as a split, in a new tab bound to nothing
+  // (Mac BookmarkManagerViewController.swift:1064-1075).
+  virtual void OpenInNewTab(int32_t panel, const BookmarkNode& bookmark) = 0;
 };
 
 // The client's half of the Bookmarks page (chrome://phi-shell/bookmarks.html):
@@ -70,7 +78,7 @@ class BookmarkManagerPages {
   // again for the icons it has not got.
   void OnIconsReady(int32_t panel);
   // A message the page sent (chrome.send('phi', [json])). What is not one of
-  // the page's messages is dropped.
+  // the page's messages is dropped, and so is one before the page is ready.
   void OnPageMessage(int32_t panel, std::string_view json);
 
  private:

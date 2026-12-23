@@ -55,6 +55,19 @@ class FakeHost final : public BookmarkManagerHost {
     }
   }
 
+  void Open(int32_t panel, const std::string& guid) override {
+    log.push_back("open:" + std::to_string(panel) + ":" + guid);
+    if (on_open) {
+      on_open();
+    }
+  }
+  void OpenInNewTab(int32_t panel, const BookmarkNode& bookmark) override {
+    log.push_back("new:" + std::to_string(panel) + ":" + bookmark.guid);
+    if (on_open) {
+      on_open();
+    }
+  }
+
   std::map<int32_t, std::vector<BookmarkNode>> trees;
   std::optional<BookmarkManagerSpace> space;
   std::set<std::string> expanded;
@@ -62,6 +75,7 @@ class FakeHost final : public BookmarkManagerHost {
   int asked = 0;
   std::vector<std::string> log;
   std::function<void()> on_changed;
+  std::function<void()> on_open;
   bool refuse = false;
 };
 
@@ -82,6 +96,12 @@ constexpr char kOpenF1[] =
     R"({"v":1,"type":"bookmarks_expand","guid":"f1","expanded":true})";
 constexpr char kCloseF1[] =
     R"({"v":1,"type":"bookmarks_expand","guid":"f1","expanded":false})";
+
+constexpr char kOpenB1[] = R"({"v":1,"type":"bookmarks_open","guid":"b1"})";
+constexpr char kNewTabB1[] =
+    R"({"v":1,"type":"bookmarks_open_new_tab","guids":["b1"]})";
+constexpr char kNewTabBoth[] =
+    R"({"v":1,"type":"bookmarks_open_new_tab","guids":["b2","b1"]})";
 
 class BookmarkManagerPagesTest : public testing::Test {
  protected:
@@ -304,10 +324,23 @@ TEST_F(BookmarkManagerPagesTest, ARefusedWriteLeavesThePageAsItIs) {
 TEST_F(BookmarkManagerPagesTest, WhatIsNotAMessageOfThePageIsDropped) {
   Open(1);
   for (const char* json :
-       {"", "nope", "[]", "{}",
+       {"",
+        "nope",
+        "[]",
+        "{}",
         R"({"v":2,"type":"bookmarks_expand","guid":"f1","expanded":true})",
         R"({"type":"bookmarks_expand","guid":"f1","expanded":true})",
-        R"({"v":1,"type":"bookmarks_open","guid":"f1","expanded":true})",
+        R"({"v":1,"type":"bookmarks_other","guid":"f1","expanded":true})",
+        R"({"v":2,"type":"bookmarks_open","guid":"b1"})",
+        R"({"v":1,"type":"bookmarks_open"})",
+        R"({"v":1,"type":"bookmarks_open","guid":""})",
+        R"({"v":1,"type":"bookmarks_open","guid":["b1"]})",
+        R"({"v":2,"type":"bookmarks_open_new_tab","guids":["b1"]})",
+        R"({"v":1,"type":"bookmarks_open_new_tab","guid":"b1"})",
+        R"({"v":1,"type":"bookmarks_open_new_tab","guids":"b1"})",
+        R"({"v":1,"type":"bookmarks_open_new_tab","guids":[]})",
+        R"({"v":1,"type":"bookmarks_open_new_tab","guids":["b1",""]})",
+        R"({"v":1,"type":"bookmarks_open_new_tab","guids":["b1",7]})",
         R"({"v":1,"type":"bookmarks_expand","expanded":true})",
         R"({"v":1,"type":"bookmarks_expand","guid":"","expanded":true})",
         R"({"v":1,"type":"bookmarks_expand","guid":7,"expanded":true})",
@@ -318,6 +351,55 @@ TEST_F(BookmarkManagerPagesTest, WhatIsNotAMessageOfThePageIsDropped) {
   }
   EXPECT_TRUE(host_.log.empty());
   EXPECT_TRUE(posts_[1].empty());
+}
+
+// Mac BookmarkManagerViewController.swift:683-688.
+TEST_F(BookmarkManagerPagesTest, ABookmarkOfThePagesTreeIsOpened) {
+  Open(1);
+  pages_.OnPageMessage(1, kOpenB1);
+  EXPECT_EQ(host_.log, (std::vector<std::string>{"open:1:b1"}));
+}
+
+// Mac BookmarkManagerViewController.swift:1064-1075.
+TEST_F(BookmarkManagerPagesTest, BookmarksOpenInNewTabsInTheirOrder) {
+  Open(1);
+  pages_.OnPageMessage(1, kNewTabB1);
+  EXPECT_EQ(host_.log, (std::vector<std::string>{"new:1:b1"}));
+  host_.log.clear();
+  pages_.OnPageMessage(1, kNewTabBoth);
+  EXPECT_EQ(host_.log, (std::vector<std::string>{"new:1:b2", "new:1:b1"}));
+}
+
+// A folder, another Space's row, one that is gone: one such guid drops the
+// whole list.
+TEST_F(BookmarkManagerPagesTest, OnlyBookmarksOfThePagesOwnTreeAreOpened) {
+  host_.trees[2].push_back(Page("b9", "", "Far", "https://far.example/"));
+  Open(1);
+  for (const char* guid : {"f1", "b9", "gone"}) {
+    const std::string name(guid);
+    pages_.OnPageMessage(
+        1, R"({"v":1,"type":"bookmarks_open","guid":")" + name + "\"}");
+    pages_.OnPageMessage(
+        1, R"({"v":1,"type":"bookmarks_open_new_tab","guids":["b1",")" + name +
+               "\"]}");
+    EXPECT_TRUE(host_.log.empty()) << name;
+  }
+}
+
+TEST_F(BookmarkManagerPagesTest, APageThatIsNotReadyIsNotHeard) {
+  Add(1);
+  for (const char* json : {kOpenF1, kOpenB1, kNewTabB1}) {
+    pages_.OnPageMessage(1, json);
+  }
+  EXPECT_TRUE(host_.log.empty());
+}
+
+// The tab may close while the first of the list opens.
+TEST_F(BookmarkManagerPagesTest, APageGoneWhileItsBookmarksOpenIsSafe) {
+  Open(1);
+  host_.on_open = [this] { pages_.RemovePage(1); };
+  pages_.OnPageMessage(1, kNewTabBoth);
+  EXPECT_EQ(host_.log, (std::vector<std::string>{"new:1:b2"}));
 }
 
 TEST_F(BookmarkManagerPagesTest, AGonePageGetsNothingAndIsNotHeard) {

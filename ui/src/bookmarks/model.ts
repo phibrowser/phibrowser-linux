@@ -1,7 +1,7 @@
 // Copyright 2026 Phinomenon Inc.
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
-import type { BookmarkPane, BookmarkRow } from '../bridge/bookmarks-protocol';
+import type { BookmarkPane, BookmarkRow, BookmarksSpace } from '../bridge/bookmarks-protocol';
 
 export interface VisibleRow {
   readonly row: BookmarkRow;
@@ -28,6 +28,49 @@ export function visibleRows(rows: readonly BookmarkRow[]): VisibleRow[] {
   };
   add('', 0);
   return visible;
+}
+
+export interface Tree {
+  readonly rows: readonly BookmarkRow[];
+  readonly space: BookmarksSpace | null;
+}
+
+export interface PageState {
+  /** Null until the client has said what there is. */
+  readonly tree: Tree | null;
+  /** The selected row's guid. */
+  readonly selected: string | null;
+  /** The bookmark whose menu is open, and where it was pressed. */
+  readonly menu: { readonly guid: string; readonly x: number; readonly y: number } | null;
+}
+
+/**
+ * The page with a new tree. The selection and the open menu stay with their
+ * bookmark while its row is on screen, and are gone for good when it is not:
+ * deleted, or in a folder that closed (Mac BookmarkManagerViewController.
+ * swift:504-544, :583-593).
+ */
+export function withTree({ selected, menu }: PageState, tree: Tree): PageState {
+  const shown = new Set(visibleRows(tree.rows).map(({ row }) => row.guid));
+  return {
+    tree,
+    selected: selected !== null && shown.has(selected) ? selected : null,
+    menu: menu && shown.has(menu.guid) ? menu : null,
+  };
+}
+
+/**
+ * The row `step` (1 or -1) from the selected one, the last one at the ends;
+ * from no selection the first row down and the last row up.
+ */
+export function nextRow(
+  visible: readonly VisibleRow[],
+  selected: string | null,
+  step: 1 | -1,
+): BookmarkRow | undefined {
+  const index = visible.findIndex(({ row }) => row.guid === selected);
+  if (index < 0) return visible.at(step > 0 ? 0 : -1)?.row;
+  return visible[Math.max(0, Math.min(visible.length - 1, index + step))]?.row;
 }
 
 /** Mac BookmarkManagerCellView.swift:215-222. */

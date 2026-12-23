@@ -9,6 +9,7 @@
 // in (BMV:418), Address 160 wider than Website and both at least 100
 // (BMV:68-73, :442-462).
 import { afterEach, expect, test } from 'vitest';
+import history from '../history/history.css?raw';
 import raw from './bookmarks.css?raw';
 
 afterEach(() => {
@@ -45,4 +46,11 @@ test('Address starts 160 wider than Website, both at least 100', () => {
 
 test('an emoji Space icon is drawn in colour', () => {
   expect(raw).toMatch(/\.space-emoji \{[^}]*font-variant-emoji: emoji/);
+});
+
+test('a selected row has the colour of a selected History row, in both appearances', () => {
+  const selected = (css: string) => [...css.matchAll(/--selected: ([^;]+);/g)].map(([, c]) => c);
+  expect(selected(raw)).toHaveLength(2);
+  expect(selected(raw)).toEqual(selected(history));
+  expect(raw).toMatch(/\.bookmarks-row\[aria-selected='true'\] \{\s*background: var\(--selected\)/);
 });

@@ -295,6 +295,100 @@ TEST_F(BookmarkManagerControllerTest, AnotherSpacesFolderIsNotOpened) {
   EXPECT_EQ(SidebarSent(), before);
 }
 
+constexpr char kOpenB1[] = R"({"v":1,"type":"bookmarks_open","guid":"b1"})";
+constexpr char kNewTabB1[] =
+    R"({"v":1,"type":"bookmarks_open_new_tab","guids":["b1"]})";
+
+// Mac openBookmark, BrowserState+Bookmark.swift:275-291.
+TEST_F(BookmarkManagerControllerTest, ABookmarkOpensBoundAndIsThenGoneTo) {
+  source_.store.Tree("default-space") = {
+      {"b1", "", "News", "https://news.example/", false}};
+  Start();
+  Ready(1);
+  tabs_.calls.clear();
+  const int32_t opened = tabs_.next_opened;
+  const std::string tab = std::to_string(opened);
+  Send(1, kOpenB1);
+  EXPECT_EQ(tabs_.CountCalls("open 100 https://news.example/"), 1);
+  EXPECT_EQ(tabs_.CountCalls("tag 100 " + tab + " b1"), 1);
+  TabsSnapshot tabs = Tabs(kBookmarks);
+  TabItem item;
+  item.id = opened;
+  item.url = "https://news.example/";
+  item.tag = "b1";
+  tabs.items.push_back(item);
+  Change(kBrowser, tabs);
+  tabs_.calls.clear();
+  Send(1, kOpenB1);
+  EXPECT_EQ(tabs_.CountCalls("activate 100 " + tab), 1);
+  EXPECT_EQ(tabs_.CountCalls("open "), 0);
+}
+
+// Mac BookmarkManagerViewController.swift:1064-1075.
+TEST_F(BookmarkManagerControllerTest, OpenInNewTabBindsNothing) {
+  source_.store.Tree("default-space") = {
+      {"b1", "", "News", "https://news.example/", false}};
+  Start();
+  Ready(1);
+  tabs_.calls.clear();
+  Send(1, kNewTabB1);
+  EXPECT_EQ(tabs_.CountCalls("open 100 https://news.example/"), 1);
+  EXPECT_EQ(tabs_.CountCalls("tag "), 0);
+}
+
+// Mac openBookmark, BrowserState+Bookmark.swift:246-271: the second time the
+// split that is up is gone to; the menu's always is a new one.
+TEST_F(BookmarkManagerControllerTest, ASplitBookmarkOpensAsASplit) {
+  BookmarkNode split{"b1", "", "One", "https://one.example/", false};
+  split.panes = {{"https://two.example/", "Two"}};
+  split.layout = "horizontal";
+  source_.store.Tree("default-space") = {split};
+  Start();
+  Ready(1);
+  tabs_.calls.clear();
+  const int32_t left = tabs_.next_opened;
+  Send(1, kNewTabB1);
+  EXPECT_EQ(tabs_.CountCalls("open 100 https://one.example/"), 1);
+  EXPECT_EQ(tabs_.CountCalls("open 100 https://two.example/"), 1);
+  EXPECT_EQ(tabs_.CountCalls("layout 100 s1 horizontal"), 1);
+  // Bound to nothing: the double click makes one of its own.
+  TabsSnapshot tabs = Tabs(kBookmarks);
+  const auto add = [&tabs](int32_t id, const char* split_id) {
+    TabItem item;
+    item.id = id;
+    item.url = "https://pane.example/";
+    item.split_id = split_id;
+    tabs.items.push_back(item);
+  };
+  add(left, "s1");
+  add(left + 1, "s1");
+  Change(kBrowser, tabs);
+  Send(1, kOpenB1);
+  EXPECT_EQ(tabs_.CountCalls("split 100 "), 2);
+  add(left + 2, "s2");
+  add(left + 3, "s2");
+  Change(kBrowser, tabs);
+  tabs_.calls.clear();
+  Send(1, kOpenB1);
+  EXPECT_EQ(tabs_.CountCalls("activate 100 " + std::to_string(left + 2)), 1);
+  EXPECT_EQ(tabs_.CountCalls("split "), 0);
+}
+
+// While the window shows another Space a page's late message opens nothing,
+// in neither Space.
+TEST_F(BookmarkManagerControllerTest, ThePageOfASpaceNotShownOpensNothing) {
+  source_.store.Tree("default-space") = {
+      {"b1", "", "News", "https://news.example/", false}};
+  Start();
+  Ready(1);
+  ShowS2(ThreeTabs());
+  tabs_.calls.clear();
+  Send(1, kOpenB1);
+  Send(1, kNewTabB1);
+  EXPECT_EQ(tabs_.CountCalls("open "), 0);
+  EXPECT_EQ(tabs_.CountCalls("activate "), 0);
+}
+
 TEST_F(BookmarkManagerControllerTest, WithoutAStoreTheTreeIsEmpty) {
   source_.without = true;
   Start();

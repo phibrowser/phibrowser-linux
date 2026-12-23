@@ -6,5 +6,11 @@
   "bookmarkManager.emptyState.message": "No bookmarks in this Space",
   "bookmarkManager.faviconPlaceholderAccessibilityLabel": "Website",
   "bookmarkManager.folder.childCount.one": "{0} item",
-  "bookmarkManager.folder.childCount.other": "{0} items"
+  "bookmarkManager.folder.childCount.other": "{0} items",
+  "sidebar.bookmarkContextMenu.copyLinkAction": "Copy Link",
+  "sidebar.bookmarkContextMenu.copyLeftPrimaryUrl": "Copy Left URL",
+  "sidebar.bookmarkContextMenu.copyRightSecondaryUrl": "Copy Right URL",
+  "sidebar.bookmarkContextMenu.copyTopPrimaryUrl": "Copy Top URL",
+  "sidebar.bookmarkContextMenu.copyBottomSecondaryUrl": "Copy Bottom URL",
+  "sidebar.bookmarkContextMenu.openInNewTabAction": "Open in New Tab"
 }

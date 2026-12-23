@@ -57,15 +57,22 @@ struct BookmarkManagerSpace {
                          const BookmarkManagerSpace&) = default;
 };
 
-// The one message of the page, bookmarks_expand: open or close a folder.
+// A message of the page.
 struct BookmarkManagerPageMessage {
+  enum class Kind {
+    kExpand,      // bookmarks_expand: open or close the folder `guid`.
+    kOpen,        // bookmarks_open: go to the bookmark `guid`'s tab.
+    kOpenNewTab,  // bookmarks_open_new_tab: `guids` in tabs of their own.
+  };
+  Kind kind = Kind::kExpand;
   std::string guid;
   bool expanded = false;
+  std::vector<std::string> guids;  // Never empty for kOpenNewTab.
 };
 
 // The message `json` is, or nullopt when it is not one: not an object of
 // this version, another type, a member missing or of another kind, an empty
-// guid.
+// guid, no guid in a list.
 std::optional<BookmarkManagerPageMessage> ParseBookmarkManagerPageMessage(
     std::string_view json);
 
