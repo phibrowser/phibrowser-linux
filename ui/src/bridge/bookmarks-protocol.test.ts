@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import expandFixture from '../../../protocol/fixtures/bookmarks-to-client/expand.json';
+import iconsFixture from '../../../protocol/fixtures/client-to-bookmarks/icons.json';
 import treeFixture from '../../../protocol/fixtures/client-to-bookmarks/tree.json';
 import { encodeBookmarksMessage, parseBookmarksMessage } from './bookmarks-protocol';
 
@@ -13,17 +14,34 @@ const ROW = {
   url: '',
   folder: true,
   expanded: false,
+  panes: [],
+  layout: '',
 };
 const tree = (rows: unknown, more: Record<string, unknown> = {}) =>
-  JSON.stringify({ v: 1, type: 'bookmarks_tree', rows, ...more });
+  JSON.stringify({ v: 1, type: 'bookmarks_tree', rows, space: null, ...more });
+const icons = (more: Record<string, unknown> = {}) =>
+  JSON.stringify({ v: 1, type: 'bookmarks_icons', panel: 7, epoch: 3, ...more });
 
 describe('parseBookmarksMessage', () => {
   it('reads the tree the client sends', () => {
     expect(parseBookmarksMessage(JSON.stringify(treeFixture))).toEqual({
       type: 'bookmarks_tree',
       rows: treeFixture.rows,
+      space: treeFixture.space,
     });
-    expect(parseBookmarksMessage(tree([]))).toEqual({ type: 'bookmarks_tree', rows: [] });
+    expect(parseBookmarksMessage(tree([]))).toEqual({
+      type: 'bookmarks_tree',
+      rows: [],
+      space: null,
+    });
+  });
+
+  it('reads where the icons are', () => {
+    expect(parseBookmarksMessage(JSON.stringify(iconsFixture))).toEqual({
+      type: 'bookmarks_icons',
+      panel: 7,
+      epoch: 3,
+    });
   });
 
   it.each([
@@ -38,6 +56,20 @@ describe('parseBookmarksMessage', () => {
     ['no title', tree([{ ...ROW, title: undefined }])],
     ['a folder mark of another kind', tree([{ ...ROW, folder: 'yes' }])],
     ['an open mark of another kind', tree([{ ...ROW, expanded: 1 }])],
+    ['no panes', tree([{ ...ROW, panes: undefined }])],
+    ['a pane that is no object', tree([{ ...ROW, panes: ['x'] }])],
+    ['a pane without a title', tree([{ ...ROW, panes: [{ url: 'x' }] }])],
+    ['a pane without an address', tree([{ ...ROW, panes: [{ title: 'x' }] }])],
+    ['a layout of another kind', tree([{ ...ROW, layout: 1 }])],
+    ['no word on the Space', tree([ROW], { space: undefined })],
+    ['a Space without a name', tree([ROW], { space: { icon: '' } })],
+    ['a Space without an icon', tree([ROW], { space: { name: 'Work' } })],
+    ['icons of no panel', icons({ panel: 0 })],
+    ['a panel of another kind', icons({ panel: '7' })],
+    ['a panel that is no whole number', icons({ panel: 1.5 })],
+    ['no epoch', icons({ epoch: undefined })],
+    ['an epoch of 0', icons({ epoch: 0 })],
+    ['an epoch that is no whole number', icons({ epoch: 1.5 })],
   ])('drops %s', (_name, raw) => {
     expect(parseBookmarksMessage(raw)).toBeNull();
   });

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -44,7 +45,9 @@ BookmarkManagerPages::BookmarkManagerPages(BookmarkManagerHost* host)
     : host_(host) {}
 
 void BookmarkManagerPages::AddPage(int32_t panel, Post post) {
-  pages_[panel] = std::move(post);
+  Page page;
+  page.post = std::move(post);
+  pages_[panel] = std::move(page);
 }
 
 void BookmarkManagerPages::RemovePage(int32_t panel) {
@@ -52,7 +55,37 @@ void BookmarkManagerPages::RemovePage(int32_t panel) {
 }
 
 void BookmarkManagerPages::OnPageReady(int32_t panel) {
+  const auto page = pages_.find(panel);
+  if (page == pages_.end()) {
+    return;
+  }
+  page->second.ready = true;
+  // A page loaded again shows nothing yet.
+  page->second.sent.reset();
+  OnIconsReady(panel);
   PostTree(panel);
+}
+
+void BookmarkManagerPages::OnBookmarksChanged() {
+  std::vector<int32_t> ready;
+  for (const auto& [panel, page] : pages_) {
+    if (page.ready) {
+      ready.push_back(panel);
+    }
+  }
+  for (const int32_t panel : ready) {
+    PostTree(panel);
+  }
+}
+
+void BookmarkManagerPages::OnIconsReady(int32_t panel) {
+  const auto page = pages_.find(panel);
+  if (page == pages_.end() || !page->second.ready) {
+    return;
+  }
+  // A copy: the call may re-enter and remove the page.
+  const Post post = page->second.post;
+  post(BookmarksIconsMessage(panel, ++page->second.icon_epoch));
 }
 
 void BookmarkManagerPages::OnPageMessage(int32_t panel, std::string_view json) {
@@ -64,29 +97,41 @@ void BookmarkManagerPages::OnPageMessage(int32_t panel, std::string_view json) {
       host_->Nodes(panel), [&message](const BookmarkNode& node) {
         return node.folder && node.guid == message->guid;
       });
-  const bool changed =
-      own_folder && host_->SetFolderExpanded(message->guid, message->expanded);
-  PostTree(panel);
-  if (changed) {
+  if (own_folder &&
+      host_->SetFolderExpanded(message->guid, message->expanded)) {
     host_->OnFoldersChanged();
   }
 }
 
+BookmarkManagerPages::Tree BookmarkManagerPages::TreeOf(int32_t panel) {
+  Tree tree;
+  const std::set<std::string> expanded = host_->ExpandedFolders();
+  for (const BookmarkNode& node : host_->Nodes(panel)) {
+    BookmarkManagerRow row{
+        node.guid, node.parent, BookmarkRowTitle(node.title, node.url),
+        node.url,  node.folder, node.folder && expanded.contains(node.guid)};
+    for (const SplitPane& pane : node.panes) {
+      row.panes.push_back({BookmarkRowTitle(pane.title, pane.url), pane.url});
+    }
+    row.layout = node.layout;
+    tree.rows.push_back(std::move(row));
+  }
+  tree.space = host_->Space(panel);
+  return tree;
+}
+
 void BookmarkManagerPages::PostTree(int32_t panel) {
+  Tree tree = TreeOf(panel);
+  // Looked up after the host's calls, which may re-enter and remove the page.
   const auto page = pages_.find(panel);
-  if (page == pages_.end()) {
+  if (page == pages_.end() || !page->second.ready ||
+      page->second.sent == tree) {
     return;
   }
-  // A copy: the calls may re-enter and remove the page.
-  const Post post = page->second;
-  const std::set<std::string> expanded = host_->ExpandedFolders();
-  std::vector<BookmarkManagerRow> rows;
-  for (const BookmarkNode& node : host_->Nodes(panel)) {
-    rows.push_back({node.guid, node.parent,
-                    BookmarkRowTitle(node.title, node.url), node.url,
-                    node.folder, node.folder && expanded.contains(node.guid)});
-  }
-  post(BookmarksTreeMessage(rows));
+  const std::string json = BookmarksTreeMessage(tree.rows, tree.space);
+  page->second.sent = std::move(tree);
+  const Post post = page->second.post;
+  post(json);
 }
 
 std::string BookmarkRowTitle(const std::string& title, const std::string& url) {

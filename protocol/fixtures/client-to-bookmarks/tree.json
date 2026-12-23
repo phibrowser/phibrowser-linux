@@ -8,7 +8,9 @@
       "title": "Reading",
       "url": "",
       "folder": true,
-      "expanded": true
+      "expanded": true,
+      "panes": [],
+      "layout": ""
     },
     {
       "guid": "b1",
@@ -16,7 +18,9 @@
       "title": "news.example",
       "url": "https://news.example/today",
       "folder": false,
-      "expanded": false
+      "expanded": false,
+      "panes": [],
+      "layout": ""
     },
     {
       "guid": "b2",
@@ -24,7 +28,13 @@
       "title": "Docs",
       "url": "https://docs.example/",
       "folder": false,
-      "expanded": false
+      "expanded": false,
+      "panes": [
+        { "title": "maps.example", "url": "https://maps.example/" },
+        { "title": "Mail", "url": "https://mail.example/" }
+      ],
+      "layout": "horizontal"
     }
-  ]
+  ],
+  "space": { "name": "Work", "icon": "emoji:1f4bc" }
 }

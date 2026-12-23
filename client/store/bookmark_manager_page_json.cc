@@ -7,6 +7,7 @@
 
 #include "client/bookmark_manager_page_json.h"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -18,6 +19,23 @@
 #include "base/values.h"
 
 namespace phi_client {
+
+namespace {
+
+base::DictValue Envelope(const char* type) {
+  base::DictValue message;
+  message.Set("v", kBookmarkManagerPageProtocolVersion);
+  message.Set("type", type);
+  return message;
+}
+
+std::string Written(base::DictValue message) {
+  std::string json;
+  base::JSONWriter::Write(base::Value(std::move(message)), &json);
+  return json;
+}
+
+}  // namespace
 
 std::optional<BookmarkManagerPageMessage> ParseBookmarkManagerPageMessage(
     std::string_view json) {
@@ -37,7 +55,9 @@ std::optional<BookmarkManagerPageMessage> ParseBookmarkManagerPageMessage(
   return BookmarkManagerPageMessage{*guid, *expanded};
 }
 
-std::string BookmarksTreeMessage(const std::vector<BookmarkManagerRow>& rows) {
+std::string BookmarksTreeMessage(
+    const std::vector<BookmarkManagerRow>& rows,
+    const std::optional<BookmarkManagerSpace>& space) {
   base::ListValue list;
   for (const BookmarkManagerRow& row : rows) {
     base::DictValue item;
@@ -47,15 +67,35 @@ std::string BookmarksTreeMessage(const std::vector<BookmarkManagerRow>& rows) {
     item.Set("url", row.url);
     item.Set("folder", row.folder);
     item.Set("expanded", row.expanded);
+    base::ListValue panes;
+    for (const BookmarkManagerPane& pane : row.panes) {
+      base::DictValue one;
+      one.Set("title", pane.title);
+      one.Set("url", pane.url);
+      panes.Append(std::move(one));
+    }
+    item.Set("panes", std::move(panes));
+    item.Set("layout", row.layout);
     list.Append(std::move(item));
   }
-  base::DictValue message;
-  message.Set("v", kBookmarkManagerPageProtocolVersion);
-  message.Set("type", "bookmarks_tree");
+  base::DictValue message = Envelope("bookmarks_tree");
   message.Set("rows", std::move(list));
-  std::string json;
-  base::JSONWriter::Write(base::Value(std::move(message)), &json);
-  return json;
+  if (space) {
+    base::DictValue named;
+    named.Set("name", space->name);
+    named.Set("icon", space->icon);
+    message.Set("space", std::move(named));
+  } else {
+    message.Set("space", base::Value());
+  }
+  return Written(std::move(message));
+}
+
+std::string BookmarksIconsMessage(int32_t panel, int epoch) {
+  base::DictValue message = Envelope("bookmarks_icons");
+  message.Set("panel", panel);
+  message.Set("epoch", epoch);
+  return Written(std::move(message));
 }
 
 }  // namespace phi_client

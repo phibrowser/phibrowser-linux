@@ -8,6 +8,12 @@
  */
 export const BOOKMARKS_PROTOCOL_VERSION = 1;
 
+/** One page of a split bookmark after the first. */
+export interface BookmarkPane {
+  readonly title: string;
+  readonly url: string;
+}
+
 /** One bookmark or folder of the Space the page's tab is in. */
 export interface BookmarkRow {
   readonly guid: string;
@@ -19,13 +25,29 @@ export interface BookmarkRow {
   readonly folder: boolean;
   /** An open folder. */
   readonly expanded: boolean;
+  /** A split bookmark's pages after the first; none for every other row. */
+  readonly panes: readonly BookmarkPane[];
+  /** "horizontal" (stacked) or "vertical" (side by side); "" without panes. */
+  readonly layout: string;
 }
 
-/** What the client tells the page: the whole tree, parents before their children. */
-export interface BookmarksClientMessage {
-  readonly type: 'bookmarks_tree';
-  readonly rows: readonly BookmarkRow[];
+/** The Space named beside the heading. */
+export interface BookmarksSpace {
+  readonly name: string;
+  /** The stored icon value (PhiIcon). */
+  readonly icon: string;
 }
+
+/** What the client tells the page. */
+export type BookmarksClientMessage =
+  /** The whole tree, parents before their children; no Space: none is named. */
+  | {
+      readonly type: 'bookmarks_tree';
+      readonly rows: readonly BookmarkRow[];
+      readonly space: BookmarksSpace | null;
+    }
+  /** Where the rows' icons are: ask again, under `epoch`, for those not got yet. */
+  | { readonly type: 'bookmarks_icons'; readonly panel: number; readonly epoch: number };
 
 /** What the page tells the client: open or close a folder. */
 export interface BookmarksPageMessage {
@@ -43,20 +65,48 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function readPanes(value: unknown): BookmarkPane[] | null {
+  if (!Array.isArray(value)) return null;
+  const panes: BookmarkPane[] = [];
+  for (const entry of value as unknown[]) {
+    if (!isRecord(entry)) return null;
+    const { title, url } = entry;
+    if (typeof title !== 'string' || typeof url !== 'string') return null;
+    panes.push({ title, url });
+  }
+  return panes;
+}
+
+/** A whole number above 0. */
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0;
+}
+
+/** undefined for what is neither a Space nor null. */
+function readSpace(value: unknown): BookmarksSpace | null | undefined {
+  if (value === null) return null;
+  if (!isRecord(value)) return undefined;
+  const { name, icon } = value;
+  return typeof name === 'string' && typeof icon === 'string' ? { name, icon } : undefined;
+}
+
 function readRow(value: unknown): BookmarkRow | null {
   if (!isRecord(value)) return null;
-  const { guid, parent, title, url, folder, expanded } = value;
+  const { guid, parent, title, url, folder, expanded, layout } = value;
+  const panes = readPanes(value['panes']);
   if (
+    !panes ||
     typeof guid !== 'string' ||
     typeof parent !== 'string' ||
     typeof title !== 'string' ||
     typeof url !== 'string' ||
     typeof folder !== 'boolean' ||
-    typeof expanded !== 'boolean'
+    typeof expanded !== 'boolean' ||
+    typeof layout !== 'string'
   ) {
     return null;
   }
-  return { guid, parent, title, url, folder, expanded };
+  return { guid, parent, title, url, folder, expanded, panes, layout };
 }
 
 /**
@@ -72,12 +122,19 @@ export function parseBookmarksMessage(raw: unknown): BookmarksClientMessage | nu
     return null;
   }
   if (!isRecord(value) || value['v'] !== BOOKMARKS_PROTOCOL_VERSION) return null;
-  if (value['type'] !== 'bookmarks_tree' || !Array.isArray(value['rows'])) return null;
+  if (value['type'] === 'bookmarks_icons') {
+    const { panel, epoch } = value;
+    return isCount(panel) && isCount(epoch) ? { type: 'bookmarks_icons', panel, epoch } : null;
+  }
+  const space = readSpace(value['space']);
+  if (value['type'] !== 'bookmarks_tree' || !Array.isArray(value['rows']) || space === undefined) {
+    return null;
+  }
   const rows: BookmarkRow[] = [];
   for (const entry of value['rows'] as unknown[]) {
     const row = readRow(entry);
     if (!row) return null;
     rows.push(row);
   }
-  return { type: 'bookmarks_tree', rows };
+  return { type: 'bookmarks_tree', rows, space };
 }

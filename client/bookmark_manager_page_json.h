@@ -4,6 +4,7 @@
 #ifndef CLIENT_BOOKMARK_MANAGER_PAGE_JSON_H_
 #define CLIENT_BOOKMARK_MANAGER_PAGE_JSON_H_
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -19,6 +20,15 @@ namespace phi_client {
 // The version every message of the channel carries ("v").
 inline constexpr int kBookmarkManagerPageProtocolVersion = 1;
 
+// A page of a split bookmark after the first.
+struct BookmarkManagerPane {
+  std::string title;  // As shown.
+  std::string url;
+
+  friend bool operator==(const BookmarkManagerPane&,
+                         const BookmarkManagerPane&) = default;
+};
+
 // One row of the page's tree.
 struct BookmarkManagerRow {
   std::string guid;
@@ -27,6 +37,24 @@ struct BookmarkManagerRow {
   std::string url;     // "" for a folder.
   bool folder = false;
   bool expanded = false;  // An open folder.
+  // A split bookmark's pages after the first, one to three; empty for every
+  // other row. The empty braces as in BookmarkNode (bookmark_store.h).
+  std::vector<BookmarkManagerPane>
+      panes{};  // NOLINT(readability-redundant-member-init)
+  // "vertical" (side by side) or "horizontal" (stacked); "" without panes.
+  std::string layout{};  // NOLINT(readability-redundant-member-init)
+
+  friend bool operator==(const BookmarkManagerRow&,
+                         const BookmarkManagerRow&) = default;
+};
+
+// The Space named beside the page's heading.
+struct BookmarkManagerSpace {
+  std::string name;
+  std::string icon;  // The stored icon value (ui/src/app/PhiIcon.tsx).
+
+  friend bool operator==(const BookmarkManagerSpace&,
+                         const BookmarkManagerSpace&) = default;
 };
 
 // The one message of the page, bookmarks_expand: open or close a folder.
@@ -41,8 +69,14 @@ struct BookmarkManagerPageMessage {
 std::optional<BookmarkManagerPageMessage> ParseBookmarkManagerPageMessage(
     std::string_view json);
 
-// The bookmarks_tree message for `rows`.
-std::string BookmarksTreeMessage(const std::vector<BookmarkManagerRow>& rows);
+// The bookmarks_tree message for `rows`; `space` nullopt names none.
+std::string BookmarksTreeMessage(
+    const std::vector<BookmarkManagerRow>& rows,
+    const std::optional<BookmarkManagerSpace>& space);
+
+// The bookmarks_icons message: the page asks for its row icons under `panel`
+// and, those it has not got yet, once more under a higher `epoch`.
+std::string BookmarksIconsMessage(int32_t panel, int epoch);
 
 }  // namespace phi_client
 

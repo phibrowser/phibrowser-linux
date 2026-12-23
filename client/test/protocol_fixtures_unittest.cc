@@ -4221,16 +4221,23 @@ TEST(DownloadsFixturesTest, TheClientMessagesAreTheFixtures) {
 // ---- Bookmarks page -------------------------------------------------------
 
 TEST(BookmarksFixturesTest, TheFixturesAreWrittenAndRead) {
-  EXPECT_EQ((std::set<std::string>{"tree"}),
+  EXPECT_EQ((std::set<std::string>{"icons", "tree"}),
             FixtureNames("client-to-bookmarks"));
   EXPECT_EQ((std::set<std::string>{"expand"}),
             FixtureNames("bookmarks-to-client"));
+  BookmarkManagerRow split{"b2", "", "Docs", "https://docs.example/"};
+  split.panes = {{"maps.example", "https://maps.example/"},
+                 {"Mail", "https://mail.example/"}};
+  split.layout = "horizontal";
   EXPECT_TRUE(
       JsonEq(LoadCompact("client-to-bookmarks", "tree"),
              BookmarksTreeMessage(
                  {{"f1", "", "Reading", "", true, true},
                   {"b1", "f1", "news.example", "https://news.example/today"},
-                  {"b2", "", "Docs", "https://docs.example/"}})));
+                  split},
+                 BookmarkManagerSpace{"Work", "emoji:1f4bc"})));
+  EXPECT_TRUE(JsonEq(LoadCompact("client-to-bookmarks", "icons"),
+                     BookmarksIconsMessage(7, 3)));
   const auto expand = ParseBookmarkManagerPageMessage(
       LoadCompact("bookmarks-to-client", "expand"));
   ASSERT_TRUE(expand.has_value());

@@ -1342,7 +1342,8 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
                                 window.presented);
   }
   // Every window's tabs, pinned and bookmark slices again, after a record
-  // changed (ShellFeatureHost::RefreshAllTabs).
+  // changed (ShellFeatureHost::RefreshAllTabs), and the open Bookmarks pages'
+  // trees.
   void RefreshTabsStates();
   // Tells `shell`'s page when its overlay or an extension's context menu
   // opened, and when neither is open any more.

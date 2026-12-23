@@ -5,4 +5,4 @@
 import bookmarks from '../../../i18n/en/bookmarks.json';
 import { makeI18n } from '../shared/i18n';
 
-export const { t } = makeI18n(bookmarks);
+export const { t, tn, formatCount } = makeI18n(bookmarks);

@@ -1,4 +1,10 @@
 {
   "bookmarkManager.tab.title": "Bookmarks",
-  "bookmarkManager.header.title": "Bookmarks"
+  "bookmarkManager.header.title": "Bookmarks",
+  "bookmarkManager.column.websiteTitle": "Website",
+  "bookmarkManager.column.addressTitle": "Address",
+  "bookmarkManager.emptyState.message": "No bookmarks in this Space",
+  "bookmarkManager.faviconPlaceholderAccessibilityLabel": "Website",
+  "bookmarkManager.folder.childCount.one": "{0} item",
+  "bookmarkManager.folder.childCount.other": "{0} items"
 }

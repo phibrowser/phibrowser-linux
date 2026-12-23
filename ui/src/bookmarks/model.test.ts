@@ -3,7 +3,7 @@
 
 import { expect, test } from 'vitest';
 import type { BookmarkRow } from '../bridge/bookmarks-protocol';
-import { visibleRows } from './model';
+import { lanesOf, shownAddress, visibleRows } from './model';
 
 const folder = (guid: string, parent: string, expanded: boolean): BookmarkRow => ({
   guid,
@@ -12,6 +12,8 @@ const folder = (guid: string, parent: string, expanded: boolean): BookmarkRow =>
   url: '',
   folder: true,
   expanded,
+  panes: [],
+  layout: '',
 });
 const page = (guid: string, parent: string): BookmarkRow => ({
   guid,
@@ -20,6 +22,8 @@ const page = (guid: string, parent: string): BookmarkRow => ({
   url: `https://${guid}.example/`,
   folder: false,
   expanded: false,
+  panes: [],
+  layout: '',
 });
 const shown = (rows: readonly BookmarkRow[]) =>
   visibleRows(rows).map(({ row, level }) => `${String(level)}:${row.guid}`);
@@ -47,4 +51,39 @@ test('each folder is followed by what is in it when siblings come together', () 
 test('no rows, and a row whose folder is not there', () => {
   expect(shown([])).toEqual([]);
   expect(shown([page('x', 'gone'), page('y', '')])).toEqual(['0:y']);
+});
+
+// Mac BookmarkManagerCellView.swift:424-425: bookmark.children.count.
+test('a folder counts what is directly in it, open or closed', () => {
+  const rows = [
+    folder('a', '', false),
+    folder('b', 'a', true),
+    page('x', 'b'),
+    page('y', 'b'),
+    page('z', 'a'),
+    folder('e', '', true),
+  ];
+  expect(visibleRows(rows).map((shownRow) => shownRow.childCount)).toEqual([2, 0]);
+});
+
+// Mac BookmarkManagerCellView.swift:215-222: at most four.
+test('a split bookmark has a lane for each page, any other row one', () => {
+  const pane = (title: string) => ({ title, url: `https://${title}.example/` });
+  expect(lanesOf(page('x', ''))).toEqual([{ title: 'x', url: 'https://x.example/' }]);
+  expect(lanesOf({ ...page('x', ''), panes: [pane('p'), pane('q')] })).toEqual([
+    pane('x'),
+    pane('p'),
+    pane('q'),
+  ]);
+  expect(
+    lanesOf({ ...page('x', ''), panes: ['p', 'q', 'r', 's'].map(pane) }).map((lane) => lane.title),
+  ).toEqual(['x', 'p', 'q', 'r']);
+});
+
+// Mac URLProcessor.swift:105-109.
+test('an internal address is shown as phi://, any other as it is', () => {
+  expect(shownAddress('chrome://settings/')).toBe('phi://settings/');
+  expect(shownAddress('chrome://newtab/')).toBe('phi://newtab/');
+  expect(shownAddress('about:blank')).toBe('about:blank');
+  expect(shownAddress('https://a.example/?u=chrome://x')).toBe('https://a.example/?u=chrome://x');
 });

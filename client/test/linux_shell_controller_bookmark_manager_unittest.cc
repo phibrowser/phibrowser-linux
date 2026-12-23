@@ -10,15 +10,20 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
 
+#include "base/json/json_reader.h"
+#include "base/values.h"
 #include "chrome/browser/phinomenon/phi_framework/phi_framework_api.h"
 #include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
 #include "client/bookmark_manager_page_json.h"
 #include "client/bookmark_store.h"
 #include "client/linux_shell_controller.h"
+#include "client/space_host.h"
+#include "client/space_model.h"
 #include "client/tab_state.h"
 #include "client/test/fake_bookmark_store.h"
 #include "client/test/fake_command_host.h"
@@ -41,7 +46,8 @@ constexpr int64_t kBrowser = 100;
 constexpr int64_t kOtherSpaceBrowser = 200;
 constexpr int64_t kIncognito = 300;
 constexpr char kBookmarks[] = "chrome://bookmarks/";
-constexpr char kEmptyTree[] = R"({"v":1,"type":"bookmarks_tree","rows":[]})";
+constexpr char kEmptyTree[] =
+    R"({"v":1,"type":"bookmarks_tree","rows":[],"space":null})";
 
 // Tabs 1-3 of ThreeTabs with tab 1, the active one, at `url`.
 TabsSnapshot Tabs(const std::string& url) {
@@ -58,12 +64,25 @@ constexpr char kOpenF1[] =
 constexpr char kOpenF2[] =
     R"({"v":1,"type":"bookmarks_expand","guid":"f2","expanded":true})";
 
-// The bookmarks_tree message of one folder.
+// The Space of `id` as StyledSpace makes it.
+BookmarkManagerSpace SpaceOf(const char* id) {
+  const SpaceInfo space = StyledSpace(id);
+  return {space.name, space.icon};
+}
+
+// The bookmarks_tree message of one folder in the Space `space`, one of two.
 std::string TreeOf(const std::string& guid,
                    const std::string& title,
-                   bool expanded) {
-  return BookmarksTreeMessage({{guid, "", title, "", true, expanded}});
+                   bool expanded,
+                   const char* space = "default-space") {
+  return BookmarksTreeMessage({{guid, "", title, "", true, expanded}},
+                              SpaceOf(space));
 }
+
+// The sidebar's messages (protocol/README.md).
+constexpr char kSidebarClickF1[] = R"({"v":1,"type":"bm_click","guid":"f1"})";
+constexpr char kSidebarRenameF1[] =
+    R"({"v":1,"type":"bm_rename","guid":"f1","text":"Reading"})";
 
 // Remembers whose tree was asked for last.
 class AskedBookmarkStore : public FakeBookmarkStore {
@@ -81,6 +100,14 @@ class AskedSpaceSource : public FakeSpaceSource {
   BookmarkStore* Bookmarks() override { return without ? nullptr : &store; }
   AskedBookmarkStore store;
   bool without = false;
+};
+
+class IconSink : public phi_framework::PhiStringSink {
+ public:
+  void Append(const char* data, size_t size) override {
+    text.append(data, size);
+  }
+  std::string text;
 };
 
 class BookmarkManagerControllerTest : public testing::Test {
@@ -148,6 +175,34 @@ class BookmarkManagerControllerTest : public testing::Test {
     }
     return posted;
   }
+  // Posted() of one message type.
+  std::vector<std::string> PostedOf(int32_t panel, const char* type) const {
+    std::vector<std::string> posted = Posted(panel);
+    std::erase_if(posted, [type](const std::string& json) {
+      const std::optional<base::Value> value =
+          base::JSONReader::Read(json, base::JSON_PARSE_RFC);
+      const std::string* found = value && value->is_dict()
+                                     ? value->GetDict().FindString("type")
+                                     : nullptr;
+      return !found || *found != type;
+    });
+    return posted;
+  }
+  std::vector<std::string> Trees(int32_t panel) const {
+    return PostedOf(panel, "bookmarks_tree");
+  }
+  std::vector<std::string> Icons(int32_t panel) const {
+    return PostedOf(panel, "bookmarks_icons");
+  }
+  void Sidebar(const std::string& json) {
+    controller_.OnShellPageMessage(shell_, json.c_str());
+    host_.RunTasks();
+  }
+  void Changed(int64_t window, WindowChangeReason reason) {
+    ViewOf view(window, tabs_.windows[window]);
+    controller_.OnWindowChanged(view.view, reason);
+    host_.RunTasks();
+  }
   std::string S() const { return std::to_string(shell_); }
   // How often the window's shell page was sent its bookmark rows.
   size_t SidebarSent() const {
@@ -175,10 +230,10 @@ TEST_F(BookmarkManagerControllerTest, ABookmarksTabShowsItsSpacesTree) {
   Start();
   ASSERT_EQ(host_.page_panel_log.size(), 2u);
   EXPECT_EQ(host_.page_panel_log[0], "create:" + S() + ":bookmarks.html:1");
-  EXPECT_TRUE(Posted(1).empty());
+  EXPECT_TRUE(Trees(1).empty());
   source_.store.asked.clear();
   Ready(1);
-  EXPECT_TRUE(SameMessages(Log{TreeOf("f1", "Home", false)}, Posted(1)));
+  EXPECT_TRUE(SameMessages(Log{TreeOf("f1", "Home", false)}, Trees(1)));
   EXPECT_EQ(source_.store.asked, "Default|default-space");
 }
 
@@ -192,10 +247,10 @@ TEST_F(BookmarkManagerControllerTest, ThePageKeepsItsTabsSpace) {
   }
   ShowS2(other);
   Ready(1);
-  EXPECT_TRUE(SameMessages(Log{TreeOf("f1", "Home", false)}, Posted(1)));
+  EXPECT_TRUE(SameMessages(Log{TreeOf("f1", "Home", false)}, Trees(1)));
   source_.store.asked.clear();
   Ready(2);
-  EXPECT_TRUE(SameMessages(Log{TreeOf("f2", "Work", false)}, Posted(2)));
+  EXPECT_TRUE(SameMessages(Log{TreeOf("f2", "Work", false, "s2")}, Trees(2)));
   EXPECT_EQ(source_.store.asked, "Profile 2|s2");
 }
 
@@ -210,9 +265,9 @@ TEST_F(BookmarkManagerControllerTest, AMovedTabShowsItsNewSpacesTree) {
   EXPECT_EQ(host_.page_panel_log.back().rfind("show:", 0), 0u)
       << host_.page_panel_log.back();
   Ready(1);
-  EXPECT_TRUE(Posted(1).empty());
+  EXPECT_TRUE(Trees(1).empty());
   Ready(2);
-  EXPECT_TRUE(SameMessages(Log{TreeOf("f2", "Work", false)}, Posted(2)));
+  EXPECT_TRUE(SameMessages(Log{TreeOf("f2", "Work", false, "s2")}, Trees(2)));
 }
 
 TEST_F(BookmarkManagerControllerTest, AFolderOpenedInThePageOpensInTheSidebar) {
@@ -224,11 +279,11 @@ TEST_F(BookmarkManagerControllerTest, AFolderOpenedInThePageOpensInTheSidebar) {
   EXPECT_GT(SidebarSent(), before);
   EXPECT_TRUE(SameMessages(
       (Log{TreeOf("f1", "Home", false), TreeOf("f1", "Home", true)}),
-      Posted(1)));
+      Trees(1)));
   Ready(1);
-  ASSERT_EQ(Posted(1).size(), 3u);
+  ASSERT_EQ(Trees(1).size(), 3u);
   EXPECT_TRUE(
-      SameMessages(Log{TreeOf("f1", "Home", true)}, Log{Posted(1).back()}));
+      SameMessages(Log{TreeOf("f1", "Home", true)}, Log{Trees(1).back()}));
 }
 
 TEST_F(BookmarkManagerControllerTest, AnotherSpacesFolderIsNotOpened) {
@@ -245,21 +300,23 @@ TEST_F(BookmarkManagerControllerTest, WithoutAStoreTheTreeIsEmpty) {
   Start();
   Ready(1);
   Send(1, kOpenF1);
-  EXPECT_TRUE(SameMessages((Log{kEmptyTree, kEmptyTree}), Posted(1)));
+  EXPECT_TRUE(SameMessages(
+      Log{BookmarksTreeMessage({}, SpaceOf("default-space"))}, Trees(1)));
 }
 
 TEST_F(BookmarkManagerControllerTest, AStoreThatIsNotOpenGivesAnEmptyTree) {
   Start();
   source_.store.usable = false;
   Ready(1);
-  EXPECT_TRUE(SameMessages(Log{kEmptyTree}, Posted(1)));
+  EXPECT_TRUE(SameMessages(
+      Log{BookmarksTreeMessage({}, SpaceOf("default-space"))}, Trees(1)));
 }
 
 // A client with no Spaces: the tab's Browser is in none.
 TEST_F(BookmarkManagerControllerTest, ATabInNoSpaceGivesAnEmptyTree) {
   Start(Tabs(kBookmarks), /*with_spaces=*/false);
   Ready(1);
-  EXPECT_TRUE(SameMessages(Log{kEmptyTree}, Posted(1)));
+  EXPECT_TRUE(SameMessages(Log{kEmptyTree}, Trees(1)));
 }
 
 TEST_F(BookmarkManagerControllerTest, AfterThePanelIsGoneNothingIsSent) {
@@ -270,7 +327,111 @@ TEST_F(BookmarkManagerControllerTest, AfterThePanelIsGoneNothingIsSent) {
   Ready(1);
   Send(1, kOpenF1);
   EXPECT_TRUE(source_.store.expanded.empty());
-  EXPECT_EQ(Posted(1).size(), 1u);
+  EXPECT_EQ(Trees(1).size(), 1u);
+}
+
+// Mac BookmarkManagerViewController.swift:472-477. What is done in the
+// sidebar and what the store reports by itself both show at once.
+TEST_F(BookmarkManagerControllerTest, AChangeInTheSidebarShowsInTheOpenPage) {
+  Start();
+  Ready(1);
+  host_.panel_log.clear();
+  Sidebar(kSidebarClickF1);
+  EXPECT_TRUE(SameMessages(Log{TreeOf("f1", "Home", true)}, Trees(1)));
+  Sidebar(kSidebarRenameF1);
+  EXPECT_TRUE(SameMessages(
+      (Log{TreeOf("f1", "Home", true), TreeOf("f1", "Reading", true)}),
+      Trees(1)));
+  host_.panel_log.clear();
+  source_.store.Tree("default-space").clear();
+  StoreChange change;
+  change.bookmarks = true;
+  source_.FireStoreChanged(change);
+  host_.RunTasks();
+  EXPECT_TRUE(SameMessages(
+      Log{BookmarksTreeMessage({}, SpaceOf("default-space"))}, Trees(1)));
+}
+
+TEST_F(BookmarkManagerControllerTest, ARefreshThatChangesNoBookmarkIsSilent) {
+  Start();
+  Ready(1);
+  host_.panel_log.clear();
+  TabsSnapshot tabs = Tabs(kBookmarks);
+  tabs.items[1].title = "Another title";
+  Change(kBrowser, tabs);
+  StoreChange change;
+  change.pins = true;
+  source_.FireStoreChanged(change);
+  change.spaces = true;
+  source_.FireStoreChanged(change);
+  // Another Space's bookmarks are not this page's.
+  source_.store.Tree("s2").clear();
+  change.bookmarks = true;
+  source_.FireStoreChanged(change);
+  host_.RunTasks();
+  EXPECT_TRUE(Trees(1).empty());
+}
+
+// Mac BookmarkManagerViewController.swift:489-502.
+TEST_F(BookmarkManagerControllerTest, TheSpaceIsNamedWhenThereAreTwo) {
+  source_.spaces.pop_back();
+  Start();
+  Ready(1);
+  EXPECT_TRUE(SameMessages(
+      Log{BookmarksTreeMessage({{"f1", "", "Home", "", true}}, std::nullopt)},
+      Trees(1)));
+  StoreChange change;
+  change.spaces = true;
+  host_.panel_log.clear();
+  source_.spaces.push_back(StyledSpace("s2", "Profile 2"));
+  source_.FireStoreChanged(change);
+  host_.RunTasks();
+  EXPECT_TRUE(SameMessages(Log{TreeOf("f1", "Home", false)}, Trees(1)));
+  host_.panel_log.clear();
+  source_.spaces[0].name = "Private";
+  source_.FireStoreChanged(change);
+  host_.RunTasks();
+  BookmarkManagerSpace renamed = SpaceOf("default-space");
+  renamed.name = "Private";
+  EXPECT_TRUE(SameMessages(
+      Log{BookmarksTreeMessage({{"f1", "", "Home", "", true}}, renamed)},
+      Trees(1)));
+}
+
+// As the History page's icons: the page asks again when one may have come.
+TEST_F(BookmarkManagerControllerTest, AnArrivedFaviconReachesItsBrowsersPages) {
+  Start();
+  TabsSnapshot other = Tabs(kBookmarks);
+  for (TabItem& item : other.items) {
+    item.id += 10;
+  }
+  ShowS2(other);
+  Ready(1);
+  Ready(2);
+  host_.panel_log.clear();
+  Changed(kBrowser, WindowChangeReason::kFaviconReady);
+  EXPECT_EQ(Icons(1).size(), 1u);
+  EXPECT_TRUE(Icons(2).empty());
+  Changed(kOtherSpaceBrowser, WindowChangeReason::kBulk);
+  EXPECT_EQ(Icons(1).size(), 1u);
+  EXPECT_EQ(Icons(2).size(), 1u);
+  Changed(kBrowser, WindowChangeReason::kTabs);
+  EXPECT_EQ(Icons(1).size(), 1u);
+}
+
+// The icon is of the Bookmarks tab's own Browser.
+TEST_F(BookmarkManagerControllerTest, ItsPanelNamesTheRowsIcons) {
+  Start();
+  tabs_.url_favicons["https://a.example/p?q=1"] = SolidFavicon(16, 8, 10);
+  tabs_.calls.clear();
+  IconSink sink;
+  bool found = false;
+  controller_.GetShellResource(
+      "/historyicon/1/3/https%3A%2F%2Fa.example%2Fp%3Fq%3D1.png", &sink,
+      &found);
+  EXPECT_TRUE(found);
+  EXPECT_FALSE(sink.text.empty());
+  EXPECT_EQ(tabs_.CountCalls("favurl 100 https://a.example/p?q=1"), 1);
 }
 
 // The row's name (Mac BookmarkManagerRoute.swift:15-19).
@@ -318,6 +479,34 @@ TEST_F(BookmarkManagerIncognitoSpaceTest, AnIncognitoSpaceHasNoBookmarksMenu) {
   const size_t calls = commands_.calls.size();
   ChooseIn(first_, "app_manage_bookmarks");
   EXPECT_EQ(commands_.calls.size(), calls);
+}
+
+// Mac BookmarkManagerViewController.swift:490-492: they do not count.
+TEST_F(BookmarkManagerIncognitoSpaceTest, AnIncognitoSpaceIsNoSecondSpace) {
+  source_.spaces.resize(1);
+  host_.page_panel_ready = true;
+  Start();
+  TabsSnapshot bookmarks = Tabs(kBookmarks);
+  tabs_.windows[100] = bookmarks;
+  ViewOf view(100, bookmarks);
+  controller_.OnWindowChanged(view.view, WindowChangeReason::kTabs);
+  host_.RunTasks();
+  controller_.OnPagePanelReady(first_, 1);
+  NewIncognitoSpace(first_, 100);
+  Arrives(200);
+  ASSERT_EQ(PresentedIn(first_), 200);
+  // The page loads again while the Incognito Space is there.
+  controller_.OnPagePanelReady(first_, 1);
+  host_.RunTasks();
+  std::vector<std::string> trees;
+  for (const std::string& line : host_.panel_log) {
+    if (const size_t at = line.find("{\"");
+        at != std::string::npos &&
+        line.find("bookmarks_tree") != std::string::npos) {
+      trees.push_back(line.substr(at));
+    }
+  }
+  EXPECT_TRUE(SameMessages({kEmptyTree, kEmptyTree}, trees));
 }
 
 TEST_F(BookmarkManagerIncognitoSpaceTest, AnIncognitoSpaceShowsNoPage) {

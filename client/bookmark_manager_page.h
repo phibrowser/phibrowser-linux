@@ -7,11 +7,13 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "client/bookmark_manager_page_json.h"
 #include "client/bookmark_store.h"
 
 namespace phi_client {
@@ -25,18 +27,23 @@ class BookmarkManagerHost {
   // BookmarkManagementScope.swift:24-30), parents before their children and
   // siblings in order; none without a usable store or a known Space.
   virtual std::vector<BookmarkNode> Nodes(int32_t panel) = 0;
+  // That Space's name and icon while the page shows them beside its heading:
+  // with more than one Space that is neither incognito nor an agent's (Mac
+  // BookmarkManagerViewController.swift:489-502). nullopt otherwise.
+  virtual std::optional<BookmarkManagerSpace> Space(int32_t panel) = 0;
   // The folders that are open in the sidebar, of every Space.
   virtual std::set<std::string> ExpandedFolders() = 0;
   virtual bool SetFolderExpanded(const std::string& guid, bool expanded) = 0;
   // A folder was opened or closed in a page: the sidebar shows it too (Mac
-  // BookmarkManagerViewController.swift:1558-1564, one state for both).
+  // BookmarkManagerViewController.swift:1558-1564, one state for both). The
+  // host calls OnBookmarksChanged, which answers the page.
   virtual void OnFoldersChanged() = 0;
 };
 
 // The client's half of the Bookmarks page (chrome://phi-shell/bookmarks.html):
-// the channel between each open page and the bookmarks of its tab's Space. It
-// keeps no copy of a tree: a page asks, the store answers. A page panel's id
-// names its page.
+// the channel between each open page and the bookmarks of its tab's Space. Of
+// each page it keeps the tree sent last, to send only what differs from it. A
+// page panel's id names its page.
 class BookmarkManagerPages {
  public:
   using Post = std::function<void(const std::string& json)>;
@@ -53,17 +60,41 @@ class BookmarkManagerPages {
   bool HasPage(int32_t panel) const { return pages_.contains(panel); }
 
   // The page said chrome.send('ready') (again after a reload): it is sent
-  // the tree.
+  // where its icons are and the tree.
   void OnPageReady(int32_t panel);
+  // The bookmarks, the open folders or the Spaces may have changed (Mac
+  // BookmarkManagerViewController.swift:464-477): each ready page whose tree
+  // is another one now is sent it. Asks the host nothing without a ready page.
+  void OnBookmarksChanged();
+  // A favicon may have arrived in the Browser of `panel`'s tab: its page asks
+  // again for the icons it has not got.
+  void OnIconsReady(int32_t panel);
   // A message the page sent (chrome.send('phi', [json])). What is not one of
   // the page's messages is dropped.
   void OnPageMessage(int32_t panel, std::string_view json);
 
  private:
+  struct Tree {
+    std::vector<BookmarkManagerRow> rows;
+    std::optional<BookmarkManagerSpace> space;
+
+    friend bool operator==(const Tree&, const Tree&) = default;
+  };
+  struct Page {
+    Post post;
+    bool ready = false;
+    // Raised with every bookmarks_icons.
+    int icon_epoch = 0;
+    // The tree the page shows; nullopt before the first.
+    std::optional<Tree> sent;
+  };
+
+  Tree TreeOf(int32_t panel);
+  // Sends a ready page its tree when it is not the one it shows.
   void PostTree(int32_t panel);
 
   BookmarkManagerHost* const host_;
-  std::map<int32_t, Post> pages_;
+  std::map<int32_t, Page> pages_;
 };
 
 // The title a row shows (Mac BookmarkManagerCellView.swift:403-412): the

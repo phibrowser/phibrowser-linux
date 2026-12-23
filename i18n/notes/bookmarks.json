@@ -1,4 +1,10 @@
 {
   "bookmarkManager.tab.title": "Mac key; BookmarkManagerRoute.swift:15-19. The page's document title; the tab's own title is the same text in client.json.",
-  "bookmarkManager.header.title": "Mac key; BookmarkManagerViewController.swift:202-206. The heading of the page."
+  "bookmarkManager.header.title": "Mac key; BookmarkManagerViewController.swift:202-206. The heading of the page.",
+  "bookmarkManager.column.websiteTitle": "Mac key; BookmarkManagerViewController.swift:392-397. The head of the column with a row's icon and name.",
+  "bookmarkManager.column.addressTitle": "Mac key; BookmarkManagerViewController.swift:403-408. The head of the column with a bookmark's address or a folder's number of items.",
+  "bookmarkManager.emptyState.message": "Mac key; BookmarkManagerViewController.swift:562-567. In the middle of the page when the Space has no bookmark.",
+  "bookmarkManager.faviconPlaceholderAccessibilityLabel": "Mac key; BookmarkManagerCellView.swift:440-447. Read out for the globe that stands for a page's icon until it is there.",
+  "bookmarkManager.folder.childCount.one": "Mac bookmarkManager.folder.singleChildCount (\"1 item\"), BookmarkManagerCellView.swift:424-431. {0}: the number of rows directly in the folder.",
+  "bookmarkManager.folder.childCount.other": "Mac bookmarkManager.folder.multipleChildCount (\"%d items\"), BookmarkManagerCellView.swift:432-437. {0}: the number of rows directly in the folder, with a thousands separator; also for 0."
 }

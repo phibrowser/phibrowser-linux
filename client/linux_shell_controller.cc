@@ -41,6 +41,7 @@
 #include "client/agent_spaces_ui.h"
 #include "client/archive_pages.h"
 #include "client/bookmark_manager_page.h"
+#include "client/bookmark_manager_page_json.h"
 #include "client/bookmark_store.h"
 #include "client/command_host.h"
 #include "client/extension_list.h"
@@ -1179,13 +1180,17 @@ class LinuxShellController::BookmarkManagerLink final
   explicit BookmarkManagerLink(LinuxShellController* controller)
       : controller_(controller) {}
   std::vector<BookmarkNode> Nodes(int32_t panel) override {
-    const auto tab = controller_->history_tab_pages_->TabOfPanel(panel);
-    const SpaceModel& spaces = controller_->space_model_;
-    const SpaceInfo* const space =
-        tab ? spaces.Find(spaces.SpaceOfWindow(tab->window)) : nullptr;
+    const SpaceInfo* const space = SpaceOf(panel);
     BookmarkStore* const store = Store();
     return space && store ? store->Nodes(space->profile_id, space->id)
                           : std::vector<BookmarkNode>();
+  }
+  std::optional<BookmarkManagerSpace> Space(int32_t panel) override {
+    const SpaceInfo* const space = SpaceOf(panel);
+    if (!space || StoredSpaceCount(controller_->space_model_.spaces()) < 2) {
+      return std::nullopt;
+    }
+    return BookmarkManagerSpace{space->name, space->icon};
   }
   std::set<std::string> ExpandedFolders() override {
     BookmarkStore* const store = Store();
@@ -1198,6 +1203,12 @@ class LinuxShellController::BookmarkManagerLink final
   void OnFoldersChanged() override { controller_->RefreshTabsStates(); }
 
  private:
+  // The Space the tab of `panel` is in now, null for none.
+  const SpaceInfo* SpaceOf(int32_t panel) const {
+    const auto tab = controller_->history_tab_pages_->TabOfPanel(panel);
+    const SpaceModel& spaces = controller_->space_model_;
+    return tab ? spaces.Find(spaces.SpaceOfWindow(tab->window)) : nullptr;
+  }
   // The open store, null for none.
   BookmarkStore* Store() const {
     BookmarkStore* const store = controller_->AgentBookmarkStore();
@@ -8175,11 +8186,12 @@ void LinuxShellController::OnWindowChanged(
   if (reason == phi_framework::WindowChangeReason::kFaviconReady ||
       reason == phi_framework::WindowChangeReason::kBulk) {
     pinned_bookmarks_.OnFaviconReady();
-    // This Browser's History pages ask again for the rows still
-    // without an icon (HistoryPages knows its own panels only).
-    if (history_pages_) {
-      for (const int32_t panel :
-           history_tab_pages_->PanelsOf(snapshot.window.value)) {
+    // This Browser's History and Bookmarks pages ask again for the rows still
+    // without an icon (each channel knows its own panels only).
+    for (const int32_t panel :
+         history_tab_pages_->PanelsOf(snapshot.window.value)) {
+      bookmark_manager_pages_->OnIconsReady(panel);
+      if (history_pages_) {
         history_pages_->OnIconsReady(panel);
       }
     }
@@ -8675,6 +8687,9 @@ void LinuxShellController::RefreshTabsStates() {
       SendTabsState(*window);
     }
   }
+  // The open Bookmarks pages follow the same changes (Mac
+  // BookmarkManagerViewController.swift:464-477).
+  bookmark_manager_pages_->OnBookmarksChanged();
 }
 
 namespace {
@@ -9302,10 +9317,11 @@ void LinuxShellController::ServePageIcon(std::string_view path,
 void LinuxShellController::ServeHistoryIcon(std::string_view path,
                                             phi_framework::PhiStringSink* body,
                                             bool* found) {
-  // "<panel>/<epoch>/<url>.png": the History page's own panel, which
-  // it learnt in history_icons, so the icon is of its tab's Browser's
-  // profile, as Mac asks with the row's profile
-  // (ChromiumHistoryProvider.swift:214-223), whatever the window presents.
+  // "<panel>/<epoch>/<url>.png": the History or Bookmarks page's own panel,
+  // which it learnt in history_icons or bookmarks_icons, so the icon is of
+  // its tab's Browser's profile, as Mac asks with the row's profile
+  // (ChromiumHistoryProvider.swift:214-223, BookmarkManagerCellView.swift:
+  // 304-308), whatever the window presents.
   int64_t panel = 0;
   std::string url;
   if (!ReadUrlIconPath(path, &panel, &url) ||
