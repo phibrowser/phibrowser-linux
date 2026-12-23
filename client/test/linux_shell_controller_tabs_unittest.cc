@@ -1049,6 +1049,116 @@ TEST_F(TabsControllerTest, AMoveToTheEndOfAListOfItselfDoesNothing) {
   EXPECT_TRUE(backend_.calls.empty());
 }
 
+// Drops into a tab group: A, the group g1 (F, G), B, J, the group g2 (K and L,
+// a split) and D, in strip order.
+TabsSnapshot GroupDrops() {
+  TabsSnapshot snapshot;
+  snapshot.items = {
+      Tab(201, "A", "https://a/", true), Tab(202, "F", "https://f/"),
+      Tab(203, "G", "https://g/"),       Tab(204, "B", "https://b/"),
+      Tab(205, "J", "https://j/"),       Tab(206, "K", "https://k/"),
+      Tab(207, "L", "https://l/"),       Tab(208, "D", "https://d/")};
+  snapshot.items[1].group_id = "g1";
+  snapshot.items[2].group_id = "g1";
+  snapshot.items[5].group_id = "g2";
+  snapshot.items[6].group_id = "g2";
+  snapshot.items[5].split_id = "s2";
+  snapshot.items[6].split_id = "s2";
+  TabSplit split;
+  split.id = "s2";
+  split.tabs = {206, 207};
+  snapshot.splits = {split};
+  return snapshot;
+}
+
+std::string MoveInto(int32_t id, int32_t before, const std::string& group) {
+  return R"({"v":1,"type":"tab_move","id":)" + std::to_string(id) +
+         R"(,"before":)" + std::to_string(before) + R"(,"group":")" + group +
+         "\"}";
+}
+
+// One anchored move that names the group moves the tab and makes it a member
+// (Mac SidebarTabListViewController.swift:5976-6043 moves, leaves, joins).
+TEST_F(TabsControllerTest, AMoveIntoAGroupGoesBeforeTheMemberTheDropNamed) {
+  const ShellId shell = OpenWithTwoTabs(GroupDrops());
+  const std::string w = std::to_string(kWindow);
+  Send(shell, MoveInto(201, 203, "g1"));
+  Send(shell, MoveInto(204, 202, "g1"));
+  Send(shell, MoveInto(201, 202, "g1"));  // Right above it: joins in place.
+  Send(shell, MoveInto(203, 202, "g1"));  // A member, inside its own group.
+  Send(shell, MoveInto(205, 203, "g1"));  // From further down the list.
+  Send(shell, MoveInto(202, 206, "g2"));  // From one group into another.
+  Send(shell, MoveInto(201, 206, "g2"));  // Before a split's first pane.
+  const std::vector<std::string> expected = {
+      "before " + w + " 201 203 g1", "before " + w + " 204 202 g1",
+      "before " + w + " 201 202 g1", "before " + w + " 203 202 g1",
+      "before " + w + " 205 203 g1", "before " + w + " 202 206 g2",
+      "before " + w + " 201 206 g2"};
+  EXPECT_EQ(expected, backend_.calls);
+}
+
+// 0 with a group is the place after its last member, inside it (Mac
+// TabGroupCellView.swift:1817-1826).
+TEST_F(TabsControllerTest, AMoveIntoAGroupWithoutAnAnchorGoesAfterItsLastTab) {
+  const ShellId shell = OpenWithTwoTabs(GroupDrops());
+  const std::string w = std::to_string(kWindow);
+  Send(shell, MoveInto(201, 0, "g1"));
+  Send(shell, MoveInto(204, 0, "g1"));  // Right below it: joins in place.
+  Send(shell, MoveInto(202, 0, "g1"));
+  Send(shell, MoveInto(201, 0, "g2"));
+  const std::vector<std::string> expected = {
+      "after " + w + " 201 203 g1", "after " + w + " 204 203 g1",
+      "after " + w + " 202 203 g1", "after " + w + " 201 207 g2"};
+  EXPECT_EQ(expected, backend_.calls);
+}
+
+// Mac SidebarGroupDropResolver.swift:170-201: the same place in the same
+// group is no move.
+TEST_F(TabsControllerTest, AMoveIntoAGroupThatChangesNothingDoesNothing) {
+  const ShellId shell = OpenWithTwoTabs(GroupDrops());
+  Send(shell, MoveInto(202, 202, "g1"));
+  Send(shell, MoveInto(202, 203, "g1"));
+  Send(shell, MoveInto(203, 203, "g1"));
+  Send(shell, MoveInto(203, 0, "g1"));
+  EXPECT_TRUE(backend_.calls.empty());
+}
+
+TEST_F(TabsControllerTest, TheOnlyTabOfAGroupDoesNotMoveInIt) {
+  TabsSnapshot snapshot = GroupDrops();
+  snapshot.items.erase(snapshot.items.begin() + 2);
+  const ShellId shell = OpenWithTwoTabs(snapshot);
+  Send(shell, MoveInto(202, 0, "g1"));
+  Send(shell, MoveInto(202, 202, "g1"));
+  EXPECT_TRUE(backend_.calls.empty());
+}
+
+TEST_F(TabsControllerTest, AMoveIntoAGroupTheListDoesNotAllowDoesNothing) {
+  const ShellId shell = OpenWithTwoTabs(GroupDrops());
+  Send(shell, MoveInto(201, 204, "g1"));  // The anchor is in no group.
+  Send(shell, MoveInto(201, 206, "g1"));  // The anchor is in another group.
+  Send(shell, MoveInto(201, 207, "g2"));  // Between the panes of a split.
+  Send(shell, MoveInto(201, 202, "gx"));  // No such group.
+  Send(shell, MoveInto(201, 0, "gx"));
+  Send(shell, MoveInto(206, 202, "g1"));  // A pane.
+  Send(shell, MoveInto(206, 0, "g1"));
+  Send(shell, MoveInto(999, 202, "g1"));  // Not listed.
+  Send(shell, MoveInto(999, 0, "g1"));
+  Send(shell, MoveInto(201, 999, "g1"));  // The anchor is not listed.
+  EXPECT_TRUE(backend_.calls.empty());
+}
+
+// The page's list may be older than the client's: the named member has left
+// the group meanwhile.
+TEST_F(TabsControllerTest, AMoveBeforeATabThatHasLeftTheGroupDoesNothing) {
+  const ShellId shell = OpenWithTwoTabs(GroupDrops());
+  TabsSnapshot left = GroupDrops();
+  left.items[2].group_id = "";
+  Change(kWindow, left, WindowChangeReason::kTabs);
+  backend_.calls.clear();
+  Send(shell, MoveInto(201, 203, "g1"));
+  EXPECT_TRUE(backend_.calls.empty());
+}
+
 TEST_F(TabsControllerTest, ActionsWithoutAPresentedInstanceDoNothing) {
   const ShellId shell = Open();
   Send(shell, Action("tab_new"));

@@ -1130,6 +1130,28 @@ TEST_F(PageActionTest, TabMoveNeedsAPlainNonNegativeBefore) {
   ExpectRejected(R"({"v":1,"type":"tab_move","id":101,"before":2147483648})");
 }
 
+// The tab group the dragged tab is to stand in, where the drop names one.
+TEST_F(PageActionTest, TabMoveMayNameTheGroupTheTabGoesInto) {
+  ASSERT_TRUE(
+      Parse(R"({"v":1,"type":"tab_move","id":101,"before":0,"group":"g1"})"));
+  EXPECT_EQ(PageActionKind::kTabMove, action_.kind);
+  EXPECT_EQ(101, action_.id);
+  EXPECT_EQ(0, action_.before);
+  EXPECT_EQ("g1", action_.group);
+  ASSERT_TRUE(Parse(R"({"v":1,"type":"tab_move","id":101,"before":102})"));
+  EXPECT_EQ("", action_.group);
+}
+
+// Read as no group, such a message would take the tab out of its group.
+TEST_F(PageActionTest, TabMoveIsRefusedWithAGroupThatIsNoName) {
+  ExpectRejected(
+      R"({"v":1,"type":"tab_move","id":101,"before":102,"group":""})");
+  ExpectRejected(
+      R"({"v":1,"type":"tab_move","id":101,"before":102,"group":5})");
+  ExpectRejected(
+      R"({"v":1,"type":"tab_move","id":101,"before":102,"group":null})");
+}
+
 // A drag in the Space strip: the Space and the one it is to stand before, ""
 // for after the last one (protocol/README.md, "Slice spaces").
 TEST_F(PageActionTest, SpaceMoveCarriesTheSpaceAndTheOneItGoesBefore) {

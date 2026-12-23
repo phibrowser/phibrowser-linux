@@ -8,8 +8,10 @@ import { dropSlot, type DropLayout, type DropTarget, type DropUnit } from './tab
  * Layouts in the list's coordinates, each box a row's margin box (the 32 px
  * pill and its 2 px margins: a pitch of 36, shell.css). Where a drop lands:
  * Mac SidebarGroupDropResolver.swift:146-155 (an ungrouped tab row by
- * halves), :170-200 (the dragged tab's own slot), :263-281 (a group header's
- * upper half: before the group), SidebarTabListViewController.swift:
+ * halves), :170-201 (the dragged tab's own slot), :263-281 (a group header by
+ * halves: before the group, its first member), TabGroupCellView.swift:1794-1826
+ * (a member by halves, after the last one inside the group),
+ * SidebarTabListViewController.swift:
  * 2093-2114 (past the last row: the end), :3496-3544 (a split row by halves,
  * never between its panes), :55-70 with :1874-1880 (the New Tab row: the tab
  * slot next to it).
@@ -17,6 +19,14 @@ import { dropSlot, type DropLayout, type DropTarget, type DropUnit } from './tab
 
 function unit(first: number, top: number, bottom = top + 36): DropUnit {
   return { first, top, bottom };
+}
+
+function group(id: string, first: number, top: number, bottom: number): DropUnit {
+  return { first, group: id, top, bottom };
+}
+
+function member(tab: number, index: number, top: number): DropTarget {
+  return { kind: 'group-member', unit: index, tab, top, bottom: top + 36 };
 }
 
 function target(kind: DropTarget['kind'], index: number, top: number, bottom = top + 36) {
@@ -40,13 +50,19 @@ const FOUR: DropLayout = {
  * collapsed group H (106).
  */
 const MIXED: DropLayout = {
-  units: [unit(101, 0), unit(102, 36), unit(103, 72, 180), unit(105, 180), unit(106, 216)],
+  units: [
+    unit(101, 0),
+    unit(102, 36),
+    group('g', 103, 72, 180),
+    unit(105, 180),
+    group('h', 106, 216, 252),
+  ],
   targets: [
     target('tab', 0, 0),
     target('split', 1, 36),
     target('group-header', 2, 72),
-    target('group-member', 2, 108),
-    target('group-member', 2, 144),
+    member(103, 2, 108),
+    member(104, 2, 144),
     target('tab', 3, 180),
     target('group-header', 4, 216),
   ],
@@ -121,10 +137,9 @@ describe('where a dragged tab lands', () => {
     ['the upper half of the header of the group below it', MIXED, 220, 105],
     ['the New Tab row at the bottom, dragging the last tab', FOUR, 150, 104],
     ['the New Tab row at the top, dragging the first tab', TOP, 110, 101],
-    // Not a place for this drag: a group header's lower half and a member
-    // would join the group (Mac SidebarGroupDropResolver.swift:263-281,
-    // :307-325; no tab joins a group by a drag here), the
-    // bookmark section would make a bookmark.
+    // Not a place for a drag that joins no group (a split row's): a group
+    // header's lower half and a member. The bookmark section would make a
+    // bookmark.
     ["a group header's lower half", MIXED, 100, 105],
     ['a group member, upper half', MIXED, 110, 105],
     ['a group member, lower half', MIXED, 170, 105],
@@ -134,6 +149,49 @@ describe('where a dragged tab lands', () => {
     ['a dragged tab no longer listed', FOUR, 10, 999],
   ])('refuses %s', (_name, layout, y, source) => {
     expect(dropSlot(layout, y, source)).toBeNull();
+  });
+
+  // A single tab's row over a group (the last argument): each slot in it names
+  // the group, 0 the place after its last member.
+  it.each([
+    ["A, a header's lower half", 101, 100, { before: 103, lineY: 108, group: 'g' }],
+    ['A, the first member, upper half', 101, 110, { before: 103, lineY: 108, group: 'g' }],
+    ['A, the first member, lower half', 101, 140, { before: 104, lineY: 144, group: 'g' }],
+    ['A, the last member, upper half', 101, 150, { before: 104, lineY: 144, group: 'g' }],
+    ['A, the last member, lower half', 101, 170, { before: 0, lineY: 180, group: 'g' }],
+    ["A, a collapsed header's lower half", 101, 245, { before: 106, lineY: 252, group: 'h' }],
+    // The height of the slot after the last member, but outside the group.
+    ['A, the row after the group, upper half', 101, 185, { before: 105, lineY: 180 }],
+    ["A, a header's upper half", 101, 80, { before: 103, lineY: 72 }],
+    ['C, right below the group', 105, 170, { before: 0, lineY: 180, group: 'g' }],
+    // A member in its own group and into another one.
+    ["the last member, its header's lower half", 104, 100, { before: 103, lineY: 108, group: 'g' }],
+    ['the last member, the first one', 104, 110, { before: 103, lineY: 108, group: 'g' }],
+    ["the last member, another group's header", 104, 245, { before: 106, lineY: 252, group: 'h' }],
+    ['the first member, after the last one', 103, 170, { before: 0, lineY: 180, group: 'g' }],
+    // Around its own group a member takes both slots: it leaves the group.
+    ["the first member, its header's upper half", 103, 80, { before: 103, lineY: 72 }],
+    ['the first member, the split above', 103, 60, { before: 103, lineY: 72 }],
+    ['the last member, the row below', 104, 185, { before: 105, lineY: 180 }],
+    ['the only member of a collapsed group, above it', 106, 200, { before: 106, lineY: 216 }],
+  ])('a tab row that may join a group: %s', (_name, source, y, slot) => {
+    expect(dropSlot(MIXED, y, source, true)).toEqual(slot);
+  });
+
+  // The same place in the same group (Mac SidebarGroupDropResolver.swift:
+  // 170-201).
+  it.each([
+    ['the last member, the lower half of the one above', 104, 140],
+    ['the last member, its own upper half', 104, 150],
+    ['the last member, its own lower half', 104, 170],
+    ["the first member, its header's lower half", 103, 100],
+    ['the first member, its own upper half', 103, 110],
+    ['the first member, its own lower half', 103, 140],
+    ['the first member, the upper half of the one below', 103, 150],
+    ["a collapsed group's only member, its header's lower half", 106, 245],
+    ['a tab no longer listed', 999, 110],
+  ])('is no slot in the group: %s', (_name, source, y) => {
+    expect(dropSlot(MIXED, y, source, true)).toBeNull();
   });
 
   // A pinned cell dragged into the list is no unit of it (source null): the

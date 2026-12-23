@@ -2,9 +2,9 @@
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
 /*
- * Where a tab row dragged in the tab list lands (an HTML5 drag: the list
- * judges a drop by its own drop event, never by dragend's dropEffect, which a
- * web page that accepts the drag sets as well).
+ * Where a tab row or a split row dragged in the tab list lands (an HTML5 drag:
+ * the list judges a drop by its own drop event, never by dragend's dropEffect,
+ * which a web page that accepts the drag sets as well).
  */
 
 /**
@@ -29,17 +29,20 @@ export interface Span {
  */
 export interface DropUnit extends Span {
   readonly first: number;
+  /** A group's id. */
+  readonly group?: string | undefined;
 }
 
 /**
  * What the pointer can be over. An ungrouped tab row and a split row take a
  * drop by halves, a group header in its upper half, the New Tab row (at the
  * top of the tab rows or at their bottom) as the slot next to it. The lower
- * half of a header and a member would join the group and a drop on the
- * bookmark section would make a bookmark: nothing lands there. `divider` is the
- * one under that section while a bookmark is dragged, for which its lower half
- * is the first slot; for the others it is part of `bookmarks`. `other` is a row
- * of no unit kind above (a split's pane drawn as a row of its own).
+ * half of a header and a member join the group, which only a single tab's row
+ * does; a drop on the bookmark section would make a bookmark: nothing lands
+ * there. `divider` is the one under that section while a bookmark is dragged,
+ * for which its lower half is the first slot; for the others it is part of
+ * `bookmarks`. `other` is a row of no unit kind above (a split's pane drawn as
+ * a row of its own).
  */
 export type DropTargetKind =
   | 'tab'
@@ -56,6 +59,8 @@ export interface DropTarget extends Span {
   readonly kind: DropTargetKind;
   /** The index in `units` of the unit it belongs to; -1 for none. */
   readonly unit: number;
+  /** A group member's tab id (a split row's first pane). */
+  readonly tab?: number;
 }
 
 export interface DropLayout {
@@ -66,18 +71,26 @@ export interface DropLayout {
 }
 
 export interface DropSlot {
-  /** The tab the dragged one is to stand before; 0: after the last. */
+  /** The tab the dragged one is to stand before; 0: after the last, of the
+   *  group's members when `group` is there. */
   readonly before: number;
-  /** Where the line is drawn: the edge between two units, or below the last. */
+  /** The tab group the slot is in; absent outside every group. */
+  readonly group?: string;
+  /** Where the line is drawn: the edge between two rows, or below the last. */
   readonly lineY: number;
+}
+
+function inUpperHalf(over: DropTarget, y: number): boolean {
+  return y < (over.top + over.bottom) / 2;
 }
 
 /**
  * The index in `units` the dragged unit goes before (`count`: after the
- * last) with the pointer at `y` over `over`, or null where nothing lands.
+ * last) with the pointer at `y` over `over`, or null where that is no slot
+ * between two units.
  */
 function slotOver(over: DropTarget, y: number, count: number): number | null {
-  const upper = y < (over.top + over.bottom) / 2;
+  const upper = inUpperHalf(over, y);
   switch (over.kind) {
     // By halves (Mac SidebarGroupDropResolver.swift:146-155); a split row is
     // one unit, so a drop never lands between its panes
@@ -87,7 +100,7 @@ function slotOver(over: DropTarget, y: number, count: number): number | null {
       return upper ? over.unit : over.unit + 1;
     // Before the group, the tab staying out of it
     // (SidebarGroupDropResolver.swift:263-281); the lower half joins the
-    // group on Mac, which no drag does here.
+    // group (slotInGroup).
     case 'group-header':
       return upper ? over.unit : null;
     // The tab slot next to the row (SidebarTabListViewController.swift:55-70,
@@ -100,8 +113,8 @@ function slotOver(over: DropTarget, y: number, count: number): number | null {
     // (SidebarTabListViewController.swift:3582-3607).
     case 'divider':
       return upper ? null : 0;
-    // A member joins the group on Mac (SidebarGroupDropResolver.swift:
-    // 307-325); a drop on the bookmark section would make a bookmark.
+    // A member's halves are slots in its group (slotInGroup); a drop on the
+    // bookmark section would make a bookmark.
     case 'group-member':
     case 'bookmarks':
     case 'other':
@@ -110,30 +123,65 @@ function slotOver(over: DropTarget, y: number, count: number): number | null {
 }
 
 /**
- * Where the tab `source` lands with the pointer at `y`, or null where it
- * cannot: over a row as slotOver says; below every row, after the last unit
- * (Mac SidebarTabListViewController.swift:2093-2114). A slot that leaves the
- * tab where it is (just before or after it) is none, so it shows no line
- * (SidebarGroupDropResolver.swift:170-200). With `source` null what is dragged
- * is no unit of the list (a pinned cell, a bookmark, a tab group's member, which
- * leaves its group at any slot): no slot is its own.
+ * The slot in the tab group whose header's lower half or whose member `over` is:
+ * the group's first (Mac SidebarGroupDropResolver.swift:262-281), or by the
+ * member's halves, after the last one still in the group (Mac
+ * TabGroupCellView.swift:1794-1826). Null for a row of no group and for
+ * the two slots next to `source` in its own group, where nothing would change
+ * (SidebarGroupDropResolver.swift:170-201). A collapsed group has no member rows.
  */
-export function dropSlot(layout: DropLayout, y: number, source: number | null): DropSlot | null {
+function slotInGroup(
+  { units, targets }: DropLayout,
+  over: DropTarget,
+  y: number,
+  source: number | null,
+): DropSlot | null {
+  const unit = units[over.unit];
+  if (unit?.group === undefined) return null;
+  const members = targets.filter(
+    (target) => target.kind === 'group-member' && target.unit === over.unit,
+  );
+  const at = members.indexOf(over);
+  const to = at === -1 || inUpperHalf(over, y) ? Math.max(at, 0) : at + 1;
+  const next = members[to];
+  const before = to === 0 ? unit.first : (next?.tab ?? 0);
+  if (before === source || (to > 0 && members[to - 1]?.tab === source)) return null;
+  return { before, lineY: next?.top ?? over.bottom, group: unit.group };
+}
+
+/**
+ * Where the tab `source` (a split row's first pane) lands with the pointer at
+ * `y`, or null where it cannot: over a row as slotOver says, or, when it
+ * `joins` groups, as slotInGroup does; below every row, after the last unit
+ * (Mac SidebarTabListViewController.swift:2093-2114). A slot that leaves an
+ * ungrouped row where it is (just before or after it) is none, so it shows no
+ * line; a group's member leaves its group at any slot between two units
+ * (SidebarGroupDropResolver.swift:170-201). With `source` null what is dragged
+ * is no row of the list (a pinned cell, a bookmark): no slot is its own.
+ */
+export function dropSlot(
+  layout: DropLayout,
+  y: number,
+  source: number | null,
+  joins = false,
+): DropSlot | null {
   const { units, targets } = layout;
-  const from = source === null ? null : units.findIndex((unit) => unit.first === source);
-  if (from === -1) return null;
+  const own = units.findIndex(({ first }) => first === source);
+  const listed = own !== -1 || targets.some(({ tab }) => tab === source);
+  if (source !== null && !listed) return null;
+  const from = units[own]?.group === undefined ? own : -1;
   let to: number;
   const over = targets.find((target) => target.top <= y && y < target.bottom);
   if (over) {
     const slot = slotOver(over, y, units.length);
-    if (slot === null) return null;
+    if (slot === null) return joins ? slotInGroup(layout, over, y, source) : null;
     to = slot;
   } else {
     const lowest = Math.max(...targets.map((target) => target.bottom));
     if (y < lowest) return null;
     to = units.length;
   }
-  if (from !== null && (to === from || to === from + 1)) return null;
+  if (from !== -1 && (to === from || to === from + 1)) return null;
   const next = units[to];
   if (next) return { before: next.first, lineY: next.top };
   const last = units[units.length - 1];

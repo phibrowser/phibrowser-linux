@@ -8804,12 +8804,12 @@ bool IsPinOrBookmarkRequest(PageActionKind kind) {
 // 7149-7152, :7755-7839). `before` in the split itself is nothing (:7780-7783),
 // and so is a split with a pane in a group or a marked pane (a pinned
 // split's).
-// Never into a group: a drag joins none. A tab in a group leaves it, whether
-// its place changes or not (Mac SidebarTabListViewController.swift:3027-3080):
-// the moves name no group. Where its own place is the one named, only leaving
-// is left to do: `before` is `tab` for the slot right before the group whose
-// first tab it is (SidebarGroupDropResolver.swift:274-276), and 0 when no other
-// tab is listed.
+// Never into a group: MoveTabIntoGroup does that. A tab in a group leaves it,
+// whether its place changes or not (Mac
+// SidebarTabListViewController.swift:3027-3080): the moves name no group. Where
+// its own place is the one named, only leaving is left to do: `before` is `tab`
+// for the slot right before the group whose first tab it is
+// (SidebarGroupDropResolver.swift:274-276), and 0 when no other tab is listed.
 void MoveDraggedTab(TabBackend* backend,
                     int64_t window,
                     const std::vector<TabItem>& items,
@@ -8847,6 +8847,52 @@ void MoveDraggedTab(TabBackend* backend,
     backend->MoveTabBefore(window, tab, before);
   } else if (grouped) {
     backend->RemoveTabFromGroup(window, tab);
+  }
+}
+
+// A tab row dropped into the tab group `group` (tab_move with a group): `tab`
+// goes before the member `before`, or, when `before` is 0, after the last
+// member, inside the group (Mac TabGroupCellView.swift:1794-1826). One anchored
+// move that names the group does what Mac does in three steps, the move,
+// leaving the old group and joining this one
+// (SidebarTabListViewController.swift:5976-6043). Nothing for a pane of a
+// split, for a `before` that is no member or a split's later pane, and where
+// neither the place nor the group would change
+// (SidebarGroupDropResolver.swift:170-201).
+void MoveTabIntoGroup(TabBackend* backend,
+                      int64_t window,
+                      const std::vector<TabItem>& items,
+                      int32_t tab,
+                      int32_t before,
+                      const std::string& group) {
+  const auto moving = std::ranges::find(items, tab, &TabItem::id);
+  if (moving == items.end() || !moving->split_id.empty()) {
+    return;
+  }
+  std::vector<const TabItem*> members;
+  for (const TabItem& item : items) {
+    if (item.group_id == group) {
+      members.push_back(&item);
+    }
+  }
+  const auto place_of = [&members](int32_t id) {
+    return static_cast<size_t>(std::ranges::find(members, id, &TabItem::id) -
+                               members.begin());
+  };
+  const size_t end = members.size();
+  const size_t own = place_of(tab);
+  const size_t to = before == 0 ? end : place_of(before);
+  if (members.empty() || (before != 0 && to == end) ||
+      (own != end && (to == own || to == own + 1))) {
+    return;
+  }
+  if (before == 0) {
+    backend->MoveTabAfter(window, tab, members.back()->id, group);
+    return;
+  }
+  const std::string& split = members[to]->split_id;
+  if (split.empty() || to == 0 || members[to - 1]->split_id != split) {
+    backend->MoveTabBeforeInGroup(window, tab, before, group);
   }
 }
 
@@ -9162,8 +9208,13 @@ void LinuxShellController::HandleAction(phi_framework::ShellId shell,
       TakePaneOutOfSplit(instance, action.id);
       break;
     case PageActionKind::kTabMove:
-      MoveDraggedTab(tab_backend_, instance, window->tabs.state().items,
-                     action.id, action.before);
+      if (action.group.empty()) {
+        MoveDraggedTab(tab_backend_, instance, window->tabs.state().items,
+                       action.id, action.before);
+      } else {
+        MoveTabIntoGroup(tab_backend_, instance, window->tabs.state().items,
+                         action.id, action.before, action.group);
+      }
       break;
     case PageActionKind::kTabNew:
     case PageActionKind::kTabReopen:

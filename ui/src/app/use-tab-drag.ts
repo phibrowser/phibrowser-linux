@@ -53,9 +53,14 @@ function tabIdOf(row: Element): number {
 /**
  * The list as tab-drag.ts reads it, measured now (the rows move as the list
  * scrolls): the units of `.tab-rows` and every row the pointer can be over,
- * the New Tab row first (it is drawn over the rows where it sticks).
+ * the New Tab row first (it is drawn over the rows where it sticks). `tabs`
+ * says which group a drawn one is, by its first tab.
  */
-function measure(list: Element, dragged: SidebarDrag['kind']): DropLayout {
+function measure(
+  list: Element,
+  dragged: SidebarDrag['kind'],
+  tabs: readonly Tab[] | undefined,
+): DropLayout {
   const units: DropUnit[] = [];
   const targets: DropTarget[] = [];
   const add = (kind: DropTargetKind, element: Element, unit = -1) => {
@@ -75,10 +80,19 @@ function measure(list: Element, dragged: SidebarDrag['kind']): DropLayout {
       const [head, ...members] = element.children;
       if (!head) continue;
       add('group-header', head, index);
-      for (const member of members) add('group-member', member, index);
+      for (const member of members) {
+        targets.push({
+          kind: 'group-member',
+          unit: index,
+          tab: tabIdOf(member),
+          ...span(member),
+        });
+      }
       const last = members[members.length - 1] ?? head;
+      const first = Number(element.getAttribute('data-first-tab'));
       units.push({
-        first: Number(element.getAttribute('data-first-tab')),
+        first,
+        group: tabs?.find(({ id }) => id === first)?.group,
         top: span(head).top,
         bottom: span(last).bottom,
       });
@@ -121,8 +135,9 @@ export function insideList(list: Element, event: MouseEvent): boolean {
 /**
  * The list as the source of a tab row's or a split row's drag (Mac
  * SidebarTabListViewController.swift:1748-1756) and as the target of one, of a
- * pinned cell's or of a bookmark row's (HTML5 drag and drop): the ref for the list's element, where to
- * draw the drop line in it (null for none) and whether the drag is over the
+ * pinned cell's or of a bookmark row's (HTML5 drag and drop): the ref for the
+ * list's element, where to draw the drop line in it (null for none), whether
+ * that is a place in a tab group, and whether the drag is over the
  * list (the New Tab row then sits in the list instead of sticking to its edge:
  * Mac SidebarTabListViewController.swift:6163-6176 calling :5155-5166 removes
  * the floating New Tab cell while a drag is over the list and puts it back when
@@ -138,17 +153,20 @@ export function useTabDrag(
 ): {
   readonly listRef: RefObject<HTMLDivElement | null>;
   readonly lineTop: number | null;
+  readonly inGroup: boolean;
   readonly over: boolean;
 } {
   const listRef = useRef<HTMLDivElement>(null);
   const slot = useRef<DropSlot | null>(null);
   const [lineTop, setLineTop] = useState<number | null>(null);
+  const [inGroup, setInGroup] = useState(false);
   const [over, setOver] = useState(false);
   useEffect(
     () =>
       onSidebarDragEnd(() => {
         slot.current = null;
         setLineTop(null);
+        setInGroup(false);
         setOver(false);
       }),
     [],
@@ -159,8 +177,9 @@ export function useTabDrag(
     let pressedControl = false;
     const show = (next: DropSlot | null) => {
       slot.current = next;
-      // 2 px high, centred on the edge between the two units.
+      // 2 px high, centred on the edge between the two rows.
       setLineTop(next ? next.lineY - list.getBoundingClientRect().top - 1 : null);
+      setInGroup(next?.group !== undefined);
     };
     // Mac: a press on the row's close button is the button's own
     // (SideTabView.swift:58, an NSButton, :425), so it starts no drag.
@@ -174,9 +193,8 @@ export function useTabDrag(
         event.preventDefault();
         return;
       }
-      const member = row.closest('.tab-group') !== null;
       const split = row.matches('.split-row');
-      startSidebarDrag(event.dataTransfer, { kind: 'tab', id: tabIdOf(row), member, split });
+      startSidebarDrag(event.dataTransfer, { kind: 'tab', id: tabIdOf(row), split });
     };
     // Of the bookmark rows only a single page becomes a tab: no folder (Mac
     // :2351-2358) and, for now, no split bookmark; the grid takes the same ones.
@@ -199,11 +217,11 @@ export function useTabDrag(
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
       setOver(true);
-      // A group's row is no unit of the list: every slot outside a group takes
-      // it, also the two next to its own group, where it only leaves the group
-      // (Mac SidebarGroupDropResolver.swift:170-201).
-      const source = dragged.kind === 'tab' && !dragged.member ? dragged.id : null;
-      show(dropSlot(measure(list, dragged.kind), event.clientY, source));
+      const source = dragged.kind === 'tab' ? dragged.id : null;
+      // Of what can be dragged here only a single tab's row joins a group.
+      const joins = dragged.kind === 'tab' && !dragged.split;
+      const layout = measure(list, dragged.kind, client.getState().tabs?.items);
+      show(dropSlot(layout, event.clientY, source, joins));
     };
     // Fired between the list's own children too: only a point outside it
     // ends the line (a drag that leaves the page leaves at 0, 0).
@@ -224,8 +242,9 @@ export function useTabDrag(
         endSidebarDrag();
         return;
       }
-      const { before } = slot.current;
-      if (dragged.kind === 'tab') client.send({ type: 'tab_move', id: dragged.id, before });
+      const { before, group } = slot.current;
+      if (dragged.kind === 'tab')
+        client.send({ type: 'tab_move', id: dragged.id, before, ...(group && { group }) });
       else if (dragged.kind === 'pin')
         client.send({ type: 'pin_unpin', guid: dragged.guid, before });
       else client.send({ type: 'bm_to_tabs', guid: dragged.guid, before });
@@ -261,5 +280,5 @@ export function useTabDrag(
     const tab = items?.find(({ id }) => id === dragged.id);
     if (!tab || (dragged.split && tab.split === undefined)) endSidebarDrag();
   }, [items]);
-  return { listRef, lineTop, over };
+  return { listRef, lineTop, inGroup, over };
 }

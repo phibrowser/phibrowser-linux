@@ -107,7 +107,7 @@ export function TabList({
     client.subscribe,
     () => client.getState().new_tabs_at_top === true,
   );
-  const { listRef, lineTop, over } = useTabDrag(client, tabs?.items);
+  const { listRef, lineTop, inGroup, over } = useTabDrag(client, tabs?.items);
   const newTabRow = (
     <button
       type="button"
@@ -178,7 +178,12 @@ export function TabList({
       </div>
       {!atTop && newTabRow}
       {lineTop === null ? null : (
-        <div className="tab-drop-line" aria-hidden="true" style={{ top: `${String(lineTop)}px` }} />
+        <div
+          className="tab-drop-line"
+          aria-hidden="true"
+          data-in-group={inGroup ? 'true' : undefined}
+          style={{ top: `${String(lineTop)}px` }}
+        />
       )}
     </div>
   );

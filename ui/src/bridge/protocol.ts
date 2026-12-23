@@ -802,15 +802,18 @@ export interface TabReopenMessage {
  * stand before the tab `before`, or after the last tab of the list when
  * `before` is 0. For a split row `id` is its first pane and the whole split
  * moves, its panes together; one with a pane in a group does not move, and
- * `before` one of its own panes is nothing. A tab of a group leaves it; for
- * the group's first tab, `before` its own id is the slot right before that
- * group.
+ * `before` one of its own panes is nothing. With `group`, the id of a tab
+ * group, a tab row (no split row) goes into that group: before its member
+ * `before`, or after its last member when `before` is 0. Without it a tab of a
+ * group leaves it; for the group's first tab, `before` its own id is the slot
+ * right before that group.
  * The page does not reorder its rows: the client's next tabs slice does.
  */
 export interface TabMoveMessage {
   readonly type: 'tab_move';
   readonly id: number;
   readonly before: number;
+  readonly group?: string;
 }
 /**
  * A tab row dropped in the pinned grid: `id` is to be pinned before the cell

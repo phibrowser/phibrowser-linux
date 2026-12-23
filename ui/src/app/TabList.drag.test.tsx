@@ -413,20 +413,85 @@ describe('dropping a tab at the edges of the list', () => {
     },
   );
 
-  it("lands nothing on a group header's lower half or on a member", () => {
+  /*
+   * Into the group (Mac SidebarGroupDropResolver.swift:262-281,
+   * TabGroupCellView.swift:1794-1826). The boxes: 1 at 0, the header at 36, 2 at
+   * 72, 3 at 108, 4 at 144, the New Tab row at 180.
+   */
+  it.each([
+    ["its header's lower half", 60, '71px', 2],
+    ['the first member, upper half', 80, '71px', 2],
+    ['the first member, lower half', 100, '107px', 3],
+    ['the last member, lower half', 140, '143px', 0],
+  ])('joins an open group over %s, with the line of a member', (_what, y, top, before) => {
+    for (const id of [1, 4]) {
+      const { list, row, line, bridge } = setup(GROUPED, {
+        groups: [{ id: 'g', title: '', color: 'blue', collapsed: false }],
+      });
+      const { data } = start(row(id));
+      expect(drag('dragOver', list, y, data)).toBe(false);
+      expect(line()?.style.top).toBe(top);
+      expect(line()?.getAttribute('data-in-group')).toBe('true');
+      bridge.sent.length = 0;
+      drag('drop', list, y, data);
+      fireEvent.dragEnd(row(id), { dataTransfer: data });
+      expect(bridge.sent).toEqual([{ type: 'tab_move', id, before, group: 'g' }]);
+      expect(line()).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('joins a collapsed group first, over the lower half of its header', () => {
+    const { list, row, line, bridge } = setup(GROUPED, {
+      groups: [{ id: 'g', title: '', color: 'blue', collapsed: true }],
+    });
+    const { data } = start(row(4));
+    drag('dragOver', list, 60, data);
+    expect(line()?.style.top).toBe('71px');
+    expect(line()?.getAttribute('data-in-group')).toBe('true');
+    bridge.sent.length = 0;
+    drag('drop', list, 60, data);
+    expect(bridge.sent).toEqual([{ type: 'tab_move', id: 4, before: 2, group: 'g' }]);
+  });
+
+  it('tells the end of a group from the place after it, both at one height', () => {
     const { list, row, line, bridge } = setup(GROUPED, {
       groups: [{ id: 'g', title: '', color: 'blue', collapsed: false }],
     });
-    const { data } = start(row(4));
-    drag('dragOver', row(1), 10, data);
-    expect(line()).not.toBeNull();
-    // Accepted, as everywhere over the list; no line and no message.
-    expect(drag('dragOver', list.querySelector('.tab-group-header')!, 60, data)).toBe(false);
-    expect(drag('dragOver', row(2), 75, data)).toBe(false);
-    expect(line()).toBeNull();
+    const { data } = start(row(1));
+    drag('dragOver', list, 140, data);
+    expect(line()?.getAttribute('data-in-group')).toBe('true');
+    drag('dragOver', list, 150, data);
+    expect(line()?.style.top).toBe('143px');
+    expect(line()?.hasAttribute('data-in-group')).toBe(false);
     bridge.sent.length = 0;
-    drag('drop', row(2), 75, data);
-    expect(bridge.sent).toEqual([]);
+    drag('drop', list, 150, data);
+    expect(bridge.sent).toEqual([{ type: 'tab_move', id: 1, before: 4 }]);
+  });
+
+  it('names a split row in a group by its first pane, never a place between its panes', () => {
+    const tabs = [
+      makeTab(1),
+      makeTab(2, { group: 'g', split: 's' }),
+      makeTab(3, { group: 'g', split: 's' }),
+      makeTab(4, { group: 'g' }),
+    ];
+    // 1 at 0, the header at 36, the split row at 72, 4 at 108.
+    for (const [y, before] of [
+      [80, 2],
+      [100, 4],
+    ] as const) {
+      const { list, row, bridge } = setup(tabs, {
+        groups: [{ id: 'g', title: '', color: 'blue', collapsed: false }],
+        splits: [{ id: 's', layout: 'vertical', tabs: [2, 3] }],
+      });
+      const { data } = start(row(1));
+      drag('dragOver', list, y, data);
+      bridge.sent.length = 0;
+      drag('drop', list, y, data);
+      expect(bridge.sent).toEqual([{ type: 'tab_move', id: 1, before, group: 'g' }]);
+      cleanup();
+    }
   });
 
   /*
@@ -464,24 +529,38 @@ describe('dropping a tab at the edges of the list', () => {
     });
 
     it.each([
-      ["its header's lower half", 60],
-      ['the first member, upper half', 80],
-      ['the first member, lower half', 100],
-      ['the last member, upper half', 115],
-      ['the last member, lower half', 140],
-    ])('shows no line and does nothing over %s', (_what, y) => {
-      for (const id of [2, 3]) {
-        const { list, row, line, bridge } = setup(GROUPED, GROUPS);
-        const { data } = start(row(id));
-        drag('dragOver', list, 10, data);
-        expect(line()).not.toBeNull();
-        expect(drag('dragOver', list, y, data)).toBe(false);
-        expect(line()).toBeNull();
-        bridge.sent.length = 0;
-        drag('drop', list, y, data);
-        expect(bridge.sent).toEqual([]);
-        cleanup();
-      }
+      ['the first, after the last member', 2, 140, '143px', 0],
+      ["the last, its header's lower half", 3, 60, '71px', 2],
+      ['the last, the upper half of the first member', 3, 80, '71px', 2],
+    ])('moves inside its group: %s', (_what, id, y, top, before) => {
+      const { list, row, line, bridge } = setup(GROUPED, GROUPS);
+      const { data } = start(row(id));
+      drag('dragOver', list, y, data);
+      expect(line()?.style.top).toBe(top);
+      expect(line()?.getAttribute('data-in-group')).toBe('true');
+      bridge.sent.length = 0;
+      drag('drop', list, y, data);
+      expect(bridge.sent).toEqual([{ type: 'tab_move', id, before, group: 'g' }]);
+    });
+
+    it.each([
+      ["the first, its header's lower half", 2, 60],
+      ['the first, its own upper half', 2, 80],
+      ['the first, its own lower half', 2, 100],
+      ['the first, the upper half of the next member', 2, 115],
+      ['the last, the lower half of the member above', 3, 100],
+      ['the last, its own upper half', 3, 115],
+      ['the last, its own lower half', 3, 140],
+    ])('shows no line and does nothing at its own place: %s', (_what, id, y) => {
+      const { list, row, line, bridge } = setup(GROUPED, GROUPS);
+      const { data } = start(row(id));
+      drag('dragOver', list, 10, data);
+      expect(line()).not.toBeNull();
+      expect(drag('dragOver', list, y, data)).toBe(false);
+      expect(line()).toBeNull();
+      bridge.sent.length = 0;
+      drag('drop', list, y, data);
+      expect(bridge.sent).toEqual([]);
     });
 
     it('leaves a list of its group alone by the header and the New Tab row', () => {

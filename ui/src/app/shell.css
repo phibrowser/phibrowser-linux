@@ -1525,8 +1525,8 @@ body {
   min-height: 100%;
 }
 
-/* Where a dragged tab row lands: a line in the 4 px gap between two units, as
-   wide as a row. Mac draws AppKit's own insertion line
+/* Where a dragged tab row lands: a line in the gap between two rows, as wide as
+   a row outside the groups. Mac draws AppKit's own insertion line
    (SidebarTabListViewController.swift:452); here the accent of the
    sidebar's keyboard focus ring. */
 .tab-drop-line {
@@ -1537,6 +1537,13 @@ body {
   border-radius: 1px;
   background: var(--space-accent);
   pointer-events: none;
+}
+
+/* In a tab group, where the members' rows start: the place after the last
+   member and the one after the group are at one height (Mac draws the first
+   inside the group's card, TabGroupCellView.swift:556-560). */
+.tab-drop-line[data-in-group] {
+  left: 20px;
 }
 
 /* Flex, so the 2px margins of neighbouring rows do not collapse: the pitch is 36 (Mac row height). */

@@ -254,7 +254,8 @@ enum class PageActionKind {
   kFeedbackButton,
   // id: a split segment's close button pressed with Alt held.
   kTabRemoveFromSplit,
-  // id, before: a tab row dragged to another place in the list.
+  // id, before, group (optional): a tab row or a split row dragged to another
+  // place in the list, a tab row also into a tab group.
   kTabMove,
   // id, before_guid: a tab row dragged into the pinned grid.
   kTabPin,
@@ -275,6 +276,9 @@ struct PageAction {
   // kTabMove, kPinUnpin, kBmToTabs: the tab that `id`, or what `guid`'s cell or
   // bookmark becomes, is to stand before, 0 for after the last tab of the list.
   int32_t before = 0;
+  // kTabMove: the tab group the tab is to stand in, `before` a member of it, or
+  // 0 for after its last one; "" for a place outside every group.
+  std::string group;
   // kPinMove, kTabPin, kBmPin: the record whose cell `guid`'s, or the new one,
   // is to stand before, "" for after the last cell. kBmMove, kTabBookmark,
   // kPinBookmark: the row of `parent` that `guid`, or the new bookmark, is to

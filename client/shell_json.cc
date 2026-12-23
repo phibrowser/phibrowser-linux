@@ -118,7 +118,8 @@ struct TopLevel {
   std::string create[kCreateCount];
   bool create_valid[kCreateCount] = {false, false, false, false, false};
   // Every other top-level member whose last occurrence was a string (the
-  // overlay page's "item", "button" and "reason").
+  // overlay page's "item", "button" and "reason"). "group" (the tab group a
+  // tab is dropped into) of another kind is there as "", which names none.
   std::map<std::string, std::string> strings;
   // "panes" (the editor's Save): valid when its last occurrence was an
   // array of objects that each have the strings "name" and "url".
@@ -253,6 +254,10 @@ void ReadTopLevelMember(const std::string& key,
   }
   if (key == "before") {
     top->before_valid = ReadInteger(value, INT32_MAX, &top->before);
+    return;
+  }
+  if (key == "group") {
+    top->strings[key] = value.is_string() ? value.GetString() : std::string();
     return;
   }
   if (key == "muted") {
@@ -2276,6 +2281,10 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
         type.kind == PageActionKind::kExtensionAction ||
         type.kind == PageActionKind::kExtensionContext || move;
     const auto target = top.strings.find("target");
+    // Optional, but never without a name: dropped rather than read as none.
+    const auto group = top.strings.find("group");
+    const bool names_group =
+        type.kind == PageActionKind::kTabMove && group != top.strings.end();
     const auto found_first = top.bools.find("first");
     const bool first = found_first != top.bools.end() && found_first->second;
     if ((names_extension &&
@@ -2296,6 +2305,7 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
          !top.bools.count("collapsed")) ||
         (type.kind == PageActionKind::kSpaceCard && !SpaceCard(top)) ||
         (needs_before(type.kind) && !top.before_valid) ||
+        (names_group && group->second.empty()) ||
         (needs_before_guid(type.kind) && !top.strings.count("before_guid")) ||
         (needs_parent(type.kind) && !top.strings.count("parent")) ||
         // One place: the first, or before a row.
@@ -2315,6 +2325,9 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
     result.muted = type.needs_muted && top.muted;
     if (needs_before(type.kind)) {
       result.before = top.before;
+    }
+    if (names_group) {
+      result.group = group->second;
     }
     if (type.kind == PageActionKind::kSpaceMove) {
       result.before_space_id = top.strings.at("before_space_id");
