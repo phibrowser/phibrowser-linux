@@ -208,3 +208,59 @@ describe('themeTable', () => {
     expect(lines[10]).toContain('measured #C6CEDD');
   });
 });
+
+// The sidebar address bar's hint is one colour per appearance (white 70% on a
+// dark ground, black 50% on a light one; shell.css), which is right only while
+// no theme's ground crosses Mac's luminance cut of 0.32 (ThemedColors.swift
+// addressBarPlaceholderColor). A theme whose ground crosses it needs a
+// computed hint colour instead.
+describe('the ground under the sidebar address bar hint', () => {
+  const CUT = 0.32;
+
+  /** WCAG 2.0 relative luminance of `#RRGGBB` (Mac DynamicColor.swift:180-190). */
+  function luminance(hex: string): number {
+    const [r, g, b] = [1, 3, 5].map((at) => {
+      const value = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+      return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    }) as [number, number, number];
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  /** The bar's ground: the sidebar colour under the bar's 4% veil, black in light, white in dark. */
+  function ground(hex: string, appearance: 'light' | 'dark'): number {
+    const veil = appearance === 'light' ? 0 : 255;
+    const mixed = [1, 3, 5].map((at) => {
+      const channel = Number.parseInt(hex.slice(at, at + 2), 16);
+      return Math.round(channel * 0.96 + veil * 0.04)
+        .toString(16)
+        .padStart(2, '0');
+    });
+    return luminance(`#${mixed.join('')}`);
+  }
+
+  it("reads the luminance as Mac's own pairs do", () => {
+    expect(ground('#ABA3F2', 'light')).toBeGreaterThan(CUT);
+    expect(ground('#ABA3F2', 'dark')).toBeGreaterThan(CUT);
+    expect(ground('#8A8A8A', 'light')).toBeLessThan(CUT);
+    expect(ground('#292929', 'light')).toBeLessThan(CUT);
+    expect(ground('#FFFFFF', 'light')).toBeGreaterThan(CUT);
+  });
+
+  const sidebars: [string, Record<string, string>][] = THEMES.map((theme) => [
+    theme.id,
+    themeVariables(theme),
+  ]);
+
+  it.each(sidebars)(
+    '%s: the ground is over the cut in light and under it in dark',
+    (_name, variables) => {
+      expect(ground(variables['--space-sidebar-light']!, 'light')).toBeGreaterThanOrEqual(CUT);
+      expect(ground(variables['--space-sidebar-dark']!, 'dark')).toBeLessThan(CUT);
+    },
+  );
+
+  // An incognito window is dark whatever the system says, so its light slot is never shown.
+  it('incognito: the ground is under the cut in dark', () => {
+    expect(ground(incognitoVariables()['--space-sidebar-dark']!, 'dark')).toBeLessThan(CUT);
+  });
+});

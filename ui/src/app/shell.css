@@ -1453,6 +1453,17 @@ body {
   color: var(--tertiary);
 }
 
+/*
+ * The sidebar bar's hint follows the ground under it, black 50% on a light one
+ * and white 70% on a dark one, cut at a luminance of 0.32 (Mac ThemedColors.swift
+ * addressBarPlaceholderColor). The built-in grounds never cross the cut, so one
+ * colour per appearance is enough. The Balanced bar's hint stays as it was (Mac
+ * uses the system placeholder colour there).
+ */
+.row.address:not(.web-address) .address-placeholder {
+  color: light-dark(rgb(0 0 0 / 50%), rgb(255 255 255 / 70%));
+}
+
 .address-text {
   min-width: 0;
   overflow: hidden;

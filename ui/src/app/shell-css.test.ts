@@ -524,6 +524,31 @@ describe('shell.css', () => {
     ]);
   });
 
+  it("draws the sidebar address bar's hint black 50% on a light ground and white 70% on a dark one, and leaves the Balanced bar's hint alone (Mac ThemedColors.swift addressBarPlaceholderColor)", () => {
+    expect(rule('.row.address:not(.web-address) .address-placeholder')).toContain(
+      'color: light-dark(rgb(0 0 0 / 50%), rgb(255 255 255 / 70%))',
+    );
+    expect(rule('.address-placeholder')).toContain('color: var(--tertiary)');
+    expect(css).not.toMatch(/\.web-address\s+\.address-placeholder/);
+    const bar = (balanced: boolean) => {
+      const row = document.createElement('div');
+      row.className = balanced ? 'row address web-address' : 'row address';
+      const hint = document.createElement('span');
+      hint.className = 'address-placeholder';
+      row.append(hint);
+      document.body.append(row);
+      return hint;
+    };
+    const sidebar = bar(false);
+    const web = bar(true);
+    expect(styleValue(css, sidebar, 'color', 'light')).toBe('rgb(0 0 0 / 50%)');
+    expect(styleValue(css, sidebar, 'color', 'dark')).toBe('rgb(255 255 255 / 70%)');
+    expect(styleValue(css, web, 'color', 'light')).toBe('rgb(0 0 0 / 30%)');
+    expect(styleValue(css, web, 'color', 'dark')).toBe('rgb(255 255 255 / 30%)');
+    sidebar.parentElement?.remove();
+    web.parentElement?.remove();
+  });
+
   it('colours rows by Mac asset colours: hover 4%, selection white in light and white 29% in dark (measured) (Assets sidebar-tab-*)', () => {
     const { light, dark } = variables();
     expect([light['--row-hover'], light['--row-selected']]).toEqual(['rgb(0 0 0 / 4%)', '#fff']);
