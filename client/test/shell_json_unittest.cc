@@ -929,6 +929,7 @@ TEST(ShellJsonTest, SaysWhichPageActionsAreTheUsersAct) {
       PageActionKind::kBmRootToggle,
       PageActionKind::kBmMenu,
       PageActionKind::kBmMove,
+      PageActionKind::kBmPin,
       PageActionKind::kGroupOverviewClose,
       PageActionKind::kWindowMinimize,
       PageActionKind::kWindowMaximize,
@@ -1283,6 +1284,22 @@ TEST_F(PageActionTest, TabBookmarkNeedsTheTabAndOnePlace) {
     ExpectRejected(std::string(R"({"v":1,"type":"tab_bookmark",)") + members +
                    "}");
   }
+}
+
+TEST_F(PageActionTest, BmPinCarriesTheRowAndTheRecordItGoesBefore) {
+  ASSERT_TRUE(
+      Parse(R"({"v":1,"type":"bm_pin","guid":"B-1","before_guid":"4F2A-2"})"));
+  EXPECT_EQ(PageActionKind::kBmPin, action_.kind);
+  EXPECT_EQ("B-1", action_.guid);
+  EXPECT_EQ("4F2A-2", action_.before_guid);
+  ASSERT_TRUE(
+      Parse(R"({"v":1,"type":"bm_pin","guid":"B-1","before_guid":""})"));
+  EXPECT_EQ("", action_.before_guid);
+  ExpectRejected(R"({"v":1,"type":"bm_pin","before_guid":"C"})");
+  ExpectRejected(R"({"v":1,"type":"bm_pin","guid":"","before_guid":"C"})");
+  ExpectRejected(R"({"v":1,"type":"bm_pin","guid":7,"before_guid":"C"})");
+  ExpectRejected(R"({"v":1,"type":"bm_pin","guid":"B-1"})");
+  ExpectRejected(R"({"v":1,"type":"bm_pin","guid":"B-1","before_guid":3})");
 }
 
 TEST_F(PageActionTest, PinUnpinCarriesTheRecordAndTheTabItGoesBefore) {

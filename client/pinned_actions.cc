@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <optional>
@@ -96,6 +97,20 @@ PinnedView PinnedActions::View(const Where& where,
   // for an orphan (the core's ResolveActivePin, Mac
   // LocalStore+PinnedTabScope.swift:306-356).
   std::vector<TabItem> seen = tabs;
+  if (const auto it = remarked_.find(where.instance); it != remarked_.end()) {
+    std::map<int32_t, Remark> present;
+    for (TabItem& tab : seen) {
+      const auto mark = it->second.find(tab.id);
+      if (mark == it->second.end()) {
+        continue;
+      }
+      if (tab.tag == mark->second.was) {
+        tab.tag = mark->second.now;
+      }
+      present.insert(*mark);
+    }
+    it->second = std::move(present);
+  }
   std::vector<std::pair<int32_t, std::string>> rebinds;
   if (store_ && store_->Usable()) {
     std::set<std::string> known;
@@ -336,6 +351,24 @@ void PinnedActions::OpenBound(const Where& where,
   opening_.erase(where.instance);
 }
 
+bool PinnedActions::PlaceBefore(const Where& where,
+                                const std::string& before,
+                                std::optional<size_t>* index) const {
+  if (before.empty()) {
+    return true;
+  }
+  const std::vector<PinRecord> records =
+      store_->Pins(where.profile_id, where.space_id);
+  const PinRecord* anchor = Find(records, before);
+  if (!anchor) {
+    return false;
+  }
+  const std::vector<const PinRecord*> unit = UnitOf(records, *anchor);
+  *index = static_cast<size_t>((unit.empty() ? anchor : unit.front()) -
+                               records.data());
+  return true;
+}
+
 void PinnedActions::Pin(const Where& where,
                         const std::vector<TabItem>& tabs,
                         int32_t tab,
@@ -355,17 +388,8 @@ void PinnedActions::Pin(const Where& where,
     return;
   }
   std::optional<size_t> index;
-  if (!before.empty()) {
-    const std::vector<PinRecord> records =
-        store_->Pins(where.profile_id, where.space_id);
-    const PinRecord* anchor = Find(records, before);
-    if (!anchor) {
-      return;
-    }
-    // Before a pinned split is before its first record: never between them.
-    const std::vector<const PinRecord*> unit = UnitOf(records, *anchor);
-    index = static_cast<size_t>((unit.empty() ? anchor : unit.front()) -
-                                records.data());
+  if (!PlaceBefore(where, before, &index)) {
+    return;
   }
   const std::string guid = store_->CreatePin(where.profile_id, where.space_id,
                                              item->url, item->title, index);
@@ -389,6 +413,53 @@ void PinnedActions::Pin(const Where& where,
     store_->RemovePin(guid, where.profile_id, where.space_id);
   }
   opening_.erase(where.instance);
+}
+
+std::string PinnedActions::PinPage(const Where& where,
+                                   const std::string& url,
+                                   const std::string& title,
+                                   const std::string& before,
+                                   int32_t open,
+                                   const std::string& was,
+                                   const std::function<bool()>& finish) {
+  std::optional<size_t> index;
+  if (!store_ || !store_->Usable() || !PlaceBefore(where, before, &index)) {
+    return std::string();
+  }
+  const auto refused = [this](const char* line) {
+    if (problem_) {
+      problem_(line);
+    }
+    return std::string();
+  };
+  std::string guid =
+      store_->CreatePin(where.profile_id, where.space_id, url, title, index);
+  if (guid.empty()) {
+    return refused("the store refused a pinned tab for a bookmark");
+  }
+  if (open != 0) {
+    opening_[where.instance].pinning = {open};
+  }
+  const bool marked =
+      open == 0 || backend_->SetTabTag(where.instance, open, guid);
+  const bool finished = marked && finish();
+  if (!finished) {
+    if (marked && open != 0) {
+      backend_->SetTabTag(where.instance, open, was);
+    }
+    store_->RemovePin(guid, where.profile_id, where.space_id);
+  } else if (open != 0) {
+    Bound(where.instance, open);
+    // The record is new: it takes the icon the page already shows.
+    ForgetSeen(where.instance, open);
+    remarked_[where.instance][open] = {was, guid};
+  }
+  opening_.erase(where.instance);
+  if (!finished) {
+    return refused(marked ? "a bookmark could not be deleted; it is not pinned"
+                          : "a bookmark's tab could not be marked as pinned");
+  }
+  return guid;
 }
 
 void PinnedActions::Unpin(const Where& where,
@@ -1108,6 +1179,7 @@ void PinnedActions::ForgetInstance(int64_t instance) {
   kept_.erase(instance);
   seen_in_.erase(instance);
   split_layouts_.erase(instance);
+  remarked_.erase(instance);
   opening_.erase(instance);
   for (auto it = seen_.begin(); it != seen_.end();) {
     it = it->first.first == instance ? seen_.erase(it) : std::next(it);

@@ -3,10 +3,10 @@
 
 import { act, createEvent, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PinnedCell } from '../bridge';
+import type { BookmarkRowState, PinnedCell } from '../bridge';
 import { PIN_DRAG_TYPE } from './pin-drag';
 import { PinnedGrid } from './PinnedGrid';
-import { endSidebarDrag } from './sidebar-drag';
+import { endSidebarDrag, startSidebarDrag } from './sidebar-drag';
 import { makeClient } from './test-helpers';
 
 /** The parts of a DataTransfer the grid uses (jsdom has none). */
@@ -350,5 +350,107 @@ describe('dragging a pinned cell', () => {
     expect(region.style.paddingTop).toBe('5px');
     expect(region.style.marginTop).toBe('-5px');
     expect(region.style.marginBottom).toBe('-6px');
+  });
+});
+
+describe('dragging a bookmark row over the cells', () => {
+  const mark = (guid: string, over: Partial<BookmarkRowState> = {}): BookmarkRowState => ({
+    ...cell(guid),
+    folder: false,
+    level: 1,
+    expanded: false,
+    audible: false,
+    muted: false,
+    ...over,
+  });
+
+  /** The grid ABCD and the drag of the bookmark `guid`; '_' is the slot in `shown`. */
+  function dragged(guid = 'm') {
+    const utils = setup();
+    const { emit, region, bridge } = utils;
+    const panes = [{ url: 'https://two/', title: '', stored: 0 }];
+    const items = [mark('m'), mark('f', { folder: true, url: '' }), mark('s', { panes })];
+    emit({ bookmarks: { shown: true, title: 'Work', expanded: true, items } });
+    bridge.sent.length = 0;
+    const data = new Transfer();
+    startSidebarDrag(data as unknown as DataTransfer, { kind: 'bookmark', guid });
+    const shown = () =>
+      Array.from(region.querySelectorAll<HTMLElement>('.pin-cell, .pin-slot'))
+        .map((node) => node.dataset['guid'] ?? '_')
+        .join('');
+    const leave = (at: readonly [number, number]) => {
+      vi.spyOn(region, 'getBoundingClientRect').mockReturnValue(new DOMRect(8, 95, 224, 109));
+      const event = createEvent.dragLeave(region, { dataTransfer: data });
+      Object.defineProperty(event, 'clientX', { value: LEFT + at[0] });
+      Object.defineProperty(event, 'clientY', { value: TOP + at[1] });
+      fireEvent(region, event);
+    };
+    return { ...utils, data, shown, leave };
+  }
+
+  it.each(['dragEnter', 'dragOver'] as const)('opens the slot a tab would get on %s', (type) => {
+    const { send, data, shown } = dragged();
+    expect(send(type, OVER[1], data)).toBe(false);
+    expect(data.dropEffect).toBe('move');
+    expect(shown()).toBe('A_BCD');
+    expect(send(type, GAP, data)).toBe(false);
+    expect(shown()).toBe('A_BCD');
+    // Below the last row.
+    send(type, [30, 101], data);
+    expect(shown()).toBe('ABCD_');
+  });
+
+  it('opens it at the end when it was over no place yet', () => {
+    const { send, data, shown } = dragged();
+    send('dragOver', GAP, data);
+    expect(shown()).toBe('ABCD_');
+  });
+
+  it.each([
+    [OVER[1], 'A_BCD', 'B'],
+    [[30, 101], 'ABCD_', ''],
+  ] as const)('sends one bm_pin and keeps the slot until the next slice', (at, order, before) => {
+    const { send, data, shown, emit, bridge } = dragged();
+    send('dragOver', at, data);
+    expect(send('drop', at, data)).toBe(false);
+    expect(bridge.sent).toEqual([{ type: 'bm_pin', guid: 'm', before_guid: before }]);
+    // The drag is over.
+    expect(send('dragOver', OVER[0], data)).toBe(true);
+    endSidebarDrag();
+    expect(shown()).toBe(order);
+    emit({ bookmarks: { shown: false, title: '', expanded: true, items: [] } });
+    expect(shown()).toBe(order);
+    emit({ pinned: { items: cells('ABCD') } });
+    expect(shown()).toBe('ABCD');
+  });
+
+  it('closes the slot outside the grid, not between its cells', () => {
+    const { send, data, shown, leave, bridge } = dragged();
+    send('dragOver', OVER[1], data);
+    leave(OVER[2]);
+    expect(shown()).toBe('A_BCD');
+    leave([30, 300]);
+    expect(shown()).toBe('ABCD');
+    expect(bridge.sent).toEqual([]);
+  });
+
+  it('closes the slot at an end without a drop', () => {
+    const { send, data, shown, bridge } = dragged();
+    send('dragOver', OVER[1], data);
+    act(() => {
+      endSidebarDrag();
+    });
+    expect(shown()).toBe('ABCD');
+    expect(bridge.sent).toEqual([]);
+  });
+
+  it.each(['f', 's', 'unlisted'])('does not take %s', (guid) => {
+    const { send, data, shown, bridge } = dragged(guid);
+    for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
+      expect(send(type, OVER[1], data)).toBe(true);
+      expect(shown()).toBe('ABCD');
+    }
+    expect(animate).not.toHaveBeenCalled();
+    expect(bridge.sent).toEqual([]);
   });
 });

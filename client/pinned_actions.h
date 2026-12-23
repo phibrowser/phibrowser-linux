@@ -178,6 +178,20 @@ class PinnedActions {
   void Move(const Where& where,
             const std::string& guid,
             const std::string& before);
+  // A page kept elsewhere (a bookmark) becomes a pinned record of `url` and
+  // `title` before the unit of `before`, "" for the end (Mac moveBookmarkOut(_:
+  // toPinnedTabs:), BrowserState.swift:9503-9568). `open`, 0 for none, is its
+  // tab in this Browser, marked `was`: it becomes the record's where it is.
+  // Then `finish` removes the page from where it was kept. A step that is
+  // refused takes the ones before it back and is told to the problem sink.
+  // The record's guid, "" when none was made.
+  std::string PinPage(const Where& where,
+                      const std::string& url,
+                      const std::string& title,
+                      const std::string& before,
+                      int32_t open,
+                      const std::string& was,
+                      const std::function<bool()>& finish);
   // Unpin: the record goes; this Browser's tab bound to it, if
   // any, becomes a normal tab, else the saved URL opens as a normal tab.
   // Without `before` the tab goes to the new-tab position and a page that was
@@ -331,6 +345,13 @@ class PinnedActions {
   };
   const PinRecord* Find(const std::vector<PinRecord>& records,
                         const std::string& guid) const;
+  // Where a record created before the unit of `before` goes: a row index of
+  // the store's list, none for the end (`before` is ""). A pinned split's is
+  // its first record's: never between its panes. False when `where` has no
+  // record `before`.
+  bool PlaceBefore(const Where& where,
+                   const std::string& before,
+                   std::optional<size_t>* index) const;
   // The records of the pinned split `record` is a pane of, in the grid's
   // order (PinRecord::unit); none for a pinned tab alone and when the split
   // is not whole in `records`.
@@ -391,6 +412,14 @@ class PinnedActions {
   MarkClaim claim_;
   std::set<std::string> unresolved_;
   std::map<int64_t, Opening> opening_;
+  // By Browser and tab: PinPage gave the tab the mark `now`; a list from before
+  // the framework's next report still says `was`, a mark nothing gives again.
+  // Kept while the tab is there: a list read afresh may come before an old one.
+  struct Remark {
+    std::string was;
+    std::string now;
+  };
+  std::map<int64_t, std::map<int32_t, Remark>> remarked_;
   bool keep_pinned_loaded_ = true;
   // The tabs bound to pinned records here, marked or not, by Browser.
   std::map<int64_t, std::set<int32_t>> bound_;

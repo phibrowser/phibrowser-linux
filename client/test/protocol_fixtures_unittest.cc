@@ -654,6 +654,7 @@ TEST(ProtocolFixturesTest, PageToClientFixturesAreTheOnesTheClientKnows) {
                                    "bm_move",
                                    "tab_bookmark",
                                    "tab_bookmark_first",
+                                   "bm_pin",
                                    "bm_edit_end",
                                    "window_minimize",
                                    "window_maximize",
@@ -1187,6 +1188,10 @@ TEST(ProtocolFixturesTest, BookmarkActionFixturesAreRead) {
   EXPECT_EQ("F-1", action.parent);
   EXPECT_EQ("", action.before_guid);
   EXPECT_TRUE(action.first);
+  action = ReadAction("bm_pin");
+  EXPECT_EQ(PageActionKind::kBmPin, action.kind);
+  EXPECT_EQ("B-1", action.guid);
+  EXPECT_EQ("4F2A-2", action.before_guid);
 }
 
 TEST(ProtocolFixturesTest, AnEmptyRenameTextIsReadAndTheOtherNeedsAreKept) {

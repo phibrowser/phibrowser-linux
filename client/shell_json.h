@@ -207,6 +207,8 @@ enum class PageActionKind {
   kBmRename,        // guid, text: the end of an inline rename
   kBmMove,          // guid, parent, before_guid: a row dragged to another
                     // place in the section
+  kBmPin,           // guid, before_guid: a bookmark row dragged into the
+                    // pinned grid
   kBmEditEnd,       //       the inline rename's field ended, any way
   kGroupOverviewClose,  // Escape in the page while an overview shows
   kWindowMinimize,      //       the page's minimize button
@@ -270,10 +272,10 @@ struct PageAction {
   // kTabMove, kPinUnpin: the tab that `id`, or what `guid`'s cell becomes, is
   // to stand before, 0 for after the last tab of the list.
   int32_t before = 0;
-  // kPinMove, kTabPin: the record whose cell `guid`'s, or the new one, is to
-  // stand before, "" for after the last cell. kBmMove, kTabBookmark: the row of
-  // `parent` that `guid`, or the new bookmark, is to stand before, "" for after
-  // its last one.
+  // kPinMove, kTabPin, kBmPin: the record whose cell `guid`'s, or the new one,
+  // is to stand before, "" for after the last cell. kBmMove, kTabBookmark: the
+  // row of `parent` that `guid`, or the new bookmark, is to stand before, ""
+  // for after its last one.
   std::string before_guid;
   // kBmMove, kTabBookmark: the folder `guid`, or the new bookmark, goes into,
   // "" for the top level.

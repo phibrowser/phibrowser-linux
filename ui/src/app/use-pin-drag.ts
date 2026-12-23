@@ -3,7 +3,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { ClientStore, PinnedCell } from '../bridge';
-import { pinOrder, pinPlace, pinTarget } from './pin-drag';
+import { isPinnable, pinOrder, pinPlace, pinTarget } from './pin-drag';
 import { pinnedLayout, type PinnedLayout } from './pinned-layout';
 import {
   dragOf,
@@ -12,6 +12,7 @@ import {
   onSidebarDragEnd,
   sidebarDrag,
   startSidebarDrag,
+  type SidebarDrag,
 } from './sidebar-drag';
 
 /**
@@ -30,7 +31,7 @@ export function reducedMotion(): boolean {
 
 /** What the grid shows for a drag, until the drag ends without a drop. */
 interface Preview {
-  /** The dragged cell; null: the empty slot a dragged tab row would take. */
+  /** The dragged cell; null: the empty slot a dragged tab or bookmark row would take. */
   readonly guid: string | null;
   readonly index: number;
   /**
@@ -46,17 +47,18 @@ interface Preview {
 type Places = readonly (PinnedCell | null)[];
 
 /**
- * The grid as the source of a cell's drag and as the target of one or of a tab
- * row's (HTML5 drag and drop; `region` is the element that takes it, `width`
- * what its layout is worked out for): the places in the order to show, their
- * layout, the cell whose slot is to be empty, and where a tab row's drag stands
- * with the grid (over it, or dropped on it and not answered by a slice yet).
- * The other cells make way as the pointer passes over them. A dragged cell leaving the grid keeps the
- * order shown; a dragged tab's slot closes (Mac
+ * The grid as the source of a cell's drag and as the target of one, of a tab
+ * row's or of a bookmark row's that isPinnable lets in (HTML5 drag and drop;
+ * `region` is the element that takes it, `width` what its layout is worked out
+ * for): the places in the order to show, their layout, the cell whose slot is
+ * to be empty, and `tabDrag`: where a tab or bookmark row's drag stands with
+ * the grid (over it, or dropped on it and not answered by a slice yet). The
+ * other cells make way as the pointer passes over them. A dragged cell leaving
+ * the grid keeps the order shown; a dragged row's slot closes (Mac
  * PinnedTabViewController.swift:1736-1753). Only the grid's own drop acts, by
- * one `pin_move` or `tab_pin`: a web page that accepts the drag makes dragend
- * say "move" as well. With no cell the place is always the first and there is
- * no slot: the drop zone is shown instead (use-empty-pin-zone.ts).
+ * one `pin_move`, `tab_pin` or `bm_pin`: a web page that accepts the drag makes
+ * dragend say "move" as well. With no cell the place is always the first and
+ * there is no slot: the drop zone is shown instead (use-empty-pin-zone.ts).
  */
 export function usePinDrag(
   client: ClientStore,
@@ -137,15 +139,19 @@ export function usePinDrag(
       });
       source.current = { guid, frame };
     };
+    // The grid's part of a drag: null for a bookmark row it does not take.
+    const taken = (dragged: SidebarDrag | null) =>
+      dragged?.kind === 'bookmark' && !isPinnable(client.getState().bookmarks?.items, dragged.guid)
+        ? null
+        : dragged;
     const onOver = (event: DragEvent) => {
-      const dragged = dragOf(event);
-      // A bookmark row is not taken here.
-      if (!dragged || dragged.kind === 'bookmark' || !event.dataTransfer) return;
+      const dragged = taken(dragOf(event));
+      if (!dragged || !event.dataTransfer) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
       const now = latest.current;
-      const isTab = dragged.kind === 'tab';
-      if (isTab && now.items.length === 0) {
+      const isNew = dragged.kind !== 'pin';
+      if (isNew && now.items.length === 0) {
         if (place.current !== null) return;
         place.current = 0;
         setPreview({ guid: null, index: 0 });
@@ -153,38 +159,44 @@ export function usePinDrag(
       }
       const box = node.querySelector('.pin-grid')?.getBoundingClientRect();
       if (!box) return;
-      // The places shown: a dragged tab's slot is one more than the cells.
-      const count = now.items.length + (isTab && place.current !== null ? 1 : 0);
+      // The places shown: a dragged row's slot is one more than the cells.
+      const count = now.items.length + (isNew && place.current !== null ? 1 : 0);
       const target = pinTarget(
         pinnedLayout(now.width, count),
         count,
         event.clientX - box.left,
         event.clientY - box.top,
       );
-      const end = isTab ? now.items.length : count - 1;
-      // A tab that was over no place yet goes to the end (Mac sends a drop it
+      const end = isNew ? now.items.length : count - 1;
+      // A row that was over no place yet goes to the end (Mac sends a drop it
       // cannot place there, PinnedTabViewController.swift:1463-1476).
-      const index = target === 'end' ? end : (target ?? place.current ?? (isTab ? end : null));
+      const index = target === 'end' ? end : (target ?? place.current ?? (isNew ? end : null));
       if (index === null || index === place.current) return;
       place.current = index;
-      setPreview({ guid: isTab ? null : dragged.guid, index });
+      setPreview({ guid: isNew ? null : dragged.guid, index });
     };
     // Fired between the grid's own cells too.
     const onLeave = (event: DragEvent) => {
-      if (sidebarDrag()?.kind !== 'tab' || isOver(node, event)) return;
+      const dragged = sidebarDrag();
+      if (!dragged || dragged.kind === 'pin' || isOver(node, event)) return;
       place.current = null;
       setPreview(null);
     };
     const onDrop = (event: DragEvent) => {
-      const dragged = dragOf(event);
-      if (!dragged || dragged.kind === 'bookmark') return;
+      const dragged = taken(dragOf(event));
+      if (!dragged) return;
       event.preventDefault();
       const index = place.current;
       const from = latest.current.items;
       if (index === null) {
         setPreview(null);
-      } else if (dragged.kind === 'tab') {
-        client.send({ type: 'tab_pin', id: dragged.id, before_guid: from[index]?.guid ?? '' });
+      } else if (dragged.kind !== 'pin') {
+        const before = from[index]?.guid ?? '';
+        client.send(
+          dragged.kind === 'tab'
+            ? { type: 'tab_pin', id: dragged.id, before_guid: before }
+            : { type: 'bm_pin', guid: dragged.guid, before_guid: before },
+        );
         setPreview({ guid: null, index, dropped: from });
       } else {
         const { guid } = dragged;

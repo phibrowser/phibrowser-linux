@@ -817,6 +817,17 @@ export interface TabPinMessage {
   readonly id: number;
   readonly before_guid: string;
 }
+/**
+ * A bookmark row dropped in the pinned grid: the bookmark `guid`, no folder and
+ * no split bookmark, is to become a pinned tab before the cell of
+ * `before_guid`, or last when that is "". The page shows an empty slot there
+ * until its next `pinned` slice.
+ */
+export interface BmPinMessage {
+  readonly type: 'bm_pin';
+  readonly guid: string;
+  readonly before_guid: string;
+}
 
 /**
  * A tab row dropped in the bookmark section: `id` becomes a bookmark in the
@@ -1380,6 +1391,7 @@ export type PageMessage =
   | TabMoveMessage
   | TabPinMessage
   | TabBookmarkMessage
+  | BmPinMessage
   | NavBackMessage
   | ToggleSidebarMessage
   | ContentCoverMessage

@@ -2,8 +2,8 @@
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
 import { describe, expect, it } from 'vitest';
-import type { PinnedCell } from '../bridge';
-import { pinOrder, pinPlace, pinTarget, type PinTarget } from './pin-drag';
+import type { BookmarkRowState, PinnedCell } from '../bridge';
+import { isPinnable, pinOrder, pinPlace, pinTarget, type PinTarget } from './pin-drag';
 import { pinnedLayout } from './pinned-layout';
 
 const cells = (guids: string) => Array.from(guids, (guid) => ({ guid }) as PinnedCell);
@@ -38,6 +38,29 @@ describe('pinTarget', () => {
     ['no cell at all', 0, 10, 10, null],
   ])('%s', (_, count, x, y, expected) => {
     expect(pinTarget(pinnedLayout(240, count), count, x, y)).toBe(expected);
+  });
+});
+
+describe('isPinnable', () => {
+  const row = (guid: string, over: Partial<BookmarkRowState> = {}) =>
+    ({ guid, url: `https://${guid}/`, folder: false, ...over }) as BookmarkRowState;
+  const rows = [
+    row('page'),
+    row('folder', { url: '', folder: true }),
+    row('split', { panes: [{ url: 'https://two/', title: '', stored: 0 }] }),
+    row('blank', { url: '' }),
+  ];
+  it.each<[string, boolean]>([
+    ['page', true],
+    ['folder', false],
+    ['split', false],
+    ['blank', false],
+    ['unlisted', false],
+  ])('%s: %s', (guid, expected) => {
+    expect(isPinnable(rows, guid)).toBe(expected);
+  });
+  it('is nothing without a section', () => {
+    expect(isPinnable(undefined, 'page')).toBe(false);
   });
 });
 

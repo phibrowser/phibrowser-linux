@@ -9,10 +9,11 @@ export const EMPTY_ZONE_HEIGHT = 100;
 
 /**
  * Whether the drop zone for the first pinned tab is open. While nothing is
- * pinned (`empty`) it opens once a dragged tab row is above the tab area,
- * inside the sidebar's width, and stays for the rest of that drag wherever the
- * pointer goes; it closes when the drag ends or a tab is pinned (Mac
- * PinnedTabViewController.swift:995-1029). `region`: the grid's element, which
+ * pinned (`empty`) it opens once a dragged tab or bookmark row is above the tab
+ * area, inside the sidebar's width, and stays for the rest of that drag wherever
+ * the pointer goes; it closes when the drag ends or a tab is pinned (Mac
+ * PinnedTabViewController.swift:995-1029). As on Mac it opens for a folder too,
+ * which use-pin-drag.ts then does not take. `region`: the grid's element, which
  * has no box while the zone is closed.
  */
 export function useEmptyPinZone(region: RefObject<HTMLElement | null>, empty: boolean): boolean {
@@ -21,7 +22,8 @@ export function useEmptyPinZone(region: RefObject<HTMLElement | null>, empty: bo
     const sidebar = region.current?.closest<HTMLElement>('.sidebar');
     if (!empty || !sidebar) return undefined;
     const onOver = (event: DragEvent) => {
-      if (dragOf(event)?.kind !== 'tab' || !isOver(sidebar, event)) return;
+      const kind = dragOf(event)?.kind;
+      if ((kind !== 'tab' && kind !== 'bookmark') || !isOver(sidebar, event)) return;
       const tabs = sidebar.querySelector('.tabs');
       if (tabs && event.clientY < tabs.getBoundingClientRect().top) setOpen(true);
     };

@@ -2009,6 +2009,7 @@ bool IsUserAct(PageActionKind kind) {
     case PageActionKind::kBmRootToggle:
     case PageActionKind::kBmMenu:
     case PageActionKind::kBmMove:
+    case PageActionKind::kBmPin:
     case PageActionKind::kGroupOverviewClose:
     case PageActionKind::kWindowMinimize:
     case PageActionKind::kWindowMaximize:
@@ -2162,6 +2163,8 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
        false, false, false, true},
       {"bm_move", PageActionKind::kBmMove, false, false, false, false, false,
        false, false, false, true},
+      {"bm_pin", PageActionKind::kBmPin, false, false, false, false, false,
+       false, false, false, true},
       {"bm_edit_end", PageActionKind::kBmEditEnd, false, false, false},
       {"group_overview_close", PageActionKind::kGroupOverviewClose, false,
        false, false},
@@ -2214,6 +2217,7 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
   const auto needs_before_guid = [](PageActionKind kind) {
     return kind == PageActionKind::kPinMove ||
            kind == PageActionKind::kTabPin || kind == PageActionKind::kBmMove ||
+           kind == PageActionKind::kBmPin ||
            kind == PageActionKind::kTabBookmark;
   };
   // Of these, the kinds whose place is in a bookmark folder.

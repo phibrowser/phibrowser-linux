@@ -1436,6 +1436,7 @@ describe('page -> client fixtures', () => {
     bm_menu: { type: 'bm_menu', guid: 'B-1', x: 40, y: 120 },
     bm_rename: { type: 'bm_rename', guid: 'F-1', text: 'Reading list' },
     bm_move: { type: 'bm_move', guid: 'B-1', parent: 'F-1', before_guid: 'B-2' },
+    bm_pin: { type: 'bm_pin', guid: 'B-1', before_guid: '4F2A-2' },
     bm_edit_end: { type: 'bm_edit_end' },
     window_minimize: { type: 'window_minimize' },
     window_maximize: { type: 'window_maximize' },

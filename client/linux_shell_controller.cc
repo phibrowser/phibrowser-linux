@@ -8647,6 +8647,7 @@ bool IsPinOrBookmarkRequest(PageActionKind kind) {
     case PageActionKind::kBmMenu:
     case PageActionKind::kBmRename:
     case PageActionKind::kBmMove:
+    case PageActionKind::kBmPin:
     case PageActionKind::kTabBookmark:
       return true;
     default:
@@ -8765,6 +8766,7 @@ void LinuxShellController::HandleAction(phi_framework::ShellId shell,
     case PageActionKind::kPinMove:
     case PageActionKind::kPinUnpin:
     case PageActionKind::kTabPin:
+    case PageActionKind::kBmPin:
       if (action.kind == PageActionKind::kPinClick) {
         // Mac PinnedTabViewController.swift:1082.
         group_overview_.Clear(shell);
@@ -9036,6 +9038,7 @@ void LinuxShellController::HandleAction(phi_framework::ShellId shell,
     case PageActionKind::kBmMenu:
     case PageActionKind::kBmRename:
     case PageActionKind::kBmMove:
+    case PageActionKind::kBmPin:
     case PageActionKind::kWindowMinimize:
     case PageActionKind::kWindowMaximize:
     case PageActionKind::kWindowRestore:

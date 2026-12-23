@@ -382,14 +382,14 @@ describe('a pinned cell dragged over the tab list', () => {
 });
 
 /*
- * The bookmark section takes its own rows and tab rows, and only it takes a
- * bookmark: a pinned cell dropped in it, and a bookmark dropped in the list or
- * in the grid, do nothing.
+ * The bookmark section takes its own rows and tab rows: a pinned cell dropped
+ * in it, and a bookmark dropped in the list, or a folder in the grid, do
+ * nothing.
  */
 describe('a drag between the bookmark section and the others', () => {
-  const bookmark = (guid: string) => ({
+  const bookmark = (guid: string, folder = false) => ({
     ...cells(guid)[0]!,
-    folder: false,
+    folder,
     level: 1,
     expanded: false,
     audible: false,
@@ -397,13 +397,13 @@ describe('a drag between the bookmark section and the others', () => {
   });
 
   /** The section (header, X, Y) from 300, the divider from 408, the tab rows from 436. */
-  function withBookmarks(guids = 'ABCD') {
+  function withBookmarks(guids = 'ABCD', folder = false) {
     const utils = setup(guids, {
       bookmarks: {
         shown: true,
         title: 'Work',
         expanded: true,
-        items: [bookmark('X'), bookmark('Y')],
+        items: [bookmark('X'), bookmark('Y', folder)],
       },
     });
     const { list } = utils;
@@ -471,8 +471,8 @@ describe('a drag between the bookmark section and the others', () => {
     expect(bridge.sent).toEqual([]);
   });
 
-  it('refuses a bookmark over the pinned grid, whose cells stay', () => {
-    const { region, mark, grid, bridge, send, start, end } = withBookmarks();
+  it('refuses a folder over the pinned grid, whose cells stay', () => {
+    const { region, mark, grid, bridge, send, start, end } = withBookmarks('ABCD', true);
     const data = start(mark('Y'));
     bridge.sent.length = 0;
     for (const type of ['dragEnter', 'dragOver'] as const) {
@@ -483,6 +483,38 @@ describe('a drag between the bookmark section and the others', () => {
     expect(grid()).toBe('ABCD');
     expect(animate).not.toHaveBeenCalled();
     expect(bridge.sent).toEqual([]);
+  });
+
+  it('leaves no slot when a bookmark goes back into the section and is dropped there', () => {
+    const { region, mark, line, shown, bridge, send, start, end } = withBookmarks();
+    const slots = () => region.querySelectorAll('.pin-slot').length;
+    const data = start(mark('Y'));
+    bridge.sent.length = 0;
+    expect(send('dragOver', region, cellAt(1), data)).toBe(false);
+    expect(slots()).toBe(1);
+    // On Wayland the section's dragenter may come without the grid's dragleave.
+    send('dragOver', mark('X'), ON_X, data);
+    expect(shown()).toBe(1);
+    send('drop', mark('X'), ON_X, data);
+    end(mark('Y'), data);
+    expect(slots()).toBe(0);
+    expect(line()).toBeNull();
+    expect(bridge.sent).toEqual([{ type: 'bm_move', guid: 'Y', parent: '', before_guid: 'X' }]);
+  });
+
+  it('leaves no line of the section as a bookmark is dropped in the grid', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });
+    const { region, mark, shown, bridge, send, start, end } = withBookmarks();
+    const data = start(mark('Y'));
+    bridge.sent.length = 0;
+    send('dragOver', mark('X'), ON_X, data);
+    send('dragOver', region, cellAt(1), data);
+    send('drop', region, cellAt(1), data);
+    end(mark('Y'), data);
+    expect(shown()).toBe(0);
+    expect(bridge.sent).toEqual([{ type: 'bm_pin', guid: 'Y', before_guid: 'B' }]);
+    expect(frames).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('leaves the slots and the lines of the others as a bookmark is dropped', () => {

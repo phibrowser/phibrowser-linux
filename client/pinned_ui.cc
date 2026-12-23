@@ -529,6 +529,7 @@ void PinnedBookmarksUi::OnPinAction(phi_framework::ShellId shell,
     return;
   }
   if (action.kind == PageActionKind::kTabPin ||
+      action.kind == PageActionKind::kBmPin ||
       action.kind == PageActionKind::kPinUnpin) {
     OnDropBetweenGridAndList(shell, action);
     return;
@@ -583,6 +584,17 @@ void PinnedBookmarksUi::OnDropBetweenGridAndList(phi_framework::ShellId shell,
           (action.before_guid.empty() || FindCell(cells, action.before_guid))) {
         pinned_->Pin(where, host_.RawTabs(shell), action.id,
                      action.before_guid);
+      }
+    } else if (action.kind == PageActionKind::kBmPin) {
+      const BookmarkSection section = Bookmarks(shell);
+      const bool listed =
+          std::ranges::any_of(section.rows, [&action](const BookmarkRow& row) {
+            return row.node.guid == action.guid;
+          });
+      if (bookmarks_ && listed &&
+          (action.before_guid.empty() || FindCell(cells, action.before_guid))) {
+        bookmarks_->MoveToPinned(where, host_.RawTabs(shell), action.guid,
+                                 action.before_guid);
       }
     } else if (const PinCell* cell = FindCell(cells, action.guid);
                cell &&

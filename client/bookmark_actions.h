@@ -134,8 +134,8 @@ class BookmarkActions {
               const std::string& guid,
               const std::string& text);
   // Delete: the row (a folder with its contents) goes and the
-  // pages open for it in this Browser close.
-  void Delete(const Where& where,
+  // pages open for it in this Browser close. True when the store deleted it.
+  bool Delete(const Where& where,
               const std::vector<TabItem>& tabs,
               const std::string& guid);
   // Close Tab and the row's minus (Mac closeBookmark, BrowserState+
@@ -211,6 +211,19 @@ class BookmarkActions {
                           int32_t tab,
                           const std::string& parent,
                           const std::string& before);
+  // A row dropped in the pinned grid (Mac moveBookmarkOut(_:toPinnedTabs:),
+  // BrowserState.swift:9503-9568): the bookmark becomes a pinned record of its
+  // saved address and title before the unit of the record `before`, or last
+  // when that is "", and is deleted; its tab in this Browser stays open as the
+  // record's (PinnedActions::PinPage). Any other tab of this Browser marked
+  // with it closes, as Delete closes it. Nothing for a folder, a split
+  // bookmark, one without an address, or one whose tab is a pane of a split
+  // or in a tab group. True when it was moved; when a step is refused nothing
+  // has changed.
+  bool MoveToPinned(const Where& where,
+                    const std::vector<TabItem>& tabs,
+                    const std::string& guid,
+                    const std::string& before);
   // The editor's Save from its "New Folder..." page (Mac EditPinnedTabView.
   // swift:932-941, BookmarkModel+Sidebar.swift:490-496): a folder named
   // `folder_name` (trimmed) at the top level of this Space, then Edit() with

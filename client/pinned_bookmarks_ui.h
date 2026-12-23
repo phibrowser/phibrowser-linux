@@ -277,9 +277,10 @@ class PinnedBookmarksUi {
   PinnedActions::Where WhereOf(phi_framework::ShellId shell) const;
 
   // pinned_ui.cc
-  // tab_pin and pin_unpin: a tab row dropped in the grid, a cell dropped in
-  // the tab list. Nothing for a tab, a cell or a place the window does not
-  // show; the window gets a pinned slice either way.
+  // tab_pin, bm_pin and pin_unpin: a tab or a bookmark row dropped in the
+  // grid, a cell dropped in the tab list. Nothing for a tab, a bookmark, a
+  // cell or a place the window does not show; the window gets a pinned slice
+  // either way.
   void OnDropBetweenGridAndList(phi_framework::ShellId shell,
                                 const PageAction& action);
   // tab_bookmark: a tab row dropped in the bookmark section. Nothing for a tab

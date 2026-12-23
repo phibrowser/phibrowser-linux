@@ -688,6 +688,23 @@ TEST_F(PinnedSplitUiTest, ATabDroppedInTheGridIsPinnedBeforeTheCellNamed) {
   EXPECT_EQ(spaces_.counted_pins.records.size(), 4u);
 }
 
+// A bookmark row dropped in the grid with no Browser presented: nothing is
+// written; the page's slot still gets its slice.
+TEST_F(PinnedBookmarksUiTest, ABookmarkDroppedInTheGridNeedsABrowser) {
+  RunPass(Tabs());
+  PageAction action;
+  action.kind = PageActionKind::kBmPin;
+  action.guid = "m";
+  spaces_.counted_pins.calls.clear();
+  host_.presented[kShell] = 0;
+  host_.slice_log.clear();
+  module_->OnPinAction(kShell, action);
+  EXPECT_TRUE(spaces_.counted_pins.calls.empty());
+  EXPECT_TRUE(spaces_.counted_marks.calls.empty());
+  EXPECT_EQ(host_.slice_log, (std::vector<std::pair<ShellId, StateSlices>>{
+                                 {kShell, StateSlices::kPinned}}));
+}
+
 // A cell dropped in the tab list, a split's as its split; then a pinned
 // slice, as above.
 TEST_F(PinnedSplitUiTest, ACellDroppedInTheTabListIsUnpinnedAtThePlace) {

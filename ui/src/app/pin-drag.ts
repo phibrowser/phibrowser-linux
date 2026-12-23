@@ -7,16 +7,27 @@
  * cells make way.
  */
 
-import type { PinnedCell } from '../bridge';
+import type { BookmarkRowState, PinnedCell } from '../bridge';
 import { PIN_CELL_HEIGHT, PIN_SPACING, type PinnedLayout } from './pinned-layout';
 
 /**
  * The one type a pinned cell's drag carries in its dataTransfer, with an
  * empty value: what is dragged stays in the page (sidebar-drag.ts). The grid
- * takes a tab row's drag too, by that row's own type; a file or a link carries
- * neither and is none of the grid's.
+ * takes a tab row's and a bookmark row's drag too, by those rows' own types; a
+ * file or a link carries none of them and is none of the grid's.
  */
 export const PIN_DRAG_TYPE = 'application/x-phi-pin';
+
+/**
+ * Whether the grid takes the bookmark row `guid` of `rows`, the section's: a
+ * single page with an address, no folder (Mac PinnedTabViewController.swift:
+ * 1481-1507, BrowserState.swift:9517-9519). A split bookmark, which Mac pins as
+ * a pinned split, is not taken yet.
+ */
+export function isPinnable(rows: readonly BookmarkRowState[] | undefined, guid: string): boolean {
+  const row = rows?.find((one) => one.guid === guid);
+  return row !== undefined && !row.folder && !row.panes && row.url !== '';
+}
 
 /** A cell's index, the end of the grid, or no place (nothing changes). */
 export type PinTarget = number | 'end' | null;

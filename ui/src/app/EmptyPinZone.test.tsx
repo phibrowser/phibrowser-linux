@@ -2,10 +2,10 @@
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
 /*
- * The drop zone that opens for a tab row's drag while nothing is pinned, in a
- * sidebar of a header, the pinned grid and the tab list. jsdom has no
- * DataTransfer and no layout: the events carry a plain object and every box is
- * stubbed.
+ * The drop zone that opens for a tab's or a bookmark row's drag while nothing is
+ * pinned, in a sidebar of a header, the pinned grid and the tab list. jsdom has
+ * no DataTransfer and no layout: the events carry a plain object and every box
+ * is stubbed.
  */
 
 import { createEvent, fireEvent, render, screen } from '@testing-library/react';
@@ -128,24 +128,6 @@ describe('opening the empty pinned zone', () => {
     const { closed, start } = setup();
     expect(closed()).toBe(true);
     start();
-    expect(closed()).toBe(true);
-  });
-
-  it('stays closed for a dragged bookmark row', () => {
-    const { emit, list, header, send, closed } = setup();
-    const mark = {
-      ...pin('X'),
-      folder: false,
-      level: 1,
-      expanded: false,
-      audible: false,
-      muted: false,
-    };
-    emit({ bookmarks: { shown: true, title: 'Work', expanded: true, items: [mark] } });
-    const data = new Transfer();
-    fireEvent.dragStart(list.querySelector('.bm-row')!, { dataTransfer: data });
-    expect(data.types).toEqual(['application/x-phi-bookmark']);
-    expect(send('dragOver', header, HEADER, data)).toBe(true);
     expect(closed()).toBe(true);
   });
 
@@ -346,5 +328,76 @@ describe('an open empty pinned zone', () => {
     end(1, data);
     expect(vi.getTimerCount()).toBe(0);
     expect(frame).not.toHaveBeenCalled();
+  });
+});
+
+describe('a bookmark row dragged with nothing pinned', () => {
+  const PANES = [{ url: 'https://two/', title: '', stored: 0 }];
+  /** The zone opened by the drag of the only row of the section. */
+  function opened(kind: string) {
+    const utils = setup();
+    const { emit, list, header, send, zone, bridge } = utils;
+    const mark = {
+      ...pin('X'),
+      folder: kind === 'folder',
+      level: 1,
+      expanded: false,
+      audible: false,
+      muted: false,
+      ...(kind === 'split bookmark' ? { panes: PANES } : {}),
+    };
+    emit({ bookmarks: { shown: true, title: 'Work', expanded: true, items: [mark] } });
+    const row = list.querySelector('.bm-row')!;
+    const data = new Transfer();
+    fireEvent.dragStart(row, { dataTransfer: data });
+    expect(zone()).toBeNull();
+    send('dragOver', header, HEADER, data);
+    bridge.sent.length = 0;
+    const finish = () => fireEvent.dragEnd(row, { dataTransfer: data });
+    return { ...utils, data, finish };
+  }
+
+  it.each(['bookmark', 'folder', 'split bookmark'])('opens and stays for a %s', (kind) => {
+    const { region, list, send, zone, closed, data, finish, bridge } = opened(kind);
+    expect(zone()).not.toBeNull();
+    expect(region.style.height).toBe('100px');
+    send('dragOver', list, [100, 400], data);
+    expect(zone()).not.toBeNull();
+    finish();
+    expect(closed()).toBe(true);
+    expect(bridge.sent).toEqual([]);
+  });
+
+  it('takes a bookmark as the first cell', () => {
+    const { region, send, zone, emit, data, finish, bridge } = opened('bookmark');
+    expect(send('dragOver', zone()!, ZONE, data)).toBe(false);
+    expect(zone()!.dataset['over']).toBe('true');
+    expect(send('drop', zone()!, ZONE, data)).toBe(false);
+    finish();
+    expect(bridge.sent).toEqual([{ type: 'bm_pin', guid: 'X', before_guid: '' }]);
+    expect(zone()).not.toBeNull();
+    emit({ pinned: { items: [pin('A')] } });
+    expect(zone()).toBeNull();
+    expect(region.querySelectorAll('.pin-cell')).toHaveLength(1);
+  });
+
+  it('goes with the next slice when the client pinned nothing', () => {
+    const { send, zone, emit, closed, data, finish } = opened('bookmark');
+    send('dragOver', zone()!, ZONE, data);
+    send('drop', zone()!, ZONE, data);
+    finish();
+    emit({ pinned: { items: [] } });
+    expect(closed()).toBe(true);
+  });
+
+  it.each(['folder', 'split bookmark'])('takes no %s', (kind) => {
+    const { send, zone, closed, data, finish, bridge } = opened(kind);
+    for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
+      expect(send(type, zone()!, ZONE, data)).toBe(true);
+      expect(zone()!.dataset['over']).toBeUndefined();
+    }
+    finish();
+    expect(closed()).toBe(true);
+    expect(bridge.sent).toEqual([]);
   });
 });

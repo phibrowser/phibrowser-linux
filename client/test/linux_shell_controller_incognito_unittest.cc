@@ -747,6 +747,7 @@ TEST_F(IncognitoWindowTest, ADraggedPinnedCellIsNotItsRequest) {
   Page(incognito, R"({"v":1,"type":"pin_move","guid":"A","before_guid":""})");
   Page(incognito, R"({"v":1,"type":"pin_unpin","guid":"A","before":0})");
   Page(incognito, R"({"v":1,"type":"tab_pin","id":1,"before_guid":""})");
+  Page(incognito, R"({"v":1,"type":"bm_pin","guid":"a","before_guid":""})");
   EXPECT_TRUE(source_.pins.calls.empty());
   EXPECT_TRUE(host_.posts.empty());
 }

@@ -658,19 +658,19 @@ bool BookmarkActions::Rename(const Where& where,
   return store_->Rename(guid, name);
 }
 
-void BookmarkActions::Delete(const Where& where,
+bool BookmarkActions::Delete(const Where& where,
                              const std::vector<TabItem>& tabs,
                              const std::string& guid) {
   if (!store_) {
-    return;
+    return false;
   }
   const std::vector<BookmarkNode> nodes = Nodes(where);
   if (!FindNode(nodes, guid)) {
-    return;
+    return false;
   }
   const std::set<std::string> gone = Subtree(nodes, guid);
   if (!store_->Delete(guid)) {
-    return;
+    return false;
   }
   // What was remembered of the folders that went goes with them.
   const std::set<std::string> expanded = store_->ExpandedFolders();
@@ -707,6 +707,7 @@ void BookmarkActions::Delete(const Where& where,
     }
     backend_->CloseTab(where.instance, tab);
   }
+  return true;
 }
 
 void BookmarkActions::Close(const Where& where,
@@ -920,6 +921,37 @@ bool BookmarkActions::MoveTabToBookmarks(const Where& where,
     return refused("a tab could not be marked as a new bookmark's");
   }
   return true;
+}
+
+bool BookmarkActions::MoveToPinned(const Where& where,
+                                   const std::vector<TabItem>& tabs,
+                                   const std::string& guid,
+                                   const std::string& before) {
+  if (!Usable()) {
+    return false;
+  }
+  const std::vector<BookmarkNode> nodes = Nodes(where);
+  const BookmarkNode* node = FindNode(nodes, guid);
+  if (!node || node->folder || !node->panes.empty() || node->url.empty()) {
+    return false;
+  }
+  const TabItem* open = TabMarked(tabs, guid);
+  // As PinnedActions::Pin refuses a pane; a grouped tab's mark would leave a
+  // pinned tab in the group.
+  if (open && (!open->split_id.empty() || !open->group_id.empty())) {
+    return false;
+  }
+  // Without the tab that is the record's by then: Delete closes the others.
+  std::vector<TabItem> others = tabs;
+  if (open) {
+    std::erase_if(others,
+                  [open](const TabItem& tab) { return tab.id == open->id; });
+  }
+  return !pinned_
+              ->PinPage(where, node->url, node->title, before,
+                        open ? open->id : 0, guid,
+                        [&] { return Delete(where, others, guid); })
+              .empty();
 }
 
 bool BookmarkActions::EditIntoNewFolder(const Where& where,

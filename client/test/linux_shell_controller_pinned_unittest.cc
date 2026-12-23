@@ -19,6 +19,7 @@
 #include "base/values.h"
 #include "chrome/browser/phinomenon/phi_framework/phi_framework_api.h"
 #include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
+#include "client/bookmark_store.h"
 #include "client/key_commands.h"
 #include "client/linux_shell_controller.h"
 #include "client/overlay_content.h"
@@ -388,6 +389,188 @@ TEST_F(PinnedTest, ADraggedTabIsPinnedInItsPlaceAndADraggedCellUnpinned) {
   EXPECT_EQ(OrderIn(LastPage(shell, "\"pinned\"")), "A B");
   EXPECT_EQ(tabs_.CountCalls("open"), 0);
   EXPECT_EQ(tabs_.CountCalls("before 100 2 3"), 1);
+}
+
+BookmarkNode Mark(const char* guid, const char* parent = "") {
+  BookmarkNode n;
+  n.guid = guid;
+  n.parent = parent;
+  n.title = std::string("t-") + guid;
+  n.url = std::string("https://") + guid + "/";
+  return n;
+}
+
+std::string BmPin(const char* guid, const char* before) {
+  return std::string(R"({"v":1,"type":"bm_pin","guid":")") + guid +
+         R"(","before_guid":")" + before + R"("})";
+}
+
+// The item of `guid` in the pinned slice `state`, up to the next one.
+std::string ItemIn(const std::string& state, const std::string& guid) {
+  const size_t at = state.find("\"guid\":\"" + guid + "\"");
+  return at == std::string::npos
+             ? std::string()
+             : state.substr(at, state.find("\"guid\":", at + 1) - at);
+}
+
+// A bookmark row dropped in the grid: its open tab becomes the new cell's
+// where it is, the row goes, in every window of the Space.
+TEST_F(PinnedTest, ADraggedBookmarkIsPinnedInItsPlaceWithItsTab) {
+  source_.pins.records = {Rec("A", "https://a/"), Rec("B", "https://b/")};
+  source_.bookmarks.Tree("default-space") = {Mark("m"), Mark("n")};
+  tabs_.windows[100] = ThreeTabs();
+  Retag(tabs_, 100, 2, "m");
+  const ShellId shell = Start();
+  const ShellId second = SecondWindow(200);
+  source_.pins.calls.clear();
+  source_.bookmarks.calls.clear();
+  tabs_.calls.clear();
+  host_.posts.clear();
+  Page(shell, BmPin("m", "B"));
+  EXPECT_EQ(source_.pins.calls,
+            (std::vector<std::string>{"create Default default-space https://m/ "
+                                      "at 1"}));
+  EXPECT_EQ(source_.bookmarks.calls, (std::vector<std::string>{"delete m"}));
+  EXPECT_EQ(tabs_.CountCalls("tag 100 2 G1"), 1);
+  EXPECT_EQ(tabs_.CountCalls("keep 100 2"), 1);
+  for (const char* verb : {"activate", "close", "open", "before", "after",
+                           "toend", "place", "move"}) {
+    EXPECT_EQ(tabs_.CountCalls(verb), 0) << verb;
+  }
+  // The framework tells the tab's new mark.
+  ViewOf marked(100, tabs_.windows[100]);
+  controller_.OnWindowChanged(marked.view,
+                              phi_framework::WindowChangeReason::kTabs);
+  host_.RunTasks();
+  const std::string pinned = LastPage(shell, "\"pinned\"");
+  EXPECT_EQ(OrderIn(pinned), "A G1 B");
+  EXPECT_NE(ItemIn(pinned, "G1").find("\"tab\":2"), std::string::npos);
+  const std::string rows = LastPage(shell, "\"bookmarks\"");
+  EXPECT_EQ(ItemIn(rows, "m"), "");
+  EXPECT_NE(ItemIn(rows, "n"), "");
+  controller_.OnShellPageReady(shell);
+  EXPECT_EQ(LastPage(shell, "\"tabs\"").find("\"id\":2,"), std::string::npos);
+  const std::string other = LastPage(second, "\"pinned\"");
+  EXPECT_EQ(OrderIn(other), "A G1 B");
+  EXPECT_NE(ItemIn(other, "G1").find("\"tab\":0"), std::string::npos);
+  EXPECT_EQ(ItemIn(LastPage(second, "\"bookmarks\""), "m"), "");
+}
+
+TEST_F(PinnedTest, AClosedBookmarkDraggedToAnEmptyGridIsItsOnlyCell) {
+  source_.bookmarks.Tree("default-space") = {Mark("m"), Mark("n")};
+  const ShellId shell = Start();
+  host_.posts.clear();
+  tabs_.calls.clear();
+  Page(shell, BmPin("n", ""));
+  const std::string pinned = LastPage(shell, "\"pinned\"");
+  EXPECT_EQ(OrderIn(pinned), "G1");
+  EXPECT_NE(pinned.find("\"tab\":0"), std::string::npos);
+  EXPECT_EQ(tabs_.CountCalls("open"), 0);
+}
+
+TEST_F(PinnedTest, ADraggedBookmarksActiveTabStaysActiveAsTheCells) {
+  source_.bookmarks.Tree("default-space") = {Mark("m")};
+  tabs_.windows[100] = ThreeTabs();
+  Retag(tabs_, 100, 1, "m");
+  const ShellId shell = Start();
+  tabs_.calls.clear();
+  Page(shell, BmPin("m", ""));
+  EXPECT_EQ(tabs_.CountCalls("activate"), 0);
+  ViewOf marked(100, tabs_.windows[100]);
+  controller_.OnWindowChanged(marked.view,
+                              phi_framework::WindowChangeReason::kTabs);
+  host_.RunTasks();
+  EXPECT_NE(LastPage(shell, "\"pinned\"").find("\"active\":true"),
+            std::string::npos);
+}
+
+// The page keeps an empty slot until its next pinned slice: it gets one also
+// for what is refused.
+TEST_F(PinnedTest, ADropOfABookmarkThatIsRefusedStillSendsThePinnedSlice) {
+  source_.pins.records = {Rec("A", "https://a/")};
+  BookmarkNode folder = Mark("f");
+  folder.folder = true;
+  folder.url.clear();
+  BookmarkNode split = Mark("s");
+  split.panes = {{"https://s2/", "two"}};
+  source_.bookmarks.Tree("default-space") = {folder, Mark("in", "f"), split,
+                                             Mark("m")};
+  tabs_.windows[100] = ThreeTabs();
+  Retag(tabs_, 100, 2, "m");
+  const ShellId shell = Start();
+  source_.pins.calls.clear();
+  source_.bookmarks.calls.clear();
+  tabs_.calls.clear();
+  // Unknown, in a closed folder, a folder, a split bookmark; no such cell.
+  for (const std::string& drop :
+       {BmPin("zz", ""), BmPin("in", ""), BmPin("f", ""), BmPin("s", ""),
+        BmPin("m", "nope")}) {
+    host_.posts.clear();
+    Page(shell, drop);
+    EXPECT_EQ(OrderIn(LastPage(shell, "\"pinned\"")), "A") << drop;
+  }
+  EXPECT_TRUE(source_.pins.calls.empty());
+  EXPECT_EQ(tabs_.CountCalls("tag"), 0);
+  // The store refuses the record.
+  source_.pins.succeed = false;
+  host_.posts.clear();
+  Page(shell, BmPin("m", ""));
+  EXPECT_EQ(source_.pins.calls.size(), 1u);
+  EXPECT_EQ(OrderIn(LastPage(shell, "\"pinned\"")), "A");
+  EXPECT_EQ(tabs_.CountCalls("tag"), 0);
+  EXPECT_TRUE(source_.bookmarks.calls.empty());
+  controller_.OnShellPageReady(shell);
+  EXPECT_NE(ItemIn(LastPage(shell, "\"bookmarks\""), "m"), "");
+}
+
+// The page never sees the bookmark twice, or not at all, in between.
+TEST_F(PinnedTest, NothingIsToldBetweenTheWritesOfADraggedBookmark) {
+  source_.bookmarks.Tree("default-space") = {Mark("m")};
+  tabs_.windows[100] = ThreeTabs();
+  Retag(tabs_, 100, 2, "m");
+  const ShellId shell = Start();
+  const size_t before = host_.posts.size();
+  std::vector<size_t> during;
+  const auto note = [&] { during.push_back(host_.posts.size()); };
+  source_.pins.on_create = note;
+  source_.bookmarks.on_delete = note;
+  Page(shell, BmPin("m", ""));
+  EXPECT_EQ(during, (std::vector<size_t>{before, before}));
+  // What follows has the end state only.
+  size_t slices = 0;
+  for (size_t i = before; i < host_.posts.size(); ++i) {
+    const std::string& post = host_.posts[i].json;
+    if (post.find("\"pinned\":{") != std::string::npos) {
+      EXPECT_EQ(OrderIn(ItemIn(post, "G1")), "G1") << post;
+      ++slices;
+    }
+    EXPECT_EQ(ItemIn(post, "m"), "") << post;
+  }
+  // The one refresh's, and the one that answers the drop.
+  EXPECT_EQ(slices, 2u);
+}
+
+// Another window's tab of the bookmark is not the dropping window's to bind
+// or close: it stays open there as a normal tab.
+TEST_F(PinnedTest, ADraggedBookmarksTabInAnotherWindowBecomesANormalTab) {
+  source_.bookmarks.Tree("default-space") = {Mark("m")};
+  const ShellId shell = Start();
+  const ShellId second = SecondWindow(200);
+  Retag(tabs_, 200, 3, "m");
+  ViewOf open(200, tabs_.windows[200]);
+  controller_.OnWindowChanged(open.view,
+                              phi_framework::WindowChangeReason::kTabs);
+  host_.RunTasks();
+  std::vector<std::string> at_delete;
+  source_.bookmarks.on_delete = [&] { at_delete = tabs_.calls; };
+  tabs_.calls.clear();
+  Page(shell, BmPin("m", ""));
+  EXPECT_EQ(source_.pins.records.size(), 1u);
+  EXPECT_TRUE(at_delete.empty());
+  EXPECT_EQ(tabs_.CountCalls("close"), 0);
+  EXPECT_EQ(tabs_.CountCalls("tag 200 3 "), 1);
+  controller_.OnShellPageReady(second);
+  EXPECT_NE(LastPage(second, "\"tabs\"").find("\"id\":3,"), std::string::npos);
 }
 
 TEST_F(PinnedTest, APressOnAnOpenCellOnlySwitchesToItsTab) {

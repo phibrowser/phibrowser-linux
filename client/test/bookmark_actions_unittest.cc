@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
 #include "client/bookmark_actions.h"
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -704,6 +705,258 @@ TEST(BookmarkActionsTest, AMoveTheStoreRefusesIsToldInOneLine) {
   ASSERT_EQ(problems.size(), 1u);
   EXPECT_EQ(problems[0].find("t-d"), std::string::npos);
   EXPECT_EQ(problems[0].find("https://d/"), std::string::npos);
+}
+
+// The tree of the drags into the pinned grid: a, the folder f with b, e
+// without an address, the split bookmark s, c and d.
+std::vector<BookmarkNode> PinTree() {
+  BookmarkNode split = Mark("s", "", "https://s1/");
+  split.panes = {{"https://s2/", "two"}};
+  return {Mark("a", "", "https://a/"),
+          Folder("f", ""),
+          Mark("b", "f", "https://b/"),
+          Mark("e", "", ""),
+          split,
+          Mark("c", "", "https://c/"),
+          Mark("d", "", "https://d/")};
+}
+
+// P1, the pinned split P2 with P3, P4.
+std::vector<PinRecord> PinGrid() {
+  std::vector<PinRecord> records;
+  for (const char* guid : {"P1", "P2", "P3", "P4"}) {
+    PinRecord r;
+    r.guid = guid;
+    r.url = std::string("https://") + guid + "/";
+    records.push_back(r);
+  }
+  for (const size_t pane : {1, 2}) {
+    records[pane].unit = {"P2", "P3"};
+    records[pane].layout = "vertical";
+  }
+  return records;
+}
+
+// 11 shows a's page, moved on from the saved address; 14 is a pane of a split
+// and 15 is in a tab group.
+std::vector<TabItem> PinTabs() {
+  std::vector<TabItem> tabs = {
+      Tab(11, "https://a/x", "a", true, "Page A"), Tab(12, "https://n/"),
+      Tab(14, "https://c/", "c"), Tab(15, "https://d/", "d")};
+  tabs[2].split_id = "split";
+  tabs[3].group_id = "group";
+  return tabs;
+}
+
+std::string GuidsOf(const std::vector<PinRecord>& records) {
+  std::string guids;
+  for (const PinRecord& r : records) {
+    guids += (guids.empty() ? "" : " ") + r.guid;
+  }
+  return guids;
+}
+
+using Lines = std::vector<std::string>;
+
+struct PinFixture : Fixture {
+  PinFixture() {
+    store.Tree("S") = PinTree();
+    pins.records = PinGrid();
+    pinned.SetProblemSink(
+        [this](const std::string& text) { problems.push_back(text); });
+    actions.SetProblemSink(
+        [this](const std::string& text) { problems.push_back(text); });
+  }
+  bool Move(const char* guid, const char* before) {
+    return actions.MoveToPinned(At(), PinTabs(), guid, before);
+  }
+  bool Has(const std::string& guid) {
+    for (const BookmarkNode& node : store.Tree("S")) {
+      if (node.guid == guid) {
+        return true;
+      }
+    }
+    return false;
+  }
+  std::vector<std::string> problems;
+};
+
+// A bookmark dropped in the pinned grid (Mac moveBookmarkOut(_:
+// toPinnedTabs:), BrowserState.swift:9503-9568): a record of the saved address
+// and title, its tab the record's, then the bookmark goes.
+TEST(BookmarkActionsTest, ABookmarkMovedToTheGridKeepsItsTabAndIsDeleted) {
+  PinFixture f;
+  Lines at_delete;
+  f.store.on_delete = [&] { at_delete = f.backend.calls; };
+  EXPECT_TRUE(f.Move("a", "P4"));
+  EXPECT_EQ(f.pins.calls, (Lines{"create P S https://a/ at 3"}));
+  EXPECT_EQ(f.backend.calls, (Lines{"tag 7 11 G1", "keep 7 11"}));
+  EXPECT_EQ(at_delete, (Lines{"tag 7 11 G1"}));
+  EXPECT_EQ(f.store.calls, (Lines{"delete a"}));
+  ASSERT_EQ(GuidsOf(f.pins.records), "P1 P2 P3 G1 P4");
+  EXPECT_EQ(f.pins.records[3].url, "https://a/");
+  EXPECT_EQ(f.pins.records[3].title, "t-a");
+  EXPECT_FALSE(f.Has("a"));
+  EXPECT_TRUE(f.problems.empty());
+}
+
+// Before a pinned split is before its first record, as a tab's drop.
+TEST(BookmarkActionsTest, ABookmarkMovedToTheGridGoesBeforeTheUnitNamed) {
+  const struct {
+    const char* before;
+    const char* line;
+    const char* order;
+  } places[] = {
+      {"", "create P S https://a/", "P1 P2 P3 P4 G1"},
+      {"P1", "create P S https://a/ at 0", "G1 P1 P2 P3 P4"},
+      {"P2", "create P S https://a/ at 1", "P1 G1 P2 P3 P4"},
+      {"P3", "create P S https://a/ at 1", "P1 G1 P2 P3 P4"},
+  };
+  for (const auto& place : places) {
+    PinFixture f;
+    EXPECT_TRUE(f.Move("a", place.before));
+    EXPECT_EQ(f.pins.calls, (Lines{place.line}));
+    EXPECT_EQ(GuidsOf(f.pins.records), place.order);
+    EXPECT_EQ(f.backend.calls, (Lines{"tag 7 11 G1", "keep 7 11"}));
+  }
+  PinFixture f;
+  f.pins.records.clear();
+  EXPECT_TRUE(f.Move("a", ""));
+  EXPECT_EQ(GuidsOf(f.pins.records), "G1");
+}
+
+TEST(BookmarkActionsTest, AClosedBookmarkMovedToTheGridOpensNothing) {
+  PinFixture f;
+  EXPECT_TRUE(f.Move("b", ""));
+  EXPECT_EQ(f.pins.calls, (Lines{"create P S https://b/"}));
+  EXPECT_TRUE(f.backend.calls.empty());
+  EXPECT_EQ(f.store.calls, (Lines{"delete b"}));
+}
+
+TEST(BookmarkActionsTest, WhatCannotBePinnedIsNotMovedToTheGrid) {
+  const auto refused = [](PinFixture& f, const char* guid, const char* before) {
+    EXPECT_FALSE(f.Move(guid, before)) << guid << " before " << before;
+    EXPECT_TRUE(f.pins.calls.empty()) << guid;
+    EXPECT_TRUE(f.backend.calls.empty()) << guid;
+    EXPECT_TRUE(f.store.calls.empty()) << guid;
+  };
+  PinFixture f;
+  // Unknown, a folder, a split bookmark, no address, a pane's, a group's.
+  for (const char* guid : {"zz", "f", "s", "e", "c", "d"}) {
+    refused(f, guid, "");
+  }
+  refused(f, "a", "nope");
+  f.pins.usable = false;
+  refused(f, "a", "");
+  f.pins.usable = true;
+  f.store.usable = false;
+  refused(f, "a", "");
+  BookmarkActions none(&f.backend, nullptr, &f.pinned);
+  EXPECT_FALSE(none.MoveToPinned(At(), PinTabs(), "a", ""));
+  EXPECT_TRUE(f.pins.calls.empty());
+}
+
+// Each refused step takes the ones before it back and is told in one line.
+TEST(BookmarkActionsTest, ARefusedStepOfAMoveToTheGridChangesNothing) {
+  const auto unchanged = [](PinFixture& f, const char* guid) {
+    EXPECT_FALSE(f.Move(guid, "P4"));
+    EXPECT_EQ(GuidsOf(f.pins.records), "P1 P2 P3 P4");
+    EXPECT_TRUE(f.Has(guid));
+    ASSERT_EQ(f.problems.size(), 1u);
+    EXPECT_EQ(f.problems[0].find("t-"), std::string::npos) << f.problems[0];
+    EXPECT_EQ(f.problems[0].find("http"), std::string::npos) << f.problems[0];
+  };
+  const std::string create = "create P S https://a/ at 3";
+  {
+    PinFixture f;
+    f.pins.succeed = false;
+    unchanged(f, "a");
+    EXPECT_EQ(f.pins.calls, (Lines{create}));
+    EXPECT_TRUE(f.backend.calls.empty());
+    EXPECT_TRUE(f.store.calls.empty());
+  }
+  {
+    PinFixture f;
+    f.backend.actions_succeed = false;
+    unchanged(f, "a");
+    EXPECT_EQ(f.pins.calls, (Lines{create, "remove G1"}));
+    EXPECT_EQ(f.backend.calls, (Lines{"tag 7 11 G1"}));
+    EXPECT_TRUE(f.store.calls.empty());
+  }
+  {
+    PinFixture f;
+    f.store.fail_delete = true;
+    unchanged(f, "a");
+    EXPECT_EQ(f.pins.calls, (Lines{create, "remove G1"}));
+    EXPECT_EQ(f.backend.calls, (Lines{"tag 7 11 G1", "tag 7 11 a"}));
+    EXPECT_EQ(f.store.calls, (Lines{"delete a"}));
+  }
+  {
+    PinFixture f;
+    f.store.fail_delete = true;
+    unchanged(f, "b");
+    EXPECT_EQ(f.pins.calls, (Lines{"create P S https://b/ at 3", "remove G1"}));
+    EXPECT_TRUE(f.backend.calls.empty());
+  }
+}
+
+// The first tab of the mark is the bookmark's; another one closes with the
+// bookmark, as when it is deleted.
+TEST(BookmarkActionsTest, ASecondTabOfAMovedBookmarkClosesAndTheFirstStays) {
+  PinFixture f;
+  std::vector<TabItem> tabs = PinTabs();
+  tabs.push_back(Tab(13, "https://a/", "a"));
+  EXPECT_TRUE(f.actions.MoveToPinned(At(), tabs, "a", ""));
+  EXPECT_EQ(f.backend.calls,
+            (Lines{"tag 7 11 G1", "tag 7 13 ", "close 7 13", "keep 7 11"}));
+}
+
+TEST(BookmarkActionsTest, AMovedBookmarksTabIsNotKeptLoadedWithTheSettingOff) {
+  PinFixture f;
+  f.pinned.SetKeepPinnedTabsLoaded(false);
+  EXPECT_TRUE(f.Move("a", ""));
+  EXPECT_EQ(f.backend.calls, (Lines{"tag 7 11 G1"}));
+}
+
+// Until the framework reports the new mark the Browser's tabs still carry the
+// deleted bookmark's: the tab is the cell's all the same, and no orphan.
+TEST(BookmarkActionsTest, AMovedBookmarksTabIsTheCellsBeforeItsMarkIsReported) {
+  PinFixture f;
+  EXPECT_TRUE(f.Move("a", "P1"));
+  std::vector<TabItem> tabs = PinTabs();
+  PinnedView view = f.pinned.View(At(), tabs);
+  EXPECT_EQ(view.cells[0].record.guid, "G1");
+  EXPECT_EQ(view.cells[0].tab, 11);
+  EXPECT_EQ(std::ranges::count(view.orphans, 11), 0);
+  // A list read afresh has the new mark; the window's own may still be old.
+  tabs[0].tag = "G1";
+  EXPECT_EQ(f.pinned.View(At(), tabs).cells[0].tab, 11);
+  tabs[0].tag = "a";
+  EXPECT_EQ(f.pinned.View(At(), tabs).cells[0].tab, 11);
+  // Unpinned: a normal tab.
+  tabs[0].tag = "";
+  EXPECT_EQ(f.pinned.View(At(), tabs).cells[0].tab, 0);
+}
+
+// The new record has no icon yet: the one the page shows, seen before while
+// the page was the bookmark's, counts as arriving again and is kept with it.
+TEST(BookmarkActionsTest, AMovedBookmarksRecordTakesTheIconItsPageShows) {
+  PinFixture f;
+  f.backend.favicons[11] = SolidFavicon(16, 16, 5);
+  TabItem tab = Tab(11, "https://a/", "a", true);
+  tab.favicon = 3;
+  const auto save = [&] {
+    const PinnedView view = f.pinned.View(At(), {tab});
+    f.pinned.SaveFavicons(
+        At(), view,
+        BookmarkActions::LiveIcons(f.actions.View(At(), view.normal, "S")));
+  };
+  save();
+  EXPECT_EQ(f.pins.favicons.count("a"), 1u);
+  EXPECT_TRUE(f.actions.MoveToPinned(At(), {tab}, "a", ""));
+  tab.tag = "G1";
+  save();
+  EXPECT_EQ(f.pins.favicons.count("G1"), 1u);
 }
 
 // The editor's folder choice is the Space's folders,

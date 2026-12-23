@@ -36,6 +36,9 @@ class FakePinStore : public PinStore {
                         std::optional<size_t> index) override {
     calls.push_back("create " + profile + " " + space + " " + url +
                     (index ? " at " + std::to_string(*index) : ""));
+    if (on_create) {
+      on_create();
+    }
     if (!succeed) {
       return "";
     }
@@ -367,6 +370,8 @@ class FakePinStore : public PinStore {
   PinnedTabScope scope = PinnedTabScope::kProfile;
   PinScopeChange change_result = PinScopeChange::kChanged;
   std::function<void()> on_change;
+  // Called inside CreatePin.
+  std::function<void()> on_create;
   // Called inside SetFavicon, as the store's change notice may be.
   std::function<void()> on_favicon_written;
   int counter = 0;

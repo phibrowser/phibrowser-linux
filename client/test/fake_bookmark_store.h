@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -152,7 +153,10 @@ class FakeBookmarkStore : public BookmarkStore {
   }
   bool Delete(const std::string& guid) override {
     calls.push_back("delete " + guid);
-    if (!succeed || !Find(guid)) {
+    if (on_delete) {
+      on_delete();
+    }
+    if (!succeed || fail_delete || !Find(guid)) {
       return false;
     }
     std::set<std::string> gone = {guid};
@@ -236,9 +240,12 @@ class FakeBookmarkStore : public BookmarkStore {
   bool usable = true;
   // Only CreateBookmark fails (a folder can still be made).
   bool fail_bookmarks = false;
-  // Only Update or only Move fails.
+  // Only Update, only Move or only Delete fails.
   bool fail_update = false;
   bool fail_move = false;
+  bool fail_delete = false;
+  // Called inside Delete.
+  std::function<void()> on_delete;
   int counter = 0;
   std::vector<std::string> calls;
 
