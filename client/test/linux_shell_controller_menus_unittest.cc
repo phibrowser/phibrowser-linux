@@ -174,6 +174,19 @@ class MenusTest : public testing::Test {
     return "";
   }
 
+  // Every mark "records nothing" and every forced close from now on, in one
+  // order.
+  void LogMarksAndCloses() {
+    instances_.on_mark = [this] {
+      marks_and_closes_.push_back("mark " +
+                                  std::to_string(instances_.marked.back()));
+    };
+    host_.on_forced_close = [this](int64_t window) {
+      marks_and_closes_.push_back("close " + std::to_string(window));
+    };
+  }
+
+  std::vector<std::string> marks_and_closes_;
   FakeShellHost host_;
   FakeSpaceSource source_;
   FakeInstanceHost instances_;
@@ -1975,6 +1988,44 @@ TEST_F(MenusTest,
   EXPECT_EQ(host_.forced_closes[0], 200);
   ASSERT_EQ(source_.deletions.size(), 1u);
   EXPECT_EQ(source_.deletions[0], "s2|");  // Not the default: no hand-off.
+}
+
+// A deleted Space's Browser leaves nothing to reopen: it is marked to record
+// nothing before it closes (Mac closeRetiredWindow, SpaceManager.swift:
+// 14345-14353, from deleteSpace, :6884).
+TEST_F(MenusTest, ADeletedSpacesBrowserIsMarkedToRecordNothingThenClosed) {
+  const ShellId shell = Start();
+  Visit(shell, "s2", 200);
+  LogMarksAndCloses();
+  RightClickArea(shell);
+  Choose(shell, "delete_space");
+  Press(shell, "delete");
+  EXPECT_EQ(marks_and_closes_,
+            (std::vector<std::string>{"mark 200", "close 200"}));
+}
+
+TEST_F(MenusTest, EveryWindowsBrowserOfADeletedSpaceIsMarkedAlsoAHiddenOne) {
+  const ShellId a = Start();
+  Visit(a, "s2", 200);
+  const ShellId b = SecondWindow(300);  // Shows s2 too, then leaves it.
+  Visit(b, "default-space", 301);
+  LogMarksAndCloses();
+  RightClickArea(a);
+  Choose(a, "delete_space");
+  Press(a, "delete");
+  EXPECT_EQ(marks_and_closes_,
+            (std::vector<std::string>{"mark 200", "close 200", "mark 300",
+                                      "close 300"}));
+}
+
+TEST_F(MenusTest, ACancelledDeletionMarksNothing) {
+  const ShellId shell = Start();
+  Visit(shell, "s2", 200);
+  RightClickArea(shell);
+  Choose(shell, "delete_space");
+  Press(shell, "cancel");
+  EXPECT_TRUE(instances_.marked.empty());
+  EXPECT_TRUE(host_.forced_closes.empty());
 }
 
 TEST_F(MenusTest, TheDeletedSpaceIsGoneFromTheListEveryWindowGets) {

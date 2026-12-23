@@ -57,6 +57,19 @@ class ReplaceDutiesTest : public testing::Test {
     host_.RunTasks();
   }
 
+  // Every mark "records nothing" and every forced close from now on, in one
+  // order.
+  void LogMarksAndCloses() {
+    instances_.on_mark = [this] {
+      marks_and_closes_.push_back("mark " +
+                                  std::to_string(instances_.marked.back()));
+    };
+    host_.on_forced_close = [this](int64_t window) {
+      marks_and_closes_.push_back("close " + std::to_string(window));
+    };
+  }
+
+  std::vector<std::string> marks_and_closes_;
   FakeShellHost host_;
   FakeSpaceSource source_;
   FakeInstanceHost instances_;
@@ -77,6 +90,17 @@ TEST_F(ReplaceDutiesTest, EveryOtherSpaceIsTakenOffWithoutDeletingARow) {
   EXPECT_TRUE(source_.deletions.empty());
   EXPECT_EQ(3u, source_.spaces.size());
   EXPECT_GT(source_.record_writes.size(), writes);
+}
+
+// (f): a Browser taken off is marked to record nothing before it closes, as
+// a deletion's (Mac SpaceManager.swift:7089-7091, 14345-14353).
+TEST_F(ReplaceDutiesTest, ABrowserTakenOffIsMarkedToRecordNothingThenClosed) {
+  Start();
+  Show("s2", 200);
+  LogMarksAndCloses();
+  EXPECT_EQ(std::nullopt, controller_.TakeSpacesOffForReplace({"Profile 1"}));
+  EXPECT_EQ((std::vector<std::string>{"mark 200", "close 200"}),
+            marks_and_closes_);
 }
 
 // (f), Mac :15263-15276: the retreat is default-space exactly, not the
@@ -104,6 +128,14 @@ TEST_F(ReplaceDutiesTest, TheDefaultSpaceMustStay) {
             controller_.TakeSpacesOffForReplace({"Default"}));
   EXPECT_TRUE(host_.forced_closes.empty());
   EXPECT_EQ(200, host_.presents.back().window);
+}
+
+TEST_F(ReplaceDutiesTest, ARefusedReplaceMarksNothing) {
+  Start();
+  Show("s2", 200);
+  EXPECT_EQ(std::optional<std::string>("default_space"),
+            controller_.TakeSpacesOffForReplace({"Default"}));
+  EXPECT_TRUE(instances_.marked.empty());
 }
 
 // (c): without the store's Spaces the shell cannot tell.

@@ -207,6 +207,19 @@ class ChangeProfileTest : public testing::Test {
     return found;
   }
 
+  // Every mark "records nothing" and every forced close from now on, in one
+  // order.
+  void LogMarksAndCloses() {
+    instances_.on_mark = [this] {
+      marks_and_closes_.push_back("mark " +
+                                  std::to_string(instances_.marked.back()));
+    };
+    host_.on_forced_close = [this](int64_t window) {
+      marks_and_closes_.push_back("close " + std::to_string(window));
+    };
+  }
+
+  std::vector<std::string> marks_and_closes_;
   FakeShellHost host_;
   FakeSpaceSource source_;
   FakeInstanceHost instances_;
@@ -462,6 +475,24 @@ TEST_F(ChangeProfileTest, ThreeWindowsGiveTheirTabsAndOnlyOneKeepsTheSpace) {
   EXPECT_NE(host_.presented_instance(second), 400);
 }
 
+// Each Browser of the Space's old profile is marked to record nothing right
+// before it closes: its tabs were reopened on the new profile (Mac
+// finishProfileChange, SpaceManager.swift:7567-7572).
+TEST_F(ChangeProfileTest, EveryOldProfilesBrowserIsMarkedThenClosed) {
+  const ShellId shell = InS2(TabsOf({Tab(1, "https://a/", true)}));
+  SecondWindow(400);                        // Shows s2.
+  const ShellId third = SecondWindow(500);  // Shows s2, then leaves it.
+  Visit(third, "default-space", 501, TabsOf({Tab(1, "https://d3/", true)}));
+  LogMarksAndCloses();
+  ChangeTo(shell, "Work");
+  framework_.RequestedBrowser(201, instances_.requested_profiles.size(),
+                              "Work");
+  host_.RunTasks();
+  EXPECT_EQ(marks_and_closes_,
+            (std::vector<std::string>{"mark 200", "close 200", "mark 500",
+                                      "close 500", "mark 400", "close 400"}));
+}
+
 // The requesting window closes before the new Browser comes: the change
 // ends (a Linux choice), the store already names the new profile, so
 // another window that shows the Space goes to the default Space and its old
@@ -478,6 +509,17 @@ TEST_F(ChangeProfileTest, AnEndedChangeStillMovesTheOtherWindowOff) {
   EXPECT_EQ(instances_.requested_profiles.back(), "Default");
   EXPECT_NE(host_.presented_instance(second), 400);
   EXPECT_EQ(host_.forced_closes, (std::vector<int64_t>{400}));
+}
+
+TEST_F(ChangeProfileTest, AnEndedChangeMarksTheOtherWindowsOldBrowser) {
+  const ShellId shell = InS2(TabsOf({Tab(1, "https://a/", true)}));
+  SecondWindow(400);
+  LogMarksAndCloses();
+  ChangeTo(shell, "Work");
+  controller_.OnShellClosed(shell);
+  host_.RunTasks();
+  EXPECT_EQ(marks_and_closes_,
+            (std::vector<std::string>{"mark 400", "close 400"}));
 }
 
 // Choice: when the Space changed is the one holding the default role (its
@@ -528,6 +570,22 @@ TEST_F(ChangeProfileTest, AnOtherWindowThatCannotLeaveKeepsItsBrowser) {
   EXPECT_EQ(host_.presented_instance(shell), 201);
   EXPECT_EQ(host_.presented_instance(second), 400);
   EXPECT_EQ(host_.forced_closes, (std::vector<int64_t>{200}));
+}
+
+// The mark is never cleared, so a Browser that stays must not get it: its
+// later ordinary close would leave no record.
+TEST_F(ChangeProfileTest, ABrowserThatStaysIsNotMarked) {
+  const ShellId shell = InS2(TabsOf({Tab(1, "https://a/", true)}));
+  const ShellId second = SecondWindow(400);
+  LogMarksAndCloses();
+  ChangeTo(shell, "Work");
+  const uint64_t token = instances_.requested_profiles.size();
+  instances_.next_token_fails = true;  // The default Space's Browser.
+  framework_.RequestedBrowser(201, token, "Work");
+  host_.RunTasks();
+  ASSERT_EQ(host_.presented_instance(second), 400);
+  EXPECT_EQ(marks_and_closes_,
+            (std::vector<std::string>{"mark 200", "close 200"}));
 }
 
 // A second request while one is in progress is refused; Mac
@@ -598,6 +656,21 @@ TEST_F(ChangeProfileTest, TheNewBrowserReplacesTheOldInPlace) {
   host_.RunTasks();
   EXPECT_TRUE(host_.closes.empty());  // The window stays.
   EXPECT_EQ(host_.presented_instance(shell), 201);
+}
+
+// Marked when it closes, not while the new Browser is awaited: a tab the user
+// closes in the old Browser meanwhile is still recorded (Mac
+// respawnRetiredWindowIds, SpaceManager.swift:9907-9912).
+TEST_F(ChangeProfileTest, TheReplacedBrowserIsMarkedOnlyWhenItCloses) {
+  const ShellId shell = InS2(TabsOf({Tab(1, "https://a/", true)}));
+  LogMarksAndCloses();
+  ChangeTo(shell, "Work");
+  EXPECT_TRUE(marks_and_closes_.empty());
+  framework_.RequestedBrowser(201, instances_.requested_profiles.size(),
+                              "Work");
+  host_.RunTasks();
+  EXPECT_EQ(marks_and_closes_,
+            (std::vector<std::string>{"mark 200", "close 200"}));
 }
 
 // The order (Mac changeProfile, :7062-7071: prepare, the store write, the
@@ -1104,6 +1177,25 @@ TEST_F(ChangeProfileTest, AStoreThatRefusesTheSettingsChangeClosesNothing) {
   EXPECT_TRUE(host_.forced_closes.empty());
   Select(shell, "s2");
   EXPECT_EQ(host_.presented_instance(shell), 200);  // Its old Browser.
+}
+
+TEST_F(ChangeProfileTest, TheSettingsChangeMarksTheHiddenBrowserItCloses) {
+  const ShellId shell = InS2(TabsOf({Tab(1, "https://a/", true)}));
+  Select(shell, "default-space");
+  LogMarksAndCloses();
+  controller_.ChangeSpaceProfileForSettings("s2", "Work");
+  host_.RunTasks();
+  EXPECT_EQ(marks_and_closes_,
+            (std::vector<std::string>{"mark 200", "close 200"}));
+}
+
+TEST_F(ChangeProfileTest, AStoreThatRefusesTheSettingsChangeMarksNothing) {
+  const ShellId shell = InS2(TabsOf({Tab(1, "https://a/", true)}));
+  Select(shell, "default-space");
+  source_.store_refuses = true;
+  controller_.ChangeSpaceProfileForSettings("s2", "Work");
+  host_.RunTasks();
+  EXPECT_TRUE(instances_.marked.empty());
 }
 
 }  // namespace

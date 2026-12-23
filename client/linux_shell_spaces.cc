@@ -599,7 +599,10 @@ bool LinuxShellController::TakeWindowsOffSpace(
           [&](const PendingMove& move) { return move.space == space_id; }),
       pending_moves_.end());
   // Step 2: its Browser in every Phi window, closed without beforeunload.
-  // Pairs first: the host may call back.
+  // Each is marked first: its Space is gone, so its close must leave nothing
+  // to reopen and must not keep its profile for the next start (Mac
+  // closeRetiredWindow, SpaceManager.swift:14345-14353). Pairs first: the
+  // host may call back.
   std::vector<std::pair<phi_framework::ShellId, int64_t>> instances;
   for (const phi_framework::ShellId shell : shells) {
     if (const int64_t instance = space_model_.InstanceOf(shell, space_id)) {
@@ -607,6 +610,7 @@ bool LinuxShellController::TakeWindowsOffSpace(
     }
   }
   for (const auto& [shell, instance] : instances) {
+    instances_host_->MarkWindowRecordsNothingOnClose(instance);
     host_->CloseInstanceWithoutUnload(shell, instance);
   }
   // Its parked windows die with it, before the rows go (their profile is

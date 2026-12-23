@@ -556,7 +556,12 @@ void LinuxShellController::RunChangeEndTask(void* context) {
   }
   // The replaced Browsers close, unless one is still the one shown (a present
   // that failed): closing it would close the window. Looked up one by
-  // one: a close may call back.
+  // one: a close may call back. Each is marked right before its close, no
+  // earlier (what the user closes in it until then is recorded) and never
+  // when it stays (the mark cannot be taken back): the Space is no longer on
+  // its profile, so its close must leave nothing to reopen and must not keep
+  // that profile for the next start (Mac closeRetiredWindow,
+  // SpaceManager.swift:14345-14353, from finishProfileChange, :7567-7572).
   for (const int64_t old : posted->closing) {
     const auto owner = controller->instance_shell_.find(old);
     if (owner == controller->instance_shell_.end()) {
@@ -569,6 +574,7 @@ void LinuxShellController::RunChangeEndTask(void* context) {
                    "[PhiClient] a replaced Browser is still shown; it "
                    "stays\n");
     } else {
+      controller->instances_host_->MarkWindowRecordsNothingOnClose(old);
       controller->host_->CloseInstanceWithoutUnload(shell, old);
     }
   }
