@@ -23,13 +23,13 @@ import {
   type Span,
 } from './tab-drag';
 
-/** A tab row the list lets the pointer drag (TabRow draws the attribute). */
-const DRAGGABLE_ROW = '.tab-row[draggable="true"]';
+/** A row the list lets the pointer drag (TabRow and SplitRow draw the attribute). */
+const DRAGGABLE_ROW = '.tab-row[draggable="true"], .split-row[draggable="true"]';
 
 /** The bookmark section and the divider under it, children of the tab list. */
 const BOOKMARKS = ':scope > .bookmarks, :scope > .bm-divider';
 
-/** A tab whose row can be dragged: one in no split, a tab group's too. */
+/** A tab whose own row can be dragged: one in no split, a tab group's too. */
 export function dragsAlone(tab: Tab): boolean {
   return tab.split === undefined;
 }
@@ -84,10 +84,10 @@ function measure(list: Element, dragged: SidebarDrag['kind']): DropLayout {
       });
       continue;
     }
-    const kind = element.matches(DRAGGABLE_ROW)
-      ? 'tab'
-      : element.matches('.split-row')
-        ? 'split'
+    const kind = element.matches('.split-row')
+      ? 'split'
+      : element.matches(DRAGGABLE_ROW)
+        ? 'tab'
         : 'other';
     add(kind, element, index);
     units.push({ first: tabIdOf(element), ...span(element) });
@@ -119,7 +119,8 @@ export function insideList(list: Element, event: MouseEvent): boolean {
 }
 
 /**
- * The list as the source of a tab row's drag and as the target of one, of a
+ * The list as the source of a tab row's or a split row's drag (Mac
+ * SidebarTabListViewController.swift:1748-1756) and as the target of one, of a
  * pinned cell's or of a bookmark row's (HTML5 drag and drop): the ref for the list's element, where to
  * draw the drop line in it (null for none) and whether the drag is over the
  * list (the New Tab row then sits in the list instead of sticking to its edge:
@@ -174,7 +175,8 @@ export function useTabDrag(
         return;
       }
       const member = row.closest('.tab-group') !== null;
-      startSidebarDrag(event.dataTransfer, { kind: 'tab', id: tabIdOf(row), member });
+      const split = row.matches('.split-row');
+      startSidebarDrag(event.dataTransfer, { kind: 'tab', id: tabIdOf(row), member, split });
     };
     // Of the bookmark rows only a single page becomes a tab: no folder (Mac
     // :2351-2358) and, for now, no split bookmark; the grid takes the same ones.
@@ -251,10 +253,13 @@ export function useTabDrag(
       list.removeEventListener('dragend', onEnd);
     };
   }, [client]);
-  // A tab closed during its drag: the drag ends there.
+  // A tab closed during its drag, or the split of a dragged split row ended:
+  // the drag ends there, no dragend comes from an element that is gone.
   useEffect(() => {
     const dragged = sidebarDrag();
-    if (dragged?.kind === 'tab' && !items?.some((tab) => tab.id === dragged.id)) endSidebarDrag();
+    if (dragged?.kind !== 'tab') return;
+    const tab = items?.find(({ id }) => id === dragged.id);
+    if (!tab || (dragged.split && tab.split === undefined)) endSidebarDrag();
   }, [items]);
   return { listRef, lineTop, over };
 }

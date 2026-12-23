@@ -11,7 +11,7 @@
 import { cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ShellState, Tab } from '../bridge';
-import { endSidebarDrag } from './sidebar-drag';
+import { endSidebarDrag, sidebarDrag } from './sidebar-drag';
 import { TAB_DRAG_TYPE } from './tab-drag';
 import { TabList } from './TabList';
 import { makeClient, makeTab } from './test-helpers';
@@ -103,12 +103,12 @@ afterEach(() => {
 });
 
 describe('dragging a tab row', () => {
-  it('lets every tab in no split be dragged, never its favicon image', () => {
+  it('lets every tab row and split row be dragged, never a part of one', () => {
     const tabs = [
       makeTab(1, { favicon: 3 }),
       makeTab(2, { group: 'g', favicon: 4 }),
-      makeTab(3, { split: 's' }),
-      makeTab(4, { split: 's' }),
+      makeTab(3, { split: 's', favicon: 5 }),
+      makeTab(4, { split: 's', favicon: 6, audible: true }),
       // A split the page cannot draw as one row: its pane is a row of its own.
       makeTab(5, { split: 'lone' }),
     ];
@@ -124,12 +124,32 @@ describe('dragging a tab row', () => {
     expect(rows.map((r) => r.getAttribute('draggable') === 'true')).toEqual([
       true,
       true,
-      false,
+      true,
       false,
     ]);
-    for (const row of rows.slice(0, 2)) {
-      expect(row.querySelector('img')!.getAttribute('draggable')).toBe('false');
+    for (const row of rows.slice(0, 3)) {
+      const images = Array.from(row.querySelectorAll('img'));
+      expect(images.length).toBeGreaterThan(0);
+      expect(images.map((image) => image.getAttribute('draggable'))).toEqual(
+        images.map(() => 'false'),
+      );
+      expect(row.querySelectorAll('[draggable="true"]')).toHaveLength(0);
     }
+  });
+
+  it('lets no split row of a tab group be dragged, and follows the split out of the group', () => {
+    const splits = [{ id: 's', layout: 'vertical' as const, tabs: [1, 2] }];
+    const groups = [{ id: 'g', title: '', color: 'blue' as const, collapsed: false }];
+    const panes = (group?: string) =>
+      [1, 2].map((id) => makeTab(id, group === undefined ? { split: 's' } : { split: 's', group }));
+    const { list, emit } = setup([...panes('g'), makeTab(3)], { splits, groups });
+    const draggable = () => list.querySelector('.split-row')!.getAttribute('draggable') === 'true';
+    expect(list.querySelector('.tab-group .split-row')).not.toBeNull();
+    expect(draggable()).toBe(false);
+    emit({ tabs: { items: [...panes(), makeTab(3)], splits } });
+    expect(draggable()).toBe(true);
+    emit({ tabs: { items: [...panes('g'), makeTab(3)], splits, groups } });
+    expect(draggable()).toBe(false);
   });
 
   it('carries only its own empty marker and allows a move', () => {
@@ -500,6 +520,167 @@ describe('dropping a tab at the edges of the list', () => {
     bridge.sent.length = 0;
     drag('drop', split, 40, data);
     expect(bridge.sent).toEqual([{ type: 'tab_move', id: 4, before: 2 }]);
+  });
+
+  /*
+   * A split row dragged: one unit named by its first pane, wherever it was
+   * pressed (Mac SidebarTabListViewController.swift:1748-1756). The boxes: 1 at
+   * 0, the split 2 | 3 at 36, 4 at 72, the header at 108, 5 at 144, 6 at 180,
+   * the New Tab row at 216.
+   */
+  describe('a split row', () => {
+    const AROUND = {
+      splits: SPLIT.splits,
+      groups: [{ id: 'g', title: '', color: 'blue' as const, collapsed: false }],
+    };
+    const TABS = [
+      makeTab(1),
+      makeTab(2, { split: 's' }),
+      makeTab(3, { split: 's' }),
+      makeTab(4),
+      makeTab(5, { group: 'g' }),
+      makeTab(6),
+    ];
+    const splitOf = (list: Element) => list.querySelector('.split-row')!;
+    const segment = (list: Element, id: number) =>
+      list.querySelector(`.split-segment[data-tab-id="${String(id)}"]`)!;
+
+    it.each([2, 3])('selects the pressed pane %i and drags the whole split', (id) => {
+      const { list, bridge } = setup(TABS, AROUND);
+      const { data, started } = start(splitOf(list), segment(list, id));
+      expect(started).toBe(true);
+      expect(bridge.sent).toEqual([{ type: 'tab_select', id }]);
+      expect([...data.values]).toEqual([[TAB_DRAG_TYPE, '']]);
+      expect(data.effectAllowed).toBe('move');
+      expect(sidebarDrag()).toMatchObject({ kind: 'tab', id: 2, split: true });
+    });
+
+    it.each([
+      ['above the first row', 10, '-1px', 1],
+      ["after the next row, from that row's lower half", 100, '107px', 5],
+      ["before a group, from its header's upper half", 115, '107px', 5],
+      ['before the last row', 185, '179px', 6],
+      ['after the last row, from its lower half', 210, '215px', 0],
+      ['at the New Tab row', 225, '215px', 0],
+      ['below the list', 350, '215px', 0],
+    ])('lands at every slot but its own two: %s', (_what, y, top, before) => {
+      const { list, line, bridge } = setup(TABS, AROUND);
+      const { data } = start(splitOf(list), segment(list, 3));
+      expect(drag('dragOver', list, y, data)).toBe(false);
+      expect(line()?.style.top).toBe(top);
+      bridge.sent.length = 0;
+      drag('drop', list, y, data);
+      fireEvent.dragEnd(splitOf(list), { dataTransfer: data });
+      expect(bridge.sent).toEqual([{ type: 'tab_move', id: 2, before }]);
+      expect(line()).toBeNull();
+    });
+
+    it.each([
+      ['the lower half of the row before it', 30],
+      ['its own upper half', 40],
+      ['its own lower half', 66],
+      ['the upper half of the row after it', 76],
+      ["a group header's lower half", 135],
+      ["a group's row, upper half", 150],
+      ["a group's row, lower half", 175],
+    ])('shows no line and does nothing over %s', (_what, y) => {
+      const { list, line, bridge } = setup(TABS, AROUND);
+      const { data } = start(splitOf(list), segment(list, 2));
+      drag('dragOver', list, 10, data);
+      expect(line()).not.toBeNull();
+      expect(drag('dragOver', list, y, data)).toBe(false);
+      expect(line()).toBeNull();
+      bridge.sent.length = 0;
+      drag('drop', list, y, data);
+      expect(bridge.sent).toEqual([]);
+    });
+
+    it('goes first from the New Tab row at the top', () => {
+      const { list, line, bridge } = setup(TABS, AROUND, { new_tabs_at_top: true });
+      const { data } = start(splitOf(list), segment(list, 2));
+      drag('dragOver', list, 10, data);
+      expect(line()?.style.top).toBe('35px');
+      bridge.sent.length = 0;
+      drag('drop', list, 10, data);
+      expect(bridge.sent).toEqual([{ type: 'tab_move', id: 2, before: 1 }]);
+    });
+
+    it('goes beside another split row by its halves, and is one unit with three panes', () => {
+      const tabs = [
+        ...[1, 2, 3].map((id) => makeTab(id, { split: 'a' })),
+        makeTab(4),
+        ...[5, 6].map((id) => makeTab(id, { split: 'b' })),
+      ];
+      const splits = [
+        { id: 'a', layout: 'vertical' as const, tabs: [1, 2, 3] },
+        { id: 'b', layout: 'vertical' as const, tabs: [5, 6] },
+      ];
+      // The wide split at 0, 4 at 36, the pair at 72.
+      for (const [y, top, before] of [
+        [20, undefined, null],
+        [40, undefined, null],
+        [80, '71px', 5],
+        [102, '107px', 0],
+      ] as const) {
+        const { list, line, bridge } = setup(tabs, { splits });
+        const { data } = start(splitOf(list), segment(list, 3));
+        drag('dragOver', list, y, data);
+        expect(line()?.style.top).toBe(top);
+        bridge.sent.length = 0;
+        drag('drop', list, y, data);
+        expect(bridge.sent).toEqual(before === null ? [] : [{ type: 'tab_move', id: 1, before }]);
+        cleanup();
+      }
+    });
+
+    it('starts no drag from the close or the mute button of a segment', () => {
+      const audible = TABS.map((tab) => (tab.id === 3 ? { ...tab, audible: true } : tab));
+      const { list, line, bridge } = setup(audible, AROUND);
+      for (const button of ['.split-close', '.tab-mute']) {
+        const { data, started } = start(splitOf(list), segment(list, 3).querySelector(button)!);
+        expect(started).toBe(false);
+        expect(data.types).toEqual([]);
+        expect(sidebarDrag()).toBeNull();
+        const marked = Object.assign(new Transfer(), { types: [TAB_DRAG_TYPE] });
+        expect(drag('dragOver', list, 10, marked)).toBe(true);
+        expect(line()).toBeNull();
+      }
+      expect(bridge.sent).toEqual([]);
+    });
+
+    it('ends when the split does, and goes on when one of three panes closes', () => {
+      const wide = [1, 2, 3].map((id) => makeTab(id, { split: 'a' }));
+      const splits = (tabs: number[]) => [{ id: 'a', layout: 'vertical' as const, tabs }];
+      const { list, line, emit, layout } = setup([...wide, makeTab(4), makeTab(5)], {
+        splits: splits([1, 2, 3]),
+      });
+      const { data } = start(splitOf(list), segment(list, 1));
+      drag('dragOver', list, 60, data);
+      emit({
+        tabs: { items: [wide[0]!, wide[1]!, makeTab(4), makeTab(5)], splits: splits([1, 2]) },
+      });
+      layout();
+      expect(drag('dragOver', list, 60, data)).toBe(false);
+      expect(line()).not.toBeNull();
+      // The row is gone, a tab row stands there: no dragend will come from it.
+      emit({ tabs: { items: [makeTab(1), makeTab(4), makeTab(5)] } });
+      expect(line()).toBeNull();
+      expect(sidebarDrag()).toBeNull();
+    });
+
+    it('ends when its first pane closes', () => {
+      const { list, line, emit, layout, bridge } = setup(TABS, AROUND);
+      const { data } = start(splitOf(list), segment(list, 3));
+      drag('dragOver', list, 10, data);
+      expect(line()).not.toBeNull();
+      emit({ tabs: { items: TABS.filter((tab) => tab.id !== 2) } });
+      layout();
+      expect(line()).toBeNull();
+      bridge.sent.length = 0;
+      expect(drag('dragOver', list, 10, data)).toBe(true);
+      drag('drop', list, 10, data);
+      expect(bridge.sent).toEqual([]);
+    });
   });
 
   it('goes to the end from the lower half of a split row that is last', () => {

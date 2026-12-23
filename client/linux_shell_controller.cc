@@ -8761,27 +8761,40 @@ bool IsPinOrBookmarkRequest(PageActionKind kind) {
 // A tab row dropped in the list (tab_move): `tab` goes before `before`, or,
 // when `before` is 0, after the last listed tab outside it (Mac: before the
 // next tab, else after the previous one, BrowserState.swift:8175-8193).
-// Only a tab in no split moves this way, and never into a group: a drag joins
-// no group and breaks no split (the page offers no such drag). A tab in a group
-// leaves it, whether its place changes or not (Mac
-// SidebarTabListViewController.swift:3027-3080): the moves name no group. Where
-// its own place is the one named, only leaving is left to do: `before` is `tab`
-// for the slot right before the group whose first tab it is
-// (SidebarGroupDropResolver.swift:274-276), and 0 when no other tab is listed.
+// Any pane of a split names it: the framework's anchored moves take the split
+// as one unit, its panes together and in their order (Mac BrowserState.swift:
+// 7149-7152, :7755-7839). `before` in the split itself is nothing (:7780-7783),
+// and so is a split with a pane in a group or a marked pane (a pinned
+// split's).
+// Never into a group: a drag joins none. A tab in a group leaves it, whether
+// its place changes or not (Mac SidebarTabListViewController.swift:3027-3080):
+// the moves name no group. Where its own place is the one named, only leaving
+// is left to do: `before` is `tab` for the slot right before the group whose
+// first tab it is (SidebarGroupDropResolver.swift:274-276), and 0 when no other
+// tab is listed.
 void MoveDraggedTab(TabBackend* backend,
                     int64_t window,
                     const std::vector<TabItem>& items,
                     int32_t tab,
                     int32_t before) {
   const auto moving = std::ranges::find(items, tab, &TabItem::id);
-  if (moving == items.end() || !moving->split_id.empty()) {
+  if (moving == items.end()) {
+    return;
+  }
+  const auto in_unit = [&moving](const TabItem& item) {
+    return item.id == moving->id ||
+           (!moving->split_id.empty() && item.split_id == moving->split_id);
+  };
+  if (!moving->split_id.empty() &&
+      std::ranges::any_of(items, [&in_unit](const TabItem& item) {
+        return in_unit(item) && (!item.group_id.empty() || !item.tag.empty());
+      })) {
     return;
   }
   const bool grouped = !moving->group_id.empty();
   if (before == 0) {
-    const auto last = std::ranges::find_if(
-        items.rbegin(), items.rend(),
-        [tab](const TabItem& item) { return item.id != tab; });
+    const auto last =
+        std::ranges::find_if_not(items.rbegin(), items.rend(), in_unit);
     if (last != items.rend()) {
       backend->MoveTabAfter(window, tab, last->id, "");
     } else if (grouped) {
@@ -8792,7 +8805,7 @@ void MoveDraggedTab(TabBackend* backend,
   if (!TakesDropBefore(items, before)) {
     return;
   }
-  if (before != tab) {
+  if (!in_unit(*std::ranges::find(items, before, &TabItem::id))) {
     backend->MoveTabBefore(window, tab, before);
   } else if (grouped) {
     backend->RemoveTabFromGroup(window, tab);

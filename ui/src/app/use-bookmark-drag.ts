@@ -109,8 +109,12 @@ export function useBookmarkDrag(
       const guid = row.getAttribute('data-guid') ?? '';
       startSidebarDrag(event.dataTransfer, { kind: 'bookmark', guid });
     };
+    // For now no split row (Mac makes one bookmark of the split,
+    // BookmarkSectionController.swift:172-184).
     const takes = (dragged: SidebarDrag) =>
-      dragged.kind !== 'pin' || isBookmarkable(client.getState().pinned?.items, dragged.guid);
+      dragged.kind === 'pin'
+        ? isBookmarkable(client.getState().pinned?.items, dragged.guid)
+        : dragged.kind !== 'tab' || !dragged.split;
     const onOver = (event: DragEvent) => {
       const dragged = dragOf(event);
       if (!dragged || !event.dataTransfer) return;

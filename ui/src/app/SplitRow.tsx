@@ -19,6 +19,8 @@ import { TabFavicon, TabMuteButton } from './TabRow';
 
 interface SplitRowProps extends SplitRowData {
   readonly client: ClientStore;
+  /** The row can be dragged as one, whichever segment is pressed. */
+  readonly draggable: boolean;
 }
 
 /**
@@ -43,7 +45,7 @@ interface SplitRowProps extends SplitRowData {
  * Enter or Space on the row acts as Mac's row action does: the active pane,
  * else the first (SidebarItem.swift:128-132).
  */
-function SplitRowView({ client, panes, showUnloaded }: SplitRowProps) {
+function SplitRowView({ client, panes, showUnloaded, draggable }: SplitRowProps) {
   const active = panes.some((pane) => pane.active);
   const [hovered, setHovered] = useState(false);
   const [altDown, setAltDown] = useState(false);
@@ -74,6 +76,7 @@ function SplitRowView({ client, panes, showUnloaded }: SplitRowProps) {
         .join(' | ')}
       tabIndex={0}
       data-panes={panes.length}
+      draggable={draggable}
       onMouseEnter={(event) => {
         setHovered(true);
         setAltDown(event.altKey);
@@ -153,5 +156,6 @@ function SplitRowView({ client, panes, showUnloaded }: SplitRowProps) {
 
 export const SplitRow = memo(
   SplitRowView,
-  (prev, next) => prev.client === next.client && sameSplitRow(prev, next),
+  (prev, next) =>
+    prev.client === next.client && prev.draggable === next.draggable && sameSplitRow(prev, next),
 );

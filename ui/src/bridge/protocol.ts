@@ -798,10 +798,13 @@ export interface TabReopenMessage {
   readonly type: 'tab_reopen';
 }
 /**
- * A tab row dragged to another place in the list: `id` is to stand before
- * the tab `before`, or after the last tab of the list when `before` is 0. A
- * tab of a group leaves it; for the group's first tab, `before` its own id is
- * the slot right before that group.
+ * A tab row or a split row dragged to another place in the list: `id` is to
+ * stand before the tab `before`, or after the last tab of the list when
+ * `before` is 0. For a split row `id` is its first pane and the whole split
+ * moves, its panes together; one with a pane in a group does not move, and
+ * `before` one of its own panes is nothing. A tab of a group leaves it; for
+ * the group's first tab, `before` its own id is the slot right before that
+ * group.
  * The page does not reorder its rows: the client's next tabs slice does.
  */
 export interface TabMoveMessage {

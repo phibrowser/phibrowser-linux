@@ -927,6 +927,97 @@ TEST_F(TabsControllerTest, TheOnlyTabGroupedMovedToTheEndLeavesItsGroup) {
   EXPECT_EQ(expected, backend_.calls);
 }
 
+// Any pane names its split, and the framework moves the split whole (Mac
+// BrowserState.swift:7149-7152, :7755-7839): one call for each drop.
+TEST_F(TabsControllerTest, AMoveOfAPaneMovesItsSplit) {
+  const ShellId shell = OpenWithTwoTabs(TabsToMove());
+  const std::string w = std::to_string(kWindow);
+  Send(shell, Move(106, 101));
+  Send(shell, Move(107, 101));
+  Send(shell, Move(106, 104));  // Before the group, not into it.
+  Send(shell, Move(106, 0));
+  const std::vector<std::string> expected = {
+      "before " + w + " 106 101", "before " + w + " 107 101",
+      "before " + w + " 106 104", "after " + w + " 106 108 "};
+  EXPECT_EQ(expected, backend_.calls);
+}
+
+TEST_F(TabsControllerTest, ASplitThatIsLastMovesToTheEndAfterTheTabBeforeIt) {
+  TabsSnapshot snapshot = TabsToMove();
+  snapshot.items.pop_back();
+  const ShellId shell = OpenWithTwoTabs(snapshot);
+  const std::string w = std::to_string(kWindow);
+  Send(shell, Move(101, 0));
+  // Neither pane is the split's own anchor.
+  Send(shell, Move(106, 0));
+  Send(shell, Move(107, 0));
+  const std::vector<std::string> expected = {"after " + w + " 101 107 ",
+                                             "after " + w + " 106 105 ",
+                                             "after " + w + " 107 105 "};
+  EXPECT_EQ(expected, backend_.calls);
+}
+
+// Mac: a drop on or inside the split's own span does nothing
+// (BrowserState.swift:7780-7783).
+TEST_F(TabsControllerTest, AMoveOfASplitTheListDoesNotAllowDoesNothing) {
+  const ShellId shell = OpenWithTwoTabs(TabsToMove());
+  Send(shell, Move(106, 106));
+  Send(shell, Move(106, 107));
+  Send(shell, Move(107, 106));
+  Send(shell, Move(106, 105));  // Inside a group: no group is joined.
+  Send(shell, Move(106, 999));  // The anchor is not listed.
+  EXPECT_TRUE(backend_.calls.empty());
+}
+
+TEST_F(TabsControllerTest, ASplitThatIsTheWholeListDoesNotMove) {
+  TabsSnapshot snapshot = TabsToMove();
+  snapshot.items = {snapshot.items[5], snapshot.items[6]};
+  const ShellId shell = OpenWithTwoTabs(snapshot);
+  Send(shell, Move(106, 0));
+  Send(shell, Move(107, 0));
+  EXPECT_TRUE(backend_.calls.empty());
+}
+
+TEST_F(TabsControllerTest, ASplitWithOneGroupedPaneDoesNotMove) {
+  TabsSnapshot snapshot = TabsToMove();
+  snapshot.items[6].group_id = "g2";
+  const ShellId shell = OpenWithTwoTabs(snapshot);
+  Send(shell, Move(106, 101));
+  Send(shell, Move(107, 101));
+  Send(shell, Move(106, 0));
+  EXPECT_TRUE(backend_.calls.empty());
+}
+
+// The split of a pinned cell: its panes have no row in the list.
+TEST_F(TabsControllerTest, ASplitWithAMarkedPaneDoesNotMove) {
+  TabsSnapshot snapshot = TabsToMove();
+  snapshot.items[5].tag = "pin-1";
+  const ShellId shell = OpenWithTwoTabs(snapshot);
+  backend_.calls.clear();
+  Send(shell, Move(106, 101));
+  Send(shell, Move(107, 101));
+  Send(shell, Move(106, 0));
+  EXPECT_EQ(0, backend_.CountCalls("before "));
+  EXPECT_EQ(0, backend_.CountCalls("after "));
+}
+
+// The page gets the new order with the framework's next report, not before.
+TEST_F(TabsControllerTest, AMovedSplitIsListedAnewOnlyWithTheNextReport) {
+  const ShellId shell = OpenWithTwoTabs(TabsToMove());
+  Send(shell, Move(106, 101));
+  EXPECT_EQ(1u, backend_.calls.size());
+  EXPECT_TRUE(host_.posts.empty());
+  TabsSnapshot moved = TabsToMove();
+  // 106 and 107 to the front.
+  std::rotate(moved.items.begin(), moved.items.begin() + 5,
+              moved.items.begin() + 7);
+  Change(kWindow, moved, WindowChangeReason::kTabs);
+  const std::string list = LastPost();
+  EXPECT_LT(list.find("\"id\":106,"), list.find("\"id\":107,")) << list;
+  EXPECT_LT(list.find("\"id\":107,"), list.find("\"id\":101,")) << list;
+  EXPECT_EQ(1, backend_.CountCalls("before "));
+}
+
 // A pane of a split that stands in a group: neither is broken.
 TEST_F(TabsControllerTest, AMoveOfAPaneInAGroupDoesNothing) {
   TabsSnapshot snapshot = TabsToMove();
@@ -944,7 +1035,6 @@ TEST_F(TabsControllerTest, AMoveTheListDoesNotAllowDoesNothing) {
   Send(shell, Move(999, 103));  // Not listed.
   Send(shell, Move(101, 999));  // The anchor is not listed.
   Send(shell, Move(101, 101));  // Before itself.
-  Send(shell, Move(106, 101));  // A split's pane: no split is broken.
   Send(shell, Move(101, 105));  // Inside a group: no group is joined.
   Send(shell, Move(104, 105));  // Inside its own group.
   Send(shell, Move(105, 105));  // Before itself, not its group's first tab.

@@ -152,6 +152,7 @@ export function TabList({
                 id={unit.id}
                 panes={unit.panes}
                 showUnloaded={showUnloaded}
+                draggable={segment.group === null}
               />
             ),
           );

@@ -16,8 +16,14 @@ import { TAB_DRAG_TYPE } from './tab-drag';
 
 export type SidebarDrag =
   /** `member`: its row stands in a tab group, so no slot of the list is its
-   *  own: each one outside the group takes it out. */
-  | { readonly kind: 'tab'; readonly id: number; readonly member?: boolean }
+   *  own: each one outside the group takes it out. `split`: a split row, all
+   *  its panes, named by its first one. */
+  | {
+      readonly kind: 'tab';
+      readonly id: number;
+      readonly member?: boolean;
+      readonly split?: boolean;
+    }
   | { readonly kind: 'pin'; readonly guid: string }
   | { readonly kind: 'bookmark'; readonly guid: string };
 

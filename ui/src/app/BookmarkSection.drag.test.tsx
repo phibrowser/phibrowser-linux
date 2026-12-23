@@ -462,6 +462,36 @@ describe.each([
     expect(list.querySelectorAll('.bm-row')).toHaveLength(ROWS.length);
   });
 
+  // Not taken yet: Mac makes one bookmark of the split
+  // (BookmarkSectionController.swift:172-184).
+  it.each([
+    ['a row', 'A', 160],
+    ['a closed folder', 'C', 293],
+  ])('shows and sends nothing for a split row over %s', (_what, over, y) => {
+    const { bridge, emit, layout, list, row, line, targets } = setup(ROWS, together);
+    emit({
+      tabs: {
+        items: [makeTab(1), makeTab(2, { split: 's' }), makeTab(3, { split: 's' })],
+        splits: [{ id: 's', layout: 'vertical', tabs: [2, 3] }],
+      },
+    });
+    layout();
+    const split = list.querySelector('.split-row')!;
+    const { data, started } = start(split);
+    expect(started).toBe(true);
+    drag('dragOver', list.querySelector('.tab-row')!, 385, data);
+    expect(listLine(list)).not.toBeNull();
+    for (const type of ['dragEnter', 'dragOver'] as const) {
+      expect(drag(type, row(over), y, data)).toBe(false);
+      expect([line(), targets(), listLine(list)]).toEqual([null, [], null]);
+    }
+    bridge.sent.length = 0;
+    drag('drop', row(over), y, data);
+    expect(sidebarDrag()).toBeNull();
+    fireEvent.dragEnd(split, { dataTransfer: data });
+    expect(bridge.sent).toEqual([]);
+  });
+
   it.each([
     ['between two rows', 'A', 160, { parent: '', before_guid: 'F' }],
     ['first in a closed folder', 'C', 293, { parent: 'C', before_guid: '', first: true }],

@@ -11,7 +11,7 @@ import { act, createEvent, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PinnedCell, ShellState } from '../bridge';
 import { PinnedGrid } from './PinnedGrid';
-import { endSidebarDrag } from './sidebar-drag';
+import { endSidebarDrag, sidebarDrag } from './sidebar-drag';
 import { TabList } from './TabList';
 import { makeClient, makeTab } from './test-helpers';
 
@@ -327,6 +327,75 @@ describe("a tab group's row dragged over the pinned grid", () => {
     expect(utils.bridge.sent).toEqual([{ type: 'tab_pin', id: 3, before_guid: '' }]);
     expect(container.querySelector('.pin-zone')).not.toBeNull();
     utils.emit({ pinned: { items: cells('A') } });
+    expect(container.querySelector('.pin-zone')).toBeNull();
+  });
+});
+
+/*
+ * Not taken yet: Mac pins the whole split (PinnedTabViewController.swift:
+ * 1612-1620). The zone of an empty grid opens as for every tab row.
+ */
+describe('a split row dragged over the pinned grid', () => {
+  const SPLIT = {
+    tabs: {
+      items: [makeTab(1), makeTab(2, { split: 's' }), makeTab(3, { split: 's' })],
+      splits: [{ id: 's', layout: 'vertical' as const, tabs: [2, 3] }],
+    },
+  };
+
+  it('opens no slot, moves no cell and pins nothing', () => {
+    const { region, list, grid, line, bridge, send, start, end } = setup('ABCD', SPLIT);
+    const split = list.querySelector('.split-row')!;
+    const data = start(split);
+    send('dragOver', list, rowAt(0, 'upper'), data);
+    expect(line()).not.toBeNull();
+    send('dragLeave', list, cellAt(1), data);
+    for (const type of ['dragEnter', 'dragOver'] as const) {
+      expect(send(type, region, cellAt(1), data)).toBe(true);
+    }
+    expect(line()).toBeNull();
+    expect(grid()).toBe('ABCD');
+    expect(send('drop', region, cellAt(1), data)).toBe(true);
+    end(split, data);
+    expect(grid()).toBe('ABCD');
+    expect(animate).not.toHaveBeenCalled();
+    expect(bridge.sent).toEqual([]);
+    expect(sidebarDrag()).toBeNull();
+  });
+
+  it('opens the zone of an empty grid, which takes nothing', () => {
+    const utils = makeClient();
+    const { container } = render(
+      <div className="sidebar">
+        <PinnedGrid client={utils.client} />
+        <div className="tabs">
+          <TabList client={utils.client} />
+        </div>
+      </div>,
+    );
+    utils.emit({ pinned: { items: [] }, ...SPLIT });
+    const sidebar = container.querySelector('.sidebar')!;
+    box(sidebar, 0, 0, 240, 800);
+    box(container.querySelector('.tabs')!, 0, 100, 240, 600);
+    const split = container.querySelector('.split-row')!;
+    const data = new Transfer();
+    fireEvent.mouseDown(split, { button: 0 });
+    fireEvent.dragStart(split, { dataTransfer: data });
+    const send = (type: 'dragOver' | 'drop', target: Element) => {
+      const event = createEvent[type](target, { dataTransfer: data });
+      Object.defineProperty(event, 'clientX', { value: 100 });
+      Object.defineProperty(event, 'clientY', { value: 50 });
+      return fireEvent(target, event);
+    };
+    send('dragOver', sidebar);
+    const zone = container.querySelector('.pin-zone')!;
+    expect(zone).not.toBeNull();
+    utils.bridge.sent.length = 0;
+    expect(send('dragOver', zone)).toBe(true);
+    expect(container.querySelector('[data-over]')).toBeNull();
+    send('drop', zone);
+    fireEvent.dragEnd(split, { dataTransfer: data });
+    expect(utils.bridge.sent).toEqual([]);
     expect(container.querySelector('.pin-zone')).toBeNull();
   });
 });
