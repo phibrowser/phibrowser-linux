@@ -344,6 +344,15 @@ struct PageAction {
 // only syntax-checked; when a member repeats, the last one decides.
 bool ParsePageAction(std::string_view json, PageAction* action);
 
+// Whether a message of this kind is the user's own act: a press, a key the
+// page took, or a drop. False for one the page sends by itself (a pointer
+// that rests, a timer, a box or focus report, an answer to the client's
+// question) and for one it may send without the user, as at a field's blur.
+// Only the user's act takes back a quit (HandleAction). Every kind is placed
+// here; one that can be sent without a key, a press or a drop is false.
+// An answer to an event that only a key brings about (kAddressPanel) is true.
+bool IsUserAct(PageActionKind kind);
+
 // The array of the "extensions" slice's items (protocol/README.md), which the
 // extensions popup is given too.
 std::string ExtensionItemsJson(const std::vector<ExtensionItem>& items);

@@ -890,6 +890,91 @@ TEST_F(ContentRectTest, NullOutputIsRejectedWithoutCrashing) {
       nullptr));
 }
 
+// Only the user's own key, press or drop takes back a quit; what the page
+// sends by itself, or may send without the user, does not.
+TEST(ShellJsonTest, SaysWhichPageActionsAreTheUsersAct) {
+  constexpr PageActionKind kUsers[] = {
+      PageActionKind::kTabSelect,
+      PageActionKind::kTabClose,
+      PageActionKind::kTabDoubleClick,
+      PageActionKind::kTabNew,
+      PageActionKind::kTabSetMuted,
+      PageActionKind::kTabReopen,
+      PageActionKind::kNavBack,
+      PageActionKind::kNavForward,
+      PageActionKind::kNavReload,
+      PageActionKind::kNavStop,
+      PageActionKind::kNavigate,
+      PageActionKind::kAddressPanel,
+      PageActionKind::kReaderToggle,
+      PageActionKind::kSpaceSelect,
+      PageActionKind::kSpaceCreate,
+      PageActionKind::kTabMenu,
+      PageActionKind::kGroupMenu,
+      PageActionKind::kGroupCollapse,
+      PageActionKind::kGroupClose,
+      PageActionKind::kGroupOverview,
+      PageActionKind::kAreaMenu,
+      PageActionKind::kSpaceOverflow,
+      PageActionKind::kAppMenu,
+      PageActionKind::kSiteMenu,
+      PageActionKind::kMorePress,
+      PageActionKind::kPinClick,
+      PageActionKind::kPinReturn,
+      PageActionKind::kPinClose,
+      PageActionKind::kPinMenu,
+      PageActionKind::kPinMove,
+      PageActionKind::kPinUnpin,
+      PageActionKind::kBmClick,
+      PageActionKind::kBmRootToggle,
+      PageActionKind::kBmMenu,
+      PageActionKind::kBmMove,
+      PageActionKind::kGroupOverviewClose,
+      PageActionKind::kWindowMinimize,
+      PageActionKind::kWindowMaximize,
+      PageActionKind::kWindowRestore,
+      PageActionKind::kWindowClose,
+      PageActionKind::kSpaceProfileMenu,
+      PageActionKind::kSpaceProfileCreate,
+      PageActionKind::kSearchTabs,
+      PageActionKind::kSearchTabsPress,
+      PageActionKind::kToggleSidebar,
+      PageActionKind::kExtensionsMenu,
+      PageActionKind::kExtensionsPress,
+      PageActionKind::kExtensionAction,
+      PageActionKind::kExtensionContext,
+      PageActionKind::kNotificationAccept,
+      PageActionKind::kNotificationReject,
+      PageActionKind::kNotificationPrevious,
+      PageActionKind::kNotificationNext,
+      PageActionKind::kNotificationHide,
+      PageActionKind::kNotificationShow,
+      PageActionKind::kNotificationMenu,
+      PageActionKind::kDownloadsButton,
+      PageActionKind::kDownloadsButtonPress,
+      PageActionKind::kProfileMenu,
+      PageActionKind::kFeedbackButton,
+      PageActionKind::kTabRemoveFromSplit,
+      PageActionKind::kTabMove,
+      PageActionKind::kTabPin,
+      PageActionKind::kSpaceMove,
+      PageActionKind::kExtensionMove,
+  };
+  constexpr PageActionKind kPages[] = {
+      PageActionKind::kFocusContent,  PageActionKind::kDownloads,
+      PageActionKind::kIconPicker,    PageActionKind::kThemePicker,
+      PageActionKind::kSpaceCard,     PageActionKind::kSpaceCardHide,
+      PageActionKind::kPinIconPicker, PageActionKind::kBmRename,
+      PageActionKind::kBmEditEnd,     PageActionKind::kExtensionsButton,
+  };
+  for (const PageActionKind kind : kUsers) {
+    EXPECT_TRUE(IsUserAct(kind)) << static_cast<int>(kind);
+  }
+  for (const PageActionKind kind : kPages) {
+    EXPECT_FALSE(IsUserAct(kind)) << static_cast<int>(kind);
+  }
+}
+
 }  // namespace phi_client
 
 namespace phi_client {

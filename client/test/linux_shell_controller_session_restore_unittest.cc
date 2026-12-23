@@ -91,6 +91,11 @@ class SessionRestoreTest : public testing::Test {
     EXPECT_FALSE(handled);
     host_.RunTasks();
   }
+  // The shell page of `shell` sends `json`.
+  void Page(ShellId shell, const std::string& json) {
+    controller_.OnShellPageMessage(shell, json.c_str());
+    host_.RunTasks();
+  }
   // The Space `shell` shows: the "current" member of the last spaces slice
   // posted to it, once its page is ready (which sends the whole state).
   std::string CurrentPostedTo(ShellId shell) {
@@ -522,6 +527,139 @@ TEST_F(SessionRestoreTest, WithNoQuitABareModifierChangesAndSaysNothing) {
   EXPECT_EQ(source_.record_writes.size(), writes);
   Key(200, kVkDigit1 + 2);  // The record is not frozen: a switch writes.
   EXPECT_GT(source_.record_writes.size(), writes);
+}
+
+// The strip's hover card comes up 0.3 s after the pointer came to a Space's
+// item, with no press: in the middle of a quit it wrote half a record.
+constexpr char kSpaceCard[] =
+    R"({"v":1,"type":"space_card","name":"Gamma","profile":"","index":2,)"
+    R"("accent":"#3aa4d5","dark":false,"x":70,"y":50})";
+
+TEST_F(SessionRestoreTest, AHoverCardDuringAQuitKeepsTheRecordFrozen) {
+  RestoreTwoWindows();
+  QuitChord(200);
+  ASSERT_EQ(host_.quit_requests, 1);
+  const RestoreRecord whole = source_.record;
+  const size_t writes = source_.record_writes.size();
+  Page(first_, kSpaceCard);
+  controller_.OnBrowserWindowClosing(100);
+  controller_.OnBrowserWindowClosing(300);
+  EXPECT_EQ(source_.record_writes.size(), writes);
+  EXPECT_EQ(source_.record, whole);
+  EXPECT_TRUE(controller_.quitting());
+}
+
+TEST_F(SessionRestoreTest, AHoverCardKeepsOneWindowsThreeSpacesInOneEntry) {
+  source_.record = {Entry({{7, "s2"}, {8, "default-space"}, {9, "s3"}},
+                          "default-space", /*landing=*/true)};
+  first_ = Open();
+  framework_.SessionRestoredBrowser(200, 7);
+  framework_.SessionRestoredBrowser(300, 8);
+  framework_.SessionRestoredBrowser(400, 9);
+  host_.RunTasks();
+  QuitChord(300);
+  ASSERT_EQ(host_.quit_requests, 1);
+  const RestoreRecord whole = source_.record;
+  const size_t writes = source_.record_writes.size();
+  Page(first_, kSpaceCard);
+  controller_.OnBrowserWindowClosing(200);
+  controller_.OnBrowserWindowClosing(400);
+  controller_.OnBrowserWindowClosing(300);
+  EXPECT_EQ(source_.record_writes.size(), writes);
+  EXPECT_EQ(source_.record, whole);
+}
+
+// The other messages the page sends by itself, or may.
+class PagesOwnMessageTest : public SessionRestoreTest,
+                            public testing::WithParamInterface<const char*> {};
+
+TEST_P(PagesOwnMessageTest, KeepsTheRecordFrozen) {
+  RestoreTwoWindows();
+  QuitChord(200);
+  const RestoreRecord whole = source_.record;
+  const size_t writes = source_.record_writes.size();
+  Page(first_, GetParam());
+  controller_.OnBrowserWindowClosing(100);
+  EXPECT_EQ(source_.record_writes.size(), writes);
+  EXPECT_EQ(source_.record, whole);
+  EXPECT_TRUE(controller_.quitting());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    HoverCard,
+    PagesOwnMessageTest,
+    testing::Values(R"({"v":1,"type":"space_card_hide"})"));
+// Answers to the client's own question.
+INSTANTIATE_TEST_SUITE_P(
+    Answers,
+    PagesOwnMessageTest,
+    testing::Values(
+        R"({"v":1,"type":"downloads","footer":true,"x":16,"y":660,"width":24,)"
+        R"("height":24,"view_width":1000,"view_height":700})",
+        R"({"v":1,"type":"icon_picker","space_id":"s2","x":159,"y":40,)"
+        R"("width":24,"height":24,"view_width":1000,"view_height":700})",
+        R"({"v":1,"type":"theme_picker","space_id":"s2","x":159,"y":40,)"
+        R"("width":24,"height":24,"view_width":1000,"view_height":700})",
+        R"({"v":1,"type":"pin_icon_picker","guid":"P-1","x":12,"y":70,)"
+        R"("width":36,"height":36,"view_width":1000,"view_height":700})"));
+// Also sent at a blur, which a window that goes brings about.
+INSTANTIATE_TEST_SUITE_P(
+    FieldEnd,
+    PagesOwnMessageTest,
+    testing::Values(
+        R"({"v":1,"type":"bm_rename","guid":"F-1","text":"Reading list"})",
+        R"({"v":1,"type":"bm_edit_end"})"));
+INSTANTIATE_TEST_SUITE_P(
+    BoxAndFocus,
+    PagesOwnMessageTest,
+    testing::Values(
+        R"({"v":1,"type":"extensions_button","x":228,"y":52,"width":24,)"
+        R"("height":24})",
+        R"({"v":1,"type":"focus_content"})"));
+
+// The user's press or drop: a page took the quit back, the record is live.
+class UsersMessageTest : public SessionRestoreTest,
+                         public testing::WithParamInterface<const char*> {};
+
+TEST_P(UsersMessageTest, EndsTheQuit) {
+  RestoreTwoWindows();
+  QuitChord(200);
+  ASSERT_TRUE(controller_.quitting());
+  Page(first_, GetParam());
+  EXPECT_FALSE(controller_.quitting());
+  const size_t writes = source_.record_writes.size();
+  controller_.OnBrowserWindowClosing(300);
+  EXPECT_GT(source_.record_writes.size(), writes);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    PressAndDrop,
+    UsersMessageTest,
+    testing::Values(
+        R"({"v":1,"type":"tab_select","id":1})",
+        R"({"v":1,"type":"space_move","space_id":"s3","before_space_id":"s2"})"));
+
+TEST_F(SessionRestoreTest, AHoverCardDuringAQuitSaysSoOnce) {
+  RestoreTwoWindows();
+  QuitChord(200);
+  testing::internal::CaptureStderr();
+  Page(first_, kSpaceCard);
+  const std::string log = testing::internal::GetCapturedStderr();
+  const std::string line =
+      "[PhiClient] session restore: a message the page sent by itself keeps "
+      "the quit (frozen)\n";
+  const size_t at = log.find(line);
+  EXPECT_NE(at, std::string::npos) << log;
+  EXPECT_EQ(log.find(line, at + 1), std::string::npos) << log;
+  EXPECT_EQ(log.find("thaws"), std::string::npos) << log;
+}
+
+TEST_F(SessionRestoreTest, WithNoQuitAHoverCardSaysNothingOfOne) {
+  RestoreTwoWindows();
+  testing::internal::CaptureStderr();
+  Page(first_, kSpaceCard);
+  const std::string log = testing::internal::GetCapturedStderr();
+  EXPECT_EQ(log.find("session restore"), std::string::npos) << log;
 }
 
 TEST_F(SessionRestoreTest, AWriteTheDiskRefusedLandsWhenTheQuitStarts) {

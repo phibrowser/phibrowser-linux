@@ -595,6 +595,20 @@ TEST_F(IncognitoCloseTest, ABareModifierFromTheShellPageDoesNotEndTheQuit) {
       << "the quit's close switched the window";
 }
 
+// The strip's hover card, which the page sends by itself, is not the user
+// acting again either.
+TEST_F(IncognitoCloseTest, AHoverCardDoesNotEndTheQuit) {
+  StartInIncognito();
+  Key(first_, 200, 0x51, kCtrl);  // Ctrl+Q asks ...
+  Key(first_, 200, 0x51, kCtrl);  // ... Ctrl+Q again quits.
+  Page(first_, R"({"v":1,"type":"space_card","name":"Incognito","profile":"",)"
+               R"("index":2,"accent":"#3aa4d5","dark":false,"x":70,"y":50})");
+  controller_.OnBrowserWindowClosing(200);
+  host_.RunTasks();
+  EXPECT_NE(CurrentOf(first_), "default-space")
+      << "the quit's close switched the window";
+}
+
 // The default Space's Browser cannot be had: the window cannot leave and
 // closes as before, which is also Mac's outcome.
 TEST_F(IncognitoCloseTest, AWindowThatCannotLeaveClosesAsBefore) {

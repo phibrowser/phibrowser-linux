@@ -8687,12 +8687,19 @@ void MoveDraggedTab(TabBackend* backend,
 
 void LinuxShellController::HandleAction(phi_framework::ShellId shell,
                                         const PageAction& action) {
-  // A press in the page: the user acts again, no quit is under way (the two
-  // the page sends by itself aside).
-  if (action.kind != PageActionKind::kFocusContent &&
-      action.kind != PageActionKind::kExtensionsButton) {
-    ThawRestoreRecord("a page action");  // Spec choice 2: as quitting_.
+  // The shell interface does not say when a page took a quit back, so the
+  // user's next own act ends it: a key (HandleKey), a menu row
+  // (RunMenuCommand), or here a press, a key the page took or a drop.
+  // What the page sends by itself (its hover card, a box, an answer) does not:
+  // it may come in the middle of a quit, whose closes would then be recorded.
+  if (IsUserAct(action.kind)) {
+    ThawRestoreRecord("a page action");  // As quitting_.
     quitting_ = false;
+  } else if (restore_.frozen() || quitting_) {
+    std::fprintf(stderr,
+                 "[PhiClient] session restore: a message the page sent by "
+                 "itself keeps the quit (%s)\n",
+                 restore_.frozen() ? "frozen" : "not frozen");
   }
   if (const Window* window = FindWindow(shell)) {
     // The page of a window that takes no part in Spaces draws no Space strip

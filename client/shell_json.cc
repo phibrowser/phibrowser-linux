@@ -1970,6 +1970,100 @@ bool SpaceCard(const TopLevel& top) {
 
 }  // namespace
 
+bool IsUserAct(PageActionKind kind) {
+  // No default: a kind added without a case fails the build.
+  switch (kind) {
+    case PageActionKind::kTabSelect:
+    case PageActionKind::kTabClose:
+    case PageActionKind::kTabDoubleClick:
+    case PageActionKind::kTabNew:
+    case PageActionKind::kTabSetMuted:
+    case PageActionKind::kTabReopen:
+    case PageActionKind::kNavBack:
+    case PageActionKind::kNavForward:
+    case PageActionKind::kNavReload:
+    case PageActionKind::kNavStop:
+    case PageActionKind::kNavigate:
+    // Also the answer to focus_address_bar, which only the Ctrl+L key sends.
+    case PageActionKind::kAddressPanel:
+    case PageActionKind::kReaderToggle:
+    case PageActionKind::kSpaceSelect:
+    case PageActionKind::kSpaceCreate:
+    case PageActionKind::kTabMenu:
+    case PageActionKind::kGroupMenu:
+    case PageActionKind::kGroupCollapse:
+    case PageActionKind::kGroupClose:
+    case PageActionKind::kGroupOverview:
+    case PageActionKind::kAreaMenu:
+    case PageActionKind::kSpaceOverflow:
+    case PageActionKind::kAppMenu:
+    case PageActionKind::kSiteMenu:
+    case PageActionKind::kMorePress:
+    case PageActionKind::kPinClick:
+    case PageActionKind::kPinReturn:
+    case PageActionKind::kPinClose:
+    case PageActionKind::kPinMenu:
+    case PageActionKind::kPinMove:
+    case PageActionKind::kPinUnpin:
+    case PageActionKind::kBmClick:
+    case PageActionKind::kBmRootToggle:
+    case PageActionKind::kBmMenu:
+    case PageActionKind::kBmMove:
+    case PageActionKind::kGroupOverviewClose:
+    case PageActionKind::kWindowMinimize:
+    case PageActionKind::kWindowMaximize:
+    case PageActionKind::kWindowRestore:
+    case PageActionKind::kWindowClose:
+    case PageActionKind::kSpaceProfileMenu:
+    case PageActionKind::kSpaceProfileCreate:
+    case PageActionKind::kSearchTabs:
+    case PageActionKind::kSearchTabsPress:
+    case PageActionKind::kToggleSidebar:
+    case PageActionKind::kExtensionsMenu:
+    case PageActionKind::kExtensionsPress:
+    case PageActionKind::kExtensionAction:
+    case PageActionKind::kExtensionContext:
+    case PageActionKind::kNotificationAccept:
+    case PageActionKind::kNotificationReject:
+    case PageActionKind::kNotificationPrevious:
+    case PageActionKind::kNotificationNext:
+    case PageActionKind::kNotificationHide:
+    case PageActionKind::kNotificationShow:
+    case PageActionKind::kNotificationMenu:
+    case PageActionKind::kDownloadsButton:
+    case PageActionKind::kDownloadsButtonPress:
+    case PageActionKind::kProfileMenu:
+    case PageActionKind::kFeedbackButton:
+    case PageActionKind::kTabRemoveFromSplit:
+    case PageActionKind::kTabMove:
+    case PageActionKind::kTabPin:
+    case PageActionKind::kSpaceMove:
+    case PageActionKind::kExtensionMove:
+      return true;
+    // The strip's hover card: the pointer rests, or what the card shows
+    // changes.
+    case PageActionKind::kSpaceCard:
+    case PageActionKind::kSpaceCardHide:
+    // Where a button is.
+    case PageActionKind::kExtensionsButton:
+    // The page gives the keyboard back: a dialog, the strip or the sidebar
+    // goes, or ahead of the message of a press or a drop.
+    case PageActionKind::kFocusContent:
+    // Answers to the client's question; the key or menu row that led to it
+    // has already counted.
+    case PageActionKind::kDownloads:
+    case PageActionKind::kIconPicker:
+    case PageActionKind::kThemePicker:
+    case PageActionKind::kPinIconPicker:
+    // The end of a rename: Enter or Escape, but also a blur, which a closing
+    // window brings about. The message does not say which.
+    case PageActionKind::kBmRename:
+    case PageActionKind::kBmEditEnd:
+      return false;
+  }
+  return false;
+}
+
 bool ParsePageAction(std::string_view json, PageAction* action) {
   struct Type {
     std::string_view name;
