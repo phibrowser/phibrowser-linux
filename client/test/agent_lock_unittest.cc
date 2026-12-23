@@ -156,6 +156,7 @@ constexpr ActionRow kActions[] = {
     {PageActionKind::kPinIconPicker, false},
     {PageActionKind::kPinMove, false},
     {PageActionKind::kPinUnpin, false},
+    {PageActionKind::kPinBookmark, false},
     {PageActionKind::kTabPin, false},
     {PageActionKind::kTabBookmark, false},
     {PageActionKind::kBmClick, false},

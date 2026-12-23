@@ -34,6 +34,9 @@ class FakeBookmarkStore : public BookmarkStore {
                              const FaviconBitmap* favicon) override {
     calls.push_back("create " + space + " [" + parent + "] " + url + " | " +
                     title + (favicon ? " +icon" : ""));
+    if (on_create) {
+      on_create();
+    }
     if (!succeed || fail_bookmarks) {
       return "";
     }
@@ -244,6 +247,8 @@ class FakeBookmarkStore : public BookmarkStore {
   bool fail_update = false;
   bool fail_move = false;
   bool fail_delete = false;
+  // Called inside CreateBookmark.
+  std::function<void()> on_create;
   // Called inside Delete.
   std::function<void()> on_delete;
   int counter = 0;

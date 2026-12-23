@@ -925,6 +925,7 @@ TEST(ShellJsonTest, SaysWhichPageActionsAreTheUsersAct) {
       PageActionKind::kPinMenu,
       PageActionKind::kPinMove,
       PageActionKind::kPinUnpin,
+      PageActionKind::kPinBookmark,
       PageActionKind::kBmClick,
       PageActionKind::kBmRootToggle,
       PageActionKind::kBmMenu,
@@ -1332,6 +1333,38 @@ TEST_F(PageActionTest, PinUnpinCarriesTheRecordAndTheTabItGoesBefore) {
   ExpectRejected(R"({"v":1,"type":"pin_unpin","guid":"A","before":-1})");
   ExpectRejected(R"({"v":1,"type":"pin_unpin","guid":"A","before":"102"})");
   ExpectRejected(R"({"v":1,"type":"pin_unpin","guid":"A","before_guid":"C"})");
+}
+
+// A cell dropped in the bookmark section: its place as for tab_bookmark.
+TEST_F(PageActionTest, PinBookmarkCarriesTheRecordAndItsPlace) {
+  ASSERT_TRUE(Parse(
+      R"({"v":1,"type":"pin_bookmark","guid":"A","parent":"F-1","before_guid":"B-2"})"));
+  EXPECT_EQ(PageActionKind::kPinBookmark, action_.kind);
+  EXPECT_EQ("A", action_.guid);
+  EXPECT_EQ("F-1", action_.parent);
+  EXPECT_EQ("B-2", action_.before_guid);
+  EXPECT_FALSE(action_.first);
+  ASSERT_TRUE(Parse(
+      R"({"v":1,"type":"pin_bookmark","guid":"A","parent":"","before_guid":"","first":true})"));
+  EXPECT_EQ("", action_.parent);
+  EXPECT_EQ("", action_.before_guid);
+  EXPECT_TRUE(action_.first);
+}
+
+TEST_F(PageActionTest, PinBookmarkNeedsTheRecordAndOnePlace) {
+  for (const char* members :
+       {R"("parent":"F-1","before_guid":"B-2")",
+        R"("guid":"","parent":"F-1","before_guid":"B-2")",
+        R"("guid":7,"parent":"F-1","before_guid":"B-2")",
+        R"("guid":"A","before_guid":"B-2")",
+        R"("guid":"A","parent":3,"before_guid":"B-2")",
+        R"("guid":"A","parent":"F-1")",
+        R"("guid":"A","parent":"F-1","first":true)",
+        // Two places.
+        R"("guid":"A","parent":"F-1","before_guid":"B-2","first":true)"}) {
+    ExpectRejected(std::string(R"({"v":1,"type":"pin_bookmark",)") + members +
+                   "}");
+  }
 }
 
 TEST_F(PageActionTest, PinMoveNeedsAGuidAndATextToStandBefore) {

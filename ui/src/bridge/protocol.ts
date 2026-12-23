@@ -845,6 +845,19 @@ export interface TabBookmarkMessage {
   readonly first?: true;
 }
 
+/**
+ * A pinned cell dropped in the bookmark section: the record `guid`, no pane of a
+ * pinned split, becomes a bookmark there, its place as for `tab_bookmark`. The
+ * page hides the cell until its next `pinned` slice.
+ */
+export interface PinBookmarkMessage {
+  readonly type: 'pin_bookmark';
+  readonly guid: string;
+  readonly parent: string;
+  readonly before_guid: string;
+  readonly first?: true;
+}
+
 /** Page -> client: show this Space; an unknown or current id is ignored by the client. */
 export interface SpaceSelectMessage {
   readonly type: 'space_select';
@@ -1459,6 +1472,7 @@ export type PageMessage =
   | BmRenameMessage
   | BmMoveMessage
   | BmToTabsMessage
+  | PinBookmarkMessage
   | BmEditEndMessage
   | WindowMinimizeMessage
   | WindowMaximizeMessage

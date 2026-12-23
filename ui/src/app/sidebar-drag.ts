@@ -4,8 +4,8 @@
 /*
  * What is dragged in the sidebar (HTML5 drag and drop), shared by the pinned
  * grid, the bookmark section and the tab list: a drag that starts in one passes
- * over the others, a tab or a bookmark may be dropped in the grid, a tab in the
- * section and a pinned cell or a bookmark in the list. It stays in the page; the browser's
+ * over the others, and each may be dropped in the two it did not start in (what a
+ * surface refuses is its own rule). It stays in the page; the browser's
  * dataTransfer carries only a marker. The page has one pointer, so one drag at
  * a time.
  */

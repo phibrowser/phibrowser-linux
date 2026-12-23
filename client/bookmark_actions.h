@@ -237,6 +237,22 @@ class BookmarkActions {
                   const std::vector<TabItem>& tabs,
                   const std::string& guid,
                   int32_t before);
+  // A cell dropped in the section (Mac movePinnedTabOut(pinnedGuid:toBookmark:
+  // index:), BrowserState.swift:9343-9399): the pinned record `guid` becomes a
+  // bookmark in `parent` before its child `before`, as for MoveTabToBookmarks,
+  // with the address the cell stands for (its open page's in this Browser, else
+  // the saved one), the saved title and the page's icon, else the record's
+  // saved one, never a custom icon; its tab stays open as that bookmark's, no
+  // longer kept loaded. The record goes last, so that a refused step leaves it:
+  // the bookmark is taken back and the tab gets its mark back. Nothing for a
+  // pane of a pinned split, a record whose tab is a pane of a split or in a tab
+  // group, one without an address, or a place that is not in the tree. True
+  // when it was moved.
+  bool MovePinToBookmarks(const Where& where,
+                          const std::vector<TabItem>& tabs,
+                          const std::string& guid,
+                          const std::string& parent,
+                          const std::string& before);
   // The editor's Save from its "New Folder..." page (Mac EditPinnedTabView.
   // swift:932-941, BookmarkModel+Sidebar.swift:490-496): a folder named
   // `folder_name` (trimmed) at the top level of this Space, then Edit() with
@@ -278,6 +294,21 @@ class BookmarkActions {
   Bindings SplitsOf(int64_t instance) const;
 
  private:
+  // Whether `parent` is a folder of the Space's tree, or "" for the top level,
+  // and `before` a child of it, or "" for after its last one.
+  bool HasPlace(const Where& where,
+                const std::string& parent,
+                const std::string& before) const;
+  // What was dropped at a place HasPlace() found becomes a bookmark: `add`
+  // makes it at the end of `parent` ("" when refused), it goes before `before`,
+  // and `take` gives it the page it was made of. A refused step deletes it
+  // again and is told to the problem sink with `stays`, what is left then.
+  bool MakeAt(const Where& where,
+              const std::string& parent,
+              const std::string& before,
+              const std::function<std::string()>& add,
+              const std::function<bool(const std::string& guid)>& take,
+              const char* stays);
   // A split bound to a bookmark in one Browser (Mac splitBookmarkBindings,
   // one map per window, BrowserState.swift:568). Kept for the run only.
   struct BoundSplit {

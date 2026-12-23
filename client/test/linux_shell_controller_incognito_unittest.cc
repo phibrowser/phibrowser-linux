@@ -16,6 +16,7 @@
 #include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
 #include "client/bookmark_store.h"
 #include "client/linux_shell_controller.h"
+#include "client/pinned_tabs.h"
 #include "client/profile_list.h"
 #include "client/tab_state.h"
 #include "client/test/fake_command_host.h"
@@ -397,6 +398,27 @@ TEST_F(IncognitoWindowTest, ATabDroppedOnBookmarksFromItDoesNothing) {
        R"({"v":1,"type":"tab_bookmark","id":1,"parent":"","before_guid":"a"})");
   EXPECT_EQ(source_.bookmarks.calls.size(), calls);
   EXPECT_EQ(tabs_.CountCalls("tag "), 0);
+}
+
+// Nor does a pinned record (Mac SidebarTabListViewController.swift:1911-1917):
+// it has no cells.
+TEST_F(IncognitoWindowTest, APinnedTabDroppedOnBookmarksFromItDoesNothing) {
+  BookmarkNode mark;
+  mark.guid = "a";
+  mark.url = "https://a/";
+  source_.bookmarks.Tree("default-space") = {mark};
+  PinRecord pin;
+  pin.guid = "P";
+  pin.url = "https://p/";
+  source_.pins.records = {pin};
+  Start();
+  const ShellId incognito = Incognito(300);
+  const size_t calls = source_.bookmarks.calls.size();
+  Page(
+      incognito,
+      R"({"v":1,"type":"pin_bookmark","guid":"P","parent":"","before_guid":"a"})");
+  EXPECT_EQ(source_.bookmarks.calls.size(), calls);
+  EXPECT_EQ(source_.pins.records.size(), 1u);
 }
 
 // It lists no bookmark that could be dragged out of the section (Mac

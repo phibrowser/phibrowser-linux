@@ -192,6 +192,28 @@ class PinnedActions {
                       int32_t open,
                       const std::string& was,
                       const std::function<bool()>& finish);
+  // What the cell of `guid` stands for when it is kept elsewhere: `url`,
+  // trimmed, is its open page's in this Browser, else the saved one, `title`
+  // the saved one (Mac movePinnedTabOut, BrowserState.swift:9343-9387: an open
+  // record's address follows its live page), `tab` its tab, 0 for none. None
+  // when there is no such record or it is a pane of a pinned split, when its
+  // tab is a pane of a split or in a tab group, and without an address.
+  struct Page {
+    std::string url;
+    std::string title;
+    int32_t tab = 0;
+  };
+  std::optional<Page> PageOf(const Where& where,
+                             const std::vector<TabItem>& tabs,
+                             const std::string& guid) const;
+  // The page of the record `guid` is kept elsewhere by now, under the mark
+  // `now`: its tab `open`, 0 for none, takes that mark where it is, the record
+  // goes, and the tab is no longer kept loaded. False when a step is refused:
+  // the record and its tab are then as before.
+  bool HandOver(const Where& where,
+                const std::string& guid,
+                int32_t open,
+                const std::string& now);
   // Unpin: the record goes; this Browser's tab bound to it, if
   // any, becomes a normal tab, else the saved URL opens as a normal tab.
   // Without `before` the tab goes to the new-tab position and a page that was
@@ -366,6 +388,8 @@ class PinnedActions {
                        const std::vector<PinRecord>& unit,
                        const std::string& focus);
   void Bound(int64_t instance, int32_t tab);
+  // `tab` is no record's any more: not kept loaded.
+  void Unbound(int64_t instance, int32_t tab);
   // Marks `tab` while the setting is on.
   void Keep(int64_t instance, int32_t tab);
   TabBackend* const backend_;
@@ -412,9 +436,10 @@ class PinnedActions {
   MarkClaim claim_;
   std::set<std::string> unresolved_;
   std::map<int64_t, Opening> opening_;
-  // By Browser and tab: PinPage gave the tab the mark `now`; a list from before
-  // the framework's next report still says `was`, a mark nothing gives again.
-  // Kept while the tab is there: a list read afresh may come before an old one.
+  // By Browser and tab: PinPage or HandOver gave the tab the mark `now`; a list
+  // from before the framework's next report still says `was`, a mark nothing
+  // gives again. Kept while the tab is there: a list read afresh may come
+  // before an old one.
   struct Remark {
     std::string was;
     std::string now;

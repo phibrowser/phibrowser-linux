@@ -2005,6 +2005,7 @@ bool IsUserAct(PageActionKind kind) {
     case PageActionKind::kPinMenu:
     case PageActionKind::kPinMove:
     case PageActionKind::kPinUnpin:
+    case PageActionKind::kPinBookmark:
     case PageActionKind::kBmClick:
     case PageActionKind::kBmRootToggle:
     case PageActionKind::kBmMenu:
@@ -2168,6 +2169,8 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
        false, false, false, true},
       {"bm_to_tabs", PageActionKind::kBmToTabs, false, false, false, false,
        false, false, false, false, true},
+      {"pin_bookmark", PageActionKind::kPinBookmark, false, false, false, false,
+       false, false, false, false, true},
       {"bm_edit_end", PageActionKind::kBmEditEnd, false, false, false},
       {"group_overview_close", PageActionKind::kGroupOverviewClose, false,
        false, false},
@@ -2222,12 +2225,19 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
     return kind == PageActionKind::kPinMove ||
            kind == PageActionKind::kTabPin || kind == PageActionKind::kBmMove ||
            kind == PageActionKind::kBmPin ||
-           kind == PageActionKind::kTabBookmark;
+           kind == PageActionKind::kTabBookmark ||
+           kind == PageActionKind::kPinBookmark;
   };
   // Of these, the kinds whose place is in a bookmark folder.
   const auto needs_parent = [](PageActionKind kind) {
     return kind == PageActionKind::kBmMove ||
-           kind == PageActionKind::kTabBookmark;
+           kind == PageActionKind::kTabBookmark ||
+           kind == PageActionKind::kPinBookmark;
+  };
+  // Of these, the kinds that may name the folder's first place instead.
+  const auto takes_first = [](PageActionKind kind) {
+    return kind == PageActionKind::kTabBookmark ||
+           kind == PageActionKind::kPinBookmark;
   };
   TopLevel top;
   if (!action || !ReadTopLevel(json, &top) || !top.version_valid ||
@@ -2289,7 +2299,7 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
         (needs_before_guid(type.kind) && !top.strings.count("before_guid")) ||
         (needs_parent(type.kind) && !top.strings.count("parent")) ||
         // One place: the first, or before a row.
-        (type.kind == PageActionKind::kTabBookmark && first &&
+        (takes_first(type.kind) && first &&
          !top.strings.at("before_guid").empty()) ||
         (type.kind == PageActionKind::kSpaceMove &&
          !top.strings.count("before_space_id")) ||
@@ -2315,7 +2325,7 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
     if (needs_parent(type.kind)) {
       result.parent = top.strings.at("parent");
     }
-    if (type.kind == PageActionKind::kTabBookmark) {
+    if (takes_first(type.kind)) {
       result.first = first;
     }
     if (type.kind == PageActionKind::kTabDoubleClick) {

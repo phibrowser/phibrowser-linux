@@ -382,8 +382,9 @@ describe('a pinned cell dragged over the tab list', () => {
 });
 
 /*
- * The bookmark section takes its own rows and tab rows: a pinned cell dropped
- * in it, and a folder dropped in the list or the grid, do nothing.
+ * The bookmark section takes its own rows, tab rows and pinned cells: the cell of
+ * a pinned split dropped in it, and a folder dropped in the list or the grid, do
+ * nothing.
  */
 describe('a drag between the bookmark section and the others', () => {
   const bookmark = (guid: string, folder = false) => ({
@@ -435,22 +436,84 @@ describe('a drag between the bookmark section and the others', () => {
     expect(shown()).toBe(0);
   });
 
-  it('takes no pinned cell', () => {
-    const { row, cell, mark, line, shown, bridge, send, start } = withBookmarks();
+  it('takes a pinned cell, which stays hidden until the next pinned slice', () => {
+    const { row, cell, mark, line, shown, bridge, emit, grid, send, start, end } = withBookmarks();
     const data = start(cell('B'));
+    runFrames();
+    send('dragOver', row(1), [100, 440], data);
+    expect(line()).not.toBeNull();
+    expect(send('dragOver', mark('X'), ON_X, data)).toBe(false);
+    expect(data.dropEffect).toBe('move');
+    expect(line()).toBeNull();
+    expect(shown()).toBe(1);
+    expect(send('drop', mark('X'), ON_X, data)).toBe(false);
+    end(cell('B'), data);
+    expect(bridge.sent).toEqual([
+      { type: 'pin_bookmark', guid: 'B', parent: '', before_guid: 'X' },
+    ]);
+    expect(shown()).toBe(0);
+    expect(cell('B').style.visibility).toBe('hidden');
+    // Refused: the cell is back.
+    emit({ pinned: { items: cells('ABCD') } });
+    expect(grid()).toBe('ABCD');
+    expect(cell('B').style.visibility).toBe('');
+  });
+
+  it('shows the cell again after a drop on the lower half of the divider', () => {
+    const { list, cell, mark, shown, bridge, send, start, end } = withBookmarks();
+    const divider = list.querySelector('.bm-divider')!;
+    const data = start(cell('B'));
+    runFrames();
+    send('dragOver', mark('X'), ON_X, data);
+    expect(shown()).toBe(1);
+    expect(send('dragOver', divider, [100, 430], data)).toBe(false);
+    expect(shown()).toBe(0);
+    send('drop', divider, [100, 430], data);
+    end(cell('B'), data);
+    expect(bridge.sent).toEqual([]);
+    expect(cell('B').style.visibility).toBe('');
+  });
+
+  it('leaves no timer and asks for no frame but the one that hides the cell', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });
+    const { cell, mark, send, start, end } = withBookmarks();
+    const data = start(cell('B'));
+    send('dragOver', mark('X'), ON_X, data);
+    send('drop', mark('X'), ON_X, data);
+    end(cell('B'), data);
+    expect(frames).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  /** The first cell becomes the pinned split of A and Z. */
+  const split = (utils: ReturnType<typeof withBookmarks>) => {
+    const [first, ...others] = cells('ABCD');
+    utils.emit({ pinned: { items: [{ ...first!, panes: cells('Z') }, ...others] } });
+  };
+
+  it("takes no pinned split's cell", () => {
+    const utils = withBookmarks();
+    split(utils);
+    const { row, cell, mark, line, shown, bridge, send, start, end } = utils;
+    const data = start(cell('A'));
+    runFrames();
     send('dragOver', row(1), [100, 440], data);
     expect(line()).not.toBeNull();
     expect(send('dragOver', mark('X'), ON_X, data)).toBe(false);
     expect(line()).toBeNull();
     expect(shown()).toBe(0);
     send('drop', mark('X'), ON_X, data);
+    end(cell('A'), data);
     expect(bridge.sent).toEqual([]);
+    expect(cell('A').style.visibility).toBe('');
   });
 
-  it.each([415, 430])('takes no pinned cell on the divider (y %i)', (y) => {
-    const { list, row, cell, line, shown, bridge, send, start } = withBookmarks();
+  it.each([415, 430])("takes no pinned split's cell on the divider (y %i)", (y) => {
+    const utils = withBookmarks();
+    split(utils);
+    const { list, row, cell, line, shown, bridge, send, start } = utils;
     const divider = list.querySelector('.bm-divider')!;
-    const data = start(cell('B'));
+    const data = start(cell('A'));
     send('dragOver', row(1), [100, 440], data);
     expect(line()).not.toBeNull();
     expect(send('dragOver', divider, [100, y], data)).toBe(false);

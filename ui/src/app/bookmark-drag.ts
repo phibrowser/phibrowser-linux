@@ -7,6 +7,7 @@
  * sibling and its subtree follow from the order and the levels.
  */
 
+import type { PinnedCell } from '../bridge';
 import type { Span } from './tab-drag';
 
 /**
@@ -15,6 +16,16 @@ import type { Span } from './tab-drag';
  * pasteboard types, SidebarTabListViewController.swift:1711-1714).
  */
 export const BOOKMARK_DRAG_TYPE = 'application/x-phi-bookmark';
+
+/**
+ * Whether the section takes the cell `guid` of `cells`, the grid's: a single
+ * pinned tab. A pinned split, which Mac saves as a split bookmark
+ * (BrowserState.swift:9354-9363), is not taken yet.
+ */
+export function isBookmarkable(cells: readonly PinnedCell[] | undefined, guid: string): boolean {
+  const cell = cells?.find((one) => one.guid === guid);
+  return cell !== undefined && !cell.panes;
+}
 
 /** A row of the section as drawn, its margins included. */
 export interface LaidBookmark extends Span {
@@ -103,7 +114,7 @@ const holds = (span: Span | null, y: number) => span !== null && span.top <= y &
 /**
  * Where the row `source` lands with the pointer at `y`, or null where it
  * cannot. With `source` null what is dragged comes from outside the section (a
- * tab row): it has no place or subtree of its own, so every slot moves it. The
+ * tab row, a pinned cell): it has no place or subtree of its own, so every slot moves it. The
  * header is the first place of the top level
  * (SidebarTabListViewController.swift:4781-4784), the upper half of the divider
  * its end; the lower half is the tab list's (:3386-3390). Nothing goes into

@@ -26,6 +26,7 @@
 #include "client/overlay_content.h"
 #include "client/overlay_manager.h"
 #include "client/pinned_actions.h"
+#include "client/pinned_tabs.h"
 #include "client/shell_feature_host.h"
 #include "client/shell_json.h"
 #include "client/tab_backend.h"
@@ -94,6 +95,10 @@ void PinnedBookmarksUi::OnBookmarkAction(phi_framework::ShellId shell,
     OnTabDroppedOnBookmarks(shell, action);
     return;
   }
+  if (action.kind == PageActionKind::kPinBookmark) {
+    OnPinDroppedOnBookmarks(shell, action);
+    return;
+  }
   // Only a row of the section the page was last told of.
   if (!FindRow(state->bookmarks, action.guid) ||
       (action.kind == PageActionKind::kBmMove &&
@@ -135,32 +140,57 @@ void PinnedBookmarksUi::OnBookmarkAction(phi_framework::ShellId shell,
   }
 }
 
-void PinnedBookmarksUi::OnTabDroppedOnBookmarks(phi_framework::ShellId shell,
-                                                const PageAction& action) {
+std::optional<std::string> PinnedBookmarksUi::DropPlace(
+    phi_framework::ShellId shell,
+    const PageAction& action) {
   const PinnedActions::Where where = WhereOf(shell);
   const BookmarkSection& section = Find(shell)->bookmarks;
-  const std::vector<TabItem> normal = host_.NormalTabs(shell);
-  // Only a tab and a place the page was last told of: a folded section lists no
-  // row, not even a top level to drop at.
+  // Only a place the page was last told of: a folded section lists no row, not
+  // even a top level to drop at.
   if (where.instance == 0 || !section.shown || !section.expanded ||
-      std::ranges::find(normal, action.id, &TabItem::id) == normal.end() ||
       !IsPlaceOf(section, action.parent, action.before_guid)) {
-    return;
+    return std::nullopt;
   }
-  std::string before = action.before_guid;
   if (action.first) {
     // The folder may be a closed one, whose rows only the store has.
     const std::vector<BookmarkNode> nodes = bookmarks_->Nodes(where);
     const auto child =
         std::ranges::find(nodes, action.parent, &BookmarkNode::parent);
     if (child != nodes.end()) {
-      before = child->guid;
+      return child->guid;
     }
   }
-  if (bookmarks_->MoveTabToBookmarks(where, host_.RawTabs(shell), action.id,
-                                     action.parent, before)) {
+  return action.before_guid;
+}
+
+void PinnedBookmarksUi::OnTabDroppedOnBookmarks(phi_framework::ShellId shell,
+                                                const PageAction& action) {
+  const std::vector<TabItem> normal = host_.NormalTabs(shell);
+  const std::optional<std::string> before = DropPlace(shell, action);
+  // Only a tab the page was last told of.
+  if (before &&
+      std::ranges::find(normal, action.id, &TabItem::id) != normal.end() &&
+      bookmarks_->MoveTabToBookmarks(WhereOf(shell), host_.RawTabs(shell),
+                                     action.id, action.parent, *before)) {
     host_.RefreshAllTabs();
   }
+}
+
+void PinnedBookmarksUi::OnPinDroppedOnBookmarks(phi_framework::ShellId shell,
+                                                const PageAction& action) {
+  const std::vector<PinCell> cells = Pinned(shell);
+  const bool listed = std::ranges::any_of(cells, [&](const PinCell& cell) {
+    return cell.record.guid == action.guid;
+  });
+  const std::optional<std::string> before = DropPlace(shell, action);
+  if (listed && before &&
+      bookmarks_->MovePinToBookmarks(WhereOf(shell), host_.RawTabs(shell),
+                                     action.guid, action.parent, *before)) {
+    host_.RefreshAllTabs();
+  }
+  // The page hides the dropped cell until its next pinned slice, so it gets one
+  // also when nothing was done.
+  host_.SendStateSlice(shell, StateSlices::kPinned);
 }
 
 void PinnedBookmarksUi::OpenBookmarkMenu(phi_framework::ShellId shell,

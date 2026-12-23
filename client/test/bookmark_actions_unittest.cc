@@ -2417,5 +2417,232 @@ TEST(BookmarkActionsTest, AnotherTabOfABookmarkMovedToTheTabsCloses) {
             (Lines{"tag 7 13 ", "before 7 13 12", "delete A", "tag 7 13 A"}));
 }
 
+// A cell dropped in the section (Mac movePinnedTabOut(pinnedGuid:toBookmark:
+// index:), BrowserState.swift:9343-9399). P1 is open at another address than
+// its saved one, P2 with P3 is a pinned split, P4 is closed, P5 has no address,
+// P6's tab is a pane of a split, P7's in a tab group.
+struct PinToMarks : Fixture {
+  PinToMarks() {
+    store.Tree("S") = {Mark("c", "", "https://c/"), Folder("f", ""),
+                       Mark("b", "f", "https://b/")};
+    for (const char* guid : {"P1", "P2", "P3", "P4", "P5", "P6", "P7"}) {
+      PinRecord r;
+      r.guid = guid;
+      r.url =
+          guid == std::string("P5") ? "" : std::string("https://") + guid + "/";
+      r.title = std::string("t-") + guid;
+      pins.records.push_back(r);
+    }
+    for (const size_t pane : {1, 2}) {
+      pins.records[pane].unit = {"P2", "P3"};
+      pins.records[pane].layout = "vertical";
+    }
+    backend.favicons[21] = SolidFavicon(16, 16, 5);
+    pins.favicons["P4"] = SolidFavicon(16, 16, 9);
+    actions.SetProblemSink(
+        [this](const std::string& line) { problems.push_back(line); });
+    pinned.SetProblemSink(
+        [this](const std::string& line) { problems.push_back(line); });
+    // As the window does before anything can be dragged: the cells' own icons
+    // are looked up, the open ones kept loaded.
+    pinned.KeepLoaded(At(), pinned.View(At(), Tabs()));
+    backend.calls.clear();
+    pins.calls.clear();
+  }
+  static std::vector<TabItem> Tabs() {
+    std::vector<TabItem> tabs = {
+        Tab(20, "https://n/"),
+        Tab(21, " https://P1/x ", "P1", true, "Page"),
+        Tab(26, "https://P6/", "P6"),
+        Tab(27, "https://P7/", "P7"),
+    };
+    tabs[2].split_id = "split";
+    tabs[3].group_id = "group";
+    return tabs;
+  }
+  bool Drop(const char* guid, const char* parent, const char* before) {
+    return actions.MovePinToBookmarks(At(), Tabs(), guid, parent, before);
+  }
+  bool Pinned(const std::string& guid) {
+    return std::ranges::count(pins.records, guid, &PinRecord::guid) == 1;
+  }
+  std::vector<std::string> problems;
+};
+
+// The address is the open page's, the title the saved one. The record goes
+// last, and only then is its tab no longer kept loaded.
+TEST(BookmarkActionsTest, ADroppedCellBecomesABookmarkAndItsTabTheRows) {
+  PinToMarks f;
+  Lines at_remove;
+  f.pins.on_remove = [&] { at_remove = f.backend.calls; };
+  EXPECT_TRUE(f.Drop("P1", "", "c"));
+  EXPECT_EQ(f.store.calls, (Lines{"create S [] https://P1/x | t-P1 +icon",
+                                  "move B1 [] before c"}));
+  EXPECT_EQ(at_remove, (Lines{"favicon 7 21", "tag 7 21 B1"}));
+  EXPECT_EQ(f.backend.calls,
+            (Lines{"favicon 7 21", "tag 7 21 B1", "unkeep 7 21"}));
+  EXPECT_EQ(f.pins.calls, (Lines{"remove P1"}));
+  EXPECT_FALSE(f.Pinned("P1"));
+  EXPECT_TRUE(f.problems.empty());
+}
+
+TEST(BookmarkActionsTest, ADroppedCellAtTheEndOfAFolderIsNotPlacedAgain) {
+  for (const char* parent : {"f", ""}) {
+    SCOPED_TRACE(parent);
+    PinToMarks f;
+    EXPECT_TRUE(f.Drop("P1", parent, ""));
+    EXPECT_EQ(f.store.calls, (Lines{std::string("create S [") + parent +
+                                    "] https://P1/x | t-P1 +icon"}));
+    EXPECT_FALSE(f.Pinned("P1"));
+  }
+}
+
+TEST(BookmarkActionsTest, AClosedCellsBookmarkHasTheSavedPageAndIcon) {
+  PinToMarks f;
+  EXPECT_TRUE(f.Drop("P4", "", ""));
+  EXPECT_EQ(f.store.calls, (Lines{"create S [] https://P4/ | t-P4 +icon"}));
+  EXPECT_EQ(f.pins.calls, (Lines{"remove P4"}));
+  EXPECT_TRUE(f.backend.calls.empty());
+}
+
+TEST(BookmarkActionsTest, ACellThatCannotBeABookmarkIsLeftAsItIs) {
+  struct Case {
+    const char* what;
+    const char* guid;
+    const char* parent;
+    const char* before;
+  };
+  const Case cases[] = {
+      {"no record", "zz", "", ""},
+      {"a pane of a pinned split", "P2", "", ""},
+      {"no address", "P5", "", ""},
+      {"its tab is a split's pane", "P6", "", ""},
+      {"its tab is in a group", "P7", "", ""},
+      {"an unknown folder", "P1", "nope", ""},
+      {"a bookmark as the folder", "P1", "c", ""},
+      {"before a row of another folder", "P1", "", "b"},
+  };
+  const auto refused = [](PinToMarks& f, const Case& drop) {
+    EXPECT_FALSE(f.Drop(drop.guid, drop.parent, drop.before));
+    EXPECT_TRUE(f.store.calls.empty());
+    EXPECT_TRUE(f.pins.calls.empty());
+    EXPECT_TRUE(f.backend.calls.empty());
+  };
+  for (const Case& drop : cases) {
+    SCOPED_TRACE(drop.what);
+    PinToMarks f;
+    refused(f, drop);
+  }
+  const Case fine = {"", "P1", "", ""};
+  PinToMarks no_marks;
+  no_marks.store.usable = false;
+  refused(no_marks, fine);
+  PinToMarks no_pins;
+  no_pins.pins.usable = false;
+  refused(no_pins, fine);
+  // The open page has no address yet.
+  PinToMarks blank;
+  EXPECT_FALSE(blank.actions.MovePinToBookmarks(
+      At(), {Tab(21, " ", "P1", true)}, "P1", "", ""));
+  EXPECT_TRUE(blank.store.calls.empty());
+  BookmarkActions none(&blank.backend, nullptr, &blank.pinned);
+  EXPECT_FALSE(none.MovePinToBookmarks(At(), PinToMarks::Tabs(), "P1", "", ""));
+  EXPECT_TRUE(blank.pins.calls.empty());
+}
+
+// Each refused step takes the ones before it back and is told in one line.
+TEST(BookmarkActionsTest, ADroppedCellWhoseBookmarkFailsStaysACell) {
+  const auto check = [](PinToMarks& f, const char* guid, const Lines& writes,
+                        const Lines& marks, const Lines& pins) {
+    const std::vector<BookmarkNode> before = f.store.Tree("S");
+    const std::vector<PinRecord> records = f.pins.records;
+    EXPECT_FALSE(f.Drop(guid, "", "c"));
+    EXPECT_EQ(f.store.calls, writes);
+    EXPECT_EQ(f.backend.calls, marks);
+    EXPECT_EQ(f.pins.calls, pins);
+    EXPECT_EQ(f.store.Tree("S"), before);
+    EXPECT_EQ(f.pins.records, records);
+    ASSERT_EQ(f.problems.size(), 1u);
+    EXPECT_EQ(f.problems[0].find("http"), std::string::npos);
+    EXPECT_EQ(f.problems[0].find("t-"), std::string::npos);
+  };
+  const std::string create = "create S [] https://P1/x | t-P1 +icon";
+  const std::string closed = "create S [] https://P4/ | t-P4 +icon";
+  const std::string move = "move B1 [] before c";
+  const std::string icon = "favicon 7 21";
+  {
+    SCOPED_TRACE("the bookmark is refused");
+    PinToMarks f;
+    f.store.fail_bookmarks = true;
+    check(f, "P1", {create}, {icon}, {});
+  }
+  {
+    SCOPED_TRACE("its place is refused");
+    PinToMarks f;
+    f.store.fail_move = true;
+    check(f, "P1", {create, move, "delete B1"}, {icon}, {});
+  }
+  {
+    SCOPED_TRACE("the mark is refused");
+    PinToMarks f;
+    f.backend.on_call = [&f](const std::string& call) {
+      f.backend.actions_succeed = !call.starts_with("tag ");
+    };
+    check(f, "P1", {create, move, "delete B1"}, {icon, "tag 7 21 B1"}, {});
+  }
+  {
+    SCOPED_TRACE("the record stays");
+    PinToMarks f;
+    f.pins.remove_succeeds = false;
+    check(f, "P1", {create, move, "delete B1"},
+          {icon, "tag 7 21 B1", "tag 7 21 P1"}, {"remove P1"});
+    // Its tab is the cell's as before.
+    EXPECT_EQ(f.pinned.View(At(), PinToMarks::Tabs()).cells[0].tab, 21);
+  }
+  {
+    SCOPED_TRACE("a closed cell's record stays");
+    PinToMarks f;
+    f.pins.remove_succeeds = false;
+    check(f, "P4", {closed, move, "delete B1"}, {}, {"remove P4"});
+  }
+}
+
+// Until the framework reports the new mark the Browser's tabs still carry the
+// removed record's: the tab is the row's all the same, and no orphan, whose
+// mark would be cleared.
+TEST(BookmarkActionsTest, ADroppedCellsTabIsTheRowsBeforeItsMarkIsReported) {
+  PinToMarks f;
+  f.pinned.SetMarkClaim([&f](const std::string& mark) {
+    return std::ranges::count(f.store.Tree("S"), mark, &BookmarkNode::guid) > 0;
+  });
+  EXPECT_TRUE(f.Drop("P1", "", "c"));
+  std::vector<TabItem> tabs = PinToMarks::Tabs();
+  for (const char* mark : {"P1", "B1", "P1"}) {
+    SCOPED_TRACE(mark);
+    tabs[1].tag = mark;
+    const PinnedView view = f.pinned.View(At(), tabs);
+    EXPECT_EQ(std::ranges::count(view.orphans, 21), 0);
+    const BookmarkView marks = f.actions.View(At(), view.normal, "S");
+    ASSERT_FALSE(marks.section.rows.empty());
+    EXPECT_EQ(marks.section.rows[0].node.guid, "B1");
+    EXPECT_EQ(marks.section.rows[0].tab, 21);
+    EXPECT_EQ(std::ranges::count(marks.normal, 21, &TabItem::id), 0);
+  }
+  // Freed of the bookmark: a normal tab.
+  tabs[1].tag = "";
+  const PinnedView view = f.pinned.View(At(), tabs);
+  EXPECT_EQ(std::ranges::count(f.actions.View(At(), view.normal, "S").normal,
+                               21, &TabItem::id),
+            1);
+}
+
+TEST(BookmarkActionsTest, ADroppedCellsTabIsNotUnkeptWithTheSettingOff) {
+  PinToMarks f;
+  f.pinned.SetKeepPinnedTabsLoaded(false);
+  f.backend.calls.clear();
+  EXPECT_TRUE(f.Drop("P1", "", ""));
+  EXPECT_EQ(f.backend.calls, (Lines{"favicon 7 21", "tag 7 21 B1"}));
+}
+
 }  // namespace
 }  // namespace phi_client

@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -287,6 +288,15 @@ class PinnedBookmarksUi {
   // or a place the window does not show; no slice is then sent.
   void OnTabDroppedOnBookmarks(phi_framework::ShellId shell,
                                const PageAction& action);
+  // pin_bookmark: a cell dropped in the bookmark section. Nothing for a cell or
+  // a place the window does not show; the window gets a pinned slice either
+  // way.
+  void OnPinDroppedOnBookmarks(phi_framework::ShellId shell,
+                               const PageAction& action);
+  // The row of `action.parent` such a drop goes before, "" for its end; none
+  // when the section shows no such place.
+  std::optional<std::string> DropPlace(phi_framework::ShellId shell,
+                                       const PageAction& action);
   // Closes the open tabs of one cell's records, every pane of a pinned split
   // (Mac closeOpenPinnedTab, BrowserState.swift:1514-1523): the menu's Close
   // and a middle press. The records stay; nothing when none is open.

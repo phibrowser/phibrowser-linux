@@ -148,7 +148,10 @@ class FakePinStore : public PinStore {
                  const std::string&,
                  const std::string&) override {
     calls.push_back("remove " + guid);
-    if (!succeed) {
+    if (on_remove) {
+      on_remove();
+    }
+    if (!succeed || !remove_succeeds) {
       return false;
     }
     for (auto it = records.begin(); it != records.end(); ++it) {
@@ -358,6 +361,8 @@ class FakePinStore : public PinStore {
   std::map<std::string, std::map<std::string, std::string>> id_changes;
   std::map<std::string, FaviconBitmap> favicons;
   bool succeed = true;
+  // RemovePin alone refuses.
+  bool remove_succeeds = true;
   // CreatePinUnit alone refuses.
   bool unit_succeeds = true;
   // SetPinUnitLayout alone refuses.
@@ -370,8 +375,9 @@ class FakePinStore : public PinStore {
   PinnedTabScope scope = PinnedTabScope::kProfile;
   PinScopeChange change_result = PinScopeChange::kChanged;
   std::function<void()> on_change;
-  // Called inside CreatePin.
+  // Called inside CreatePin, and inside RemovePin.
   std::function<void()> on_create;
+  std::function<void()> on_remove;
   // Called inside SetFavicon, as the store's change notice may be.
   std::function<void()> on_favicon_written;
   int counter = 0;

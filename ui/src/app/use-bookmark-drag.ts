@@ -3,13 +3,19 @@
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { BookmarkRowState, ClientStore } from '../bridge';
-import { bookmarkSlot, type BookmarkLayout, type BookmarkSlot } from './bookmark-drag';
+import {
+  bookmarkSlot,
+  isBookmarkable,
+  type BookmarkLayout,
+  type BookmarkSlot,
+} from './bookmark-drag';
 import {
   dragOf,
   endSidebarDrag,
   onSidebarDragEnd,
   sidebarDrag,
   startSidebarDrag,
+  type SidebarDrag,
 } from './sidebar-drag';
 import { insideList, isOverBookmarks, span } from './use-tab-drag';
 
@@ -37,11 +43,12 @@ function measure(section: Element): BookmarkLayout {
 
 /**
  * The bookmark section as the source and the target of a bookmark row's drag and
- * as the target of a tab row's (HTML5 drag and drop); `rows` are the rows drawn,
- * undefined for no section or a folded one. Returns the ref for the section's
- * element, where to draw the drop line in it (null for none) with the level it is indented to, and the
- * closed folder the drop would go into. Only the section's own drop acts, by one
- * `bm_move` or, for a tab, one `tab_bookmark`; the rows change with the client's
+ * as the target of a tab row's and of a pinned cell's that isBookmarkable lets in
+ * (HTML5 drag and drop); `rows` are the rows drawn, undefined for no section or a
+ * folded one. Returns the ref for the section's element, where to draw the drop
+ * line in it (null for none) with the level it is indented to, and the closed
+ * folder the drop would go into. Only the section's own drop acts, by one
+ * `bm_move`, `tab_bookmark` or `pin_bookmark`; the rows change with the client's
  * next slice. No folder opens while the pointer rests on it (Mac
  * SidebarTabListViewController.swift:4292-4301).
  */
@@ -102,11 +109,14 @@ export function useBookmarkDrag(
       const guid = row.getAttribute('data-guid') ?? '';
       startSidebarDrag(event.dataTransfer, { kind: 'bookmark', guid });
     };
+    const takes = (dragged: SidebarDrag) =>
+      dragged.kind !== 'pin' || isBookmarkable(client.getState().pinned?.items, dragged.guid);
     const onOver = (event: DragEvent) => {
       const dragged = dragOf(event);
-      if (!dragged || dragged.kind === 'pin' || !event.dataTransfer) return;
-      if (!isOverBookmarks(list, event, dragged.kind)) {
-        show(null); // Over the tab rows, which are the list's.
+      if (!dragged || !event.dataTransfer) return;
+      // Over the tab rows, which are the list's, or not a drag for the section.
+      if (!isOverBookmarks(list, event, dragged.kind) || !takes(dragged)) {
+        show(null);
         return;
       }
       // Accepted also where nothing lands: use-tab-drag.ts says why.
@@ -121,29 +131,28 @@ export function useBookmarkDrag(
     };
     const onDrop = (event: DragEvent) => {
       const dragged = dragOf(event);
-      if (!dragged || dragged.kind === 'pin') return;
+      if (!dragged) return;
       // A drop among the tab rows is the list's (use-tab-drag.ts), whichever of
       // the two listeners runs first: this one leaves the drag for it to end.
       if (!isOverBookmarks(list, event, dragged.kind)) return;
       event.preventDefault();
+      // With no surface named: the grid shows a dropped cell again at once.
       if (!slot.current?.moves) {
         endSidebarDrag();
         return;
       }
       const { kind, parent, before } = slot.current;
+      const place = { parent, before_guid: before };
+      // Mac: a tab or a pinned tab dropped on a closed folder is its first row,
+      // where a bookmark is its last (BookmarkSectionController.swift:183,
+      // SidebarTabListViewController.swift:2884-2886, BookmarkModel.swift:909-918).
+      const first = kind === 'into' && ({ first: true } as const);
       if (dragged.kind === 'bookmark') {
-        client.send({ type: 'bm_move', guid: dragged.guid, parent, before_guid: before });
+        client.send({ type: 'bm_move', guid: dragged.guid, ...place });
+      } else if (dragged.kind === 'tab') {
+        client.send({ type: 'tab_bookmark', id: dragged.id, ...place, ...first });
       } else {
-        // Mac: a tab dropped on a closed folder is its first row, where a
-        // bookmark is its last (BookmarkSectionController.swift:183,
-        // BookmarkModel.swift:909-918).
-        client.send({
-          type: 'tab_bookmark',
-          id: dragged.id,
-          parent,
-          before_guid: before,
-          ...(kind === 'into' && { first: true }),
-        });
+        client.send({ type: 'pin_bookmark', guid: dragged.guid, ...place, ...first });
       }
       endSidebarDrag('bookmarks');
     };

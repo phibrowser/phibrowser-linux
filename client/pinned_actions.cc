@@ -22,6 +22,7 @@
 
 #include "client/edited_url.h"
 #include "client/stored_url.h"
+#include "client/trim.h"
 #include "client/url_equivalence.h"
 
 namespace phi_client {
@@ -144,6 +145,15 @@ PinnedView PinnedActions::View(const Where& where,
 void PinnedActions::Bound(int64_t instance, int32_t tab) {
   bound_[instance].insert(tab);
   Keep(instance, tab);
+}
+
+void PinnedActions::Unbound(int64_t instance, int32_t tab) {
+  // With the setting off no tab carries a mark.
+  if (keep_pinned_loaded_) {
+    backend_->SetTabKeepLoaded(instance, tab, false);
+  }
+  bound_[instance].erase(tab);
+  kept_[instance].erase(tab);
 }
 
 void PinnedActions::Keep(int64_t instance, int32_t tab) {
@@ -462,6 +472,49 @@ std::string PinnedActions::PinPage(const Where& where,
   return guid;
 }
 
+std::optional<PinnedActions::Page> PinnedActions::PageOf(
+    const Where& where,
+    const std::vector<TabItem>& tabs,
+    const std::string& guid) const {
+  if (!store_ || !store_->Usable()) {
+    return std::nullopt;
+  }
+  const std::vector<PinRecord> records =
+      store_->Pins(where.profile_id, where.space_id);
+  const PinRecord* record = Find(records, guid);
+  const TabItem* open = TabOf(tabs, guid);
+  if (!record || !record->unit.empty() ||
+      (open && (!open->split_id.empty() || !open->group_id.empty()))) {
+    return std::nullopt;
+  }
+  Page page;
+  page.url = TrimSpaces(open ? open->url : record->url);
+  page.title = record->title;
+  page.tab = open ? open->id : 0;
+  return page.url.empty() ? std::nullopt : std::optional(page);
+}
+
+bool PinnedActions::HandOver(const Where& where,
+                             const std::string& guid,
+                             int32_t open,
+                             const std::string& now) {
+  if (open != 0 && !backend_->SetTabTag(where.instance, open, now)) {
+    return false;
+  }
+  if (!store_->RemovePin(guid, where.profile_id, where.space_id)) {
+    if (open != 0) {
+      backend_->SetTabTag(where.instance, open, guid);
+    }
+    return false;
+  }
+  icons_.erase(guid);
+  if (open != 0) {
+    Unbound(where.instance, open);
+    remarked_[where.instance][open] = {guid, now};
+  }
+  return true;
+}
+
 void PinnedActions::Unpin(const Where& where,
                           const std::vector<TabItem>& tabs,
                           const std::string& guid,
@@ -504,12 +557,7 @@ void PinnedActions::Unpin(const Where& where,
 
 void PinnedActions::Release(int64_t instance, int32_t open) {
   backend_->SetTabTag(instance, open, "");
-  // With the setting off no tab carries a mark.
-  if (keep_pinned_loaded_) {
-    backend_->SetTabKeepLoaded(instance, open, false);
-  }
-  bound_[instance].erase(open);
-  kept_[instance].erase(open);
+  Unbound(instance, open);
 }
 
 void PinnedActions::ReopenUnpinned(const Where& where,

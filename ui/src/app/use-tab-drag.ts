@@ -212,7 +212,7 @@ export function useTabDrag(
       if (!dragged || !takes(dragged)) return;
       // The section's own drop, whichever of the two listeners runs first: this
       // one leaves the drag for it to end.
-      if (dragged.kind !== 'pin' && isOverBookmarks(list, event, dragged.kind)) return;
+      if (isOverBookmarks(list, event, dragged.kind)) return;
       event.preventDefault();
       if (!slot.current) {
         endSidebarDrag();

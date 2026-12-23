@@ -2,7 +2,13 @@
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
 import { describe, expect, it } from 'vitest';
-import { bookmarkSlot, type BookmarkLayout, type LaidBookmark } from './bookmark-drag';
+import type { PinnedCell } from '../bridge';
+import {
+  bookmarkSlot,
+  isBookmarkable,
+  type BookmarkLayout,
+  type LaidBookmark,
+} from './bookmark-drag';
 
 /** A row of the tree below: its guid, level and kind (`+` open, `-` closed folder). */
 type Row = readonly [guid: string, level: number, kind?: '+' | '-'];
@@ -171,5 +177,29 @@ describe('where a dragged bookmark row lands', () => {
 
   it('lands nowhere when the dragged row is not listed', () => {
     check('gone', [[50, null]]);
+  });
+});
+
+describe('isBookmarkable', () => {
+  const cell = (guid: string): PinnedCell => ({
+    guid,
+    title: guid,
+    url: '',
+    icon: '',
+    tab: 0,
+    active: false,
+    unloaded: false,
+    favicon: 0,
+    stored: 0,
+  });
+  it("takes a listed cell that is no pinned split's", () => {
+    const cells = [cell('P'), { ...cell('U'), panes: [cell('U2')] }];
+    expect(['P', 'U', 'U2', 'gone'].map((guid) => isBookmarkable(cells, guid))).toEqual([
+      true,
+      false,
+      false,
+      false,
+    ]);
+    expect(isBookmarkable(undefined, 'P')).toBe(false);
   });
 });

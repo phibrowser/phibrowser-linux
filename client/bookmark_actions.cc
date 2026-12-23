@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -889,25 +890,43 @@ bool BookmarkActions::MoveTabToBookmarks(const Where& where,
                                          const std::string& parent,
                                          const std::string& before) {
   const TabItem* item = FindTab(tabs, tab);
-  if (!store_ || !store_->Usable() || !item || TrimSpaces(item->url).empty() ||
+  if (!Usable() || !item || TrimSpaces(item->url).empty() ||
       !item->tag.empty() || !item->group_id.empty() ||
-      !item->split_id.empty()) {
+      !item->split_id.empty() || !HasPlace(where, parent, before)) {
     return false;
   }
+  return MakeAt(
+      where, parent, before, [&] { return AddTab(where, tabs, tab, parent); },
+      [&](const std::string& guid) {
+        return backend_->SetTabTag(where.instance, tab, guid);
+      },
+      "the dropped tab stays a tab");
+}
+
+bool BookmarkActions::HasPlace(const Where& where,
+                               const std::string& parent,
+                               const std::string& before) const {
   const std::vector<BookmarkNode> nodes = Nodes(where);
   const BookmarkNode* folder = FindNode(nodes, parent);
   const BookmarkNode* next = FindNode(nodes, before);
-  if ((!parent.empty() && !(folder && folder->folder)) ||
-      (!before.empty() && !(next && next->parent == parent))) {
-    return false;
-  }
-  const auto refused = [this](const char* what) {
+  return (parent.empty() || (folder && folder->folder)) &&
+         (before.empty() || (next && next->parent == parent));
+}
+
+bool BookmarkActions::MakeAt(
+    const Where& where,
+    const std::string& parent,
+    const std::string& before,
+    const std::function<std::string()>& add,
+    const std::function<bool(const std::string& guid)>& take,
+    const char* stays) {
+  const auto refused = [&](const char* what) {
     if (problem_) {
-      problem_(std::string(what) + "; the dropped tab stays a tab");
+      problem_(std::string(what) + "; " + stays);
     }
     return false;
   };
-  const std::string guid = AddTab(where, tabs, tab, parent);
+  const std::string guid = add();
   if (guid.empty()) {
     return refused("the store refused to make a bookmark");
   }
@@ -916,9 +935,9 @@ bool BookmarkActions::MoveTabToBookmarks(const Where& where,
     store_->Delete(guid);
     return refused("the store refused to place a new bookmark");
   }
-  if (!backend_->SetTabTag(where.instance, tab, guid)) {
+  if (!take(guid)) {
     store_->Delete(guid);
-    return refused("a tab could not be marked as a new bookmark's");
+    return refused("a new bookmark could not take over what was dropped");
   }
   return true;
 }
@@ -1008,6 +1027,34 @@ bool BookmarkActions::MoveToTabs(const Where& where,
                          : "a bookmark's tab could not be moved");
   }
   return true;
+}
+
+bool BookmarkActions::MovePinToBookmarks(const Where& where,
+                                         const std::vector<TabItem>& tabs,
+                                         const std::string& guid,
+                                         const std::string& parent,
+                                         const std::string& before) {
+  const std::optional<PinnedActions::Page> page =
+      Usable() ? pinned_->PageOf(where, tabs, guid) : std::nullopt;
+  if (!page || !HasPlace(where, parent, before)) {
+    return false;
+  }
+  return MakeAt(
+      where, parent, before,
+      [&] {
+        // The page's icon, else the record's saved one.
+        FaviconBitmap live;
+        const bool has_live =
+            page->tab != 0 &&
+            backend_->FaviconBgra(where.instance, page->tab, &live) &&
+            live.Valid();
+        return AddPage(where, page->url, page->title, parent,
+                       has_live ? &live : pinned_->IconOf(guid));
+      },
+      [&](const std::string& made) {
+        return pinned_->HandOver(where, guid, page->tab, made);
+      },
+      "the dropped pinned tab stays pinned");
 }
 
 bool BookmarkActions::EditIntoNewFolder(const Where& where,

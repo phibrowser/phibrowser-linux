@@ -8,10 +8,10 @@
  * is bookmark-drag.test.ts; this is the section's handling of the events.
  */
 
-import { act, createEvent, fireEvent, render } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { BookmarkRowState } from '../bridge';
-import { endSidebarDrag, sidebarDrag } from './sidebar-drag';
+import { act, cleanup, createEvent, fireEvent, render } from '@testing-library/react';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import type { BookmarkRowState, PinnedCell } from '../bridge';
+import { endSidebarDrag, onSidebarDragEnd, sidebarDrag, startSidebarDrag } from './sidebar-drag';
 import { TabList } from './TabList';
 import { makeClient, makeTab } from './test-helpers';
 
@@ -551,6 +551,143 @@ describe.each([
     fireEvent.dragEnd(tab(2), { dataTransfer: data });
     expect(vi.getTimerCount()).toBe(0);
     expect(frame).not.toHaveBeenCalled();
+  });
+});
+
+/*
+ * Mac: a pinned tab dropped in the section is a bookmark there
+ * (SidebarTabListViewController.swift:2834-2894, :4814-4825). The grid keeps the
+ * dropped cell hidden only for an end that names a surface.
+ */
+describe.each([
+  ['the section listens first', true],
+  ['the list listens first', false],
+])('a pinned cell dragged over the section (%s)', (_order, together) => {
+  const listLine = (list: Element) => list.querySelector('.tab-drop-line');
+  const pin = (guid: string): PinnedCell => ({
+    guid,
+    title: guid,
+    url: `https://${guid.toLowerCase()}.example/`,
+    icon: '',
+    tab: 0,
+    active: false,
+    unloaded: false,
+    favicon: 0,
+    stored: 0,
+  });
+
+  /** The drag of the cell `guid`: P, or U, a pinned split's. */
+  function withPins(guid = 'P') {
+    const utils = setup(ROWS, together);
+    utils.emit({ pinned: { items: [pin('P'), { ...pin('U'), panes: [pin('U2')] }] } });
+    const ends: unknown[] = [];
+    const stop = onSidebarDragEnd((_dragged, by) => ends.push(by));
+    onTestFinished(stop);
+    const data = new Transfer();
+    startSidebarDrag(data as unknown as DataTransfer, { kind: 'pin', guid });
+    utils.bridge.sent.length = 0;
+    return { ...utils, data, ends };
+  }
+
+  it.each([
+    ['between two top-level rows', 'A', 160, ['71px', '1'], { parent: '', before_guid: 'F' }],
+    ['before a row of a folder', 'F1', 212, ['107px', '2'], { parent: 'F', before_guid: 'F1' }],
+    ['at the end of an open folder', 'F1', 230, ['143px', '2'], { parent: 'F', before_guid: '' }],
+    ['first in a closed folder', 'C', 293, null, { parent: 'C', before_guid: '', first: true }],
+    ['at the end of the top level', 'D', 345, ['251px', '1'], { parent: '', before_guid: '' }],
+  ])('drops as one bookmark: %s', (_what, over, y, shown, place) => {
+    const { bridge, list, row, line, targets, data, ends } = withPins();
+    for (const type of ['dragEnter', 'dragOver'] as const) {
+      data.dropEffect = 'none';
+      expect(drag(type, row(over), y, data)).toBe(false);
+      expect(data.dropEffect).toBe('move');
+      expect(line()).toEqual(shown);
+      expect(targets()).toEqual(shown ? [] : [over]);
+      expect(listLine(list)).toBeNull();
+    }
+    expect(drag('drop', row(over), y, data)).toBe(false);
+    expect(bridge.sent).toEqual([{ type: 'pin_bookmark', guid: 'P', ...place }]);
+    expect(line()).toBeNull();
+    expect(targets()).toEqual([]);
+    expect(ends).toEqual(['bookmarks']);
+  });
+
+  it('drops at the end of the top level on the upper half of the divider only', () => {
+    for (const [y, sent, by] of [
+      [358, [{ type: 'pin_bookmark', guid: 'P', parent: '', before_guid: '' }], 'bookmarks'],
+      [375, [], undefined],
+    ] as const) {
+      const { bridge, list, row, line, data, ends } = withPins();
+      const divider = list.querySelector('.bm-divider')!;
+      drag('dragOver', row('A'), 140, data);
+      drag('dragOver', divider, y, data);
+      expect(line() !== null).toBe(sent.length > 0);
+      expect(listLine(list)).toBeNull();
+      expect(drag('drop', divider, y, data)).toBe(false);
+      expect(bridge.sent).toEqual(sent);
+      expect(line()).toBeNull();
+      expect(ends).toEqual([by]);
+      cleanup();
+    }
+  });
+
+  it("is the list's again below the section", () => {
+    const { bridge, list, row, tab, line, data, ends } = withPins();
+    drag('dragOver', row('A'), 140, data);
+    drag('dragOver', tab(2), 440, data);
+    expect(line()).toBeNull();
+    expect(listLine(list)).not.toBeNull();
+    drag('drop', tab(2), 440, data);
+    expect(bridge.sent).toEqual([{ type: 'pin_unpin', guid: 'P', before: 0 }]);
+    expect(ends).toEqual(['list']);
+  });
+
+  it("shows and sends nothing for a pinned split's cell", () => {
+    const { bridge, list, row, line, targets, data, ends } = withPins('U');
+    for (const [over, y] of [
+      ['A', 140],
+      ['C', 293],
+    ] as const) {
+      expect(drag('dragOver', row(over), y, data)).toBe(false);
+      expect(line()).toBeNull();
+      expect(targets()).toEqual([]);
+      expect(listLine(list)).toBeNull();
+    }
+    expect(drag('drop', row('A'), 140, data)).toBe(false);
+    expect(bridge.sent).toEqual([]);
+    expect(ends).toEqual([undefined]);
+  });
+
+  it('shows and sends nothing over a folded section', () => {
+    const { bridge, emit, list, layout, line, data, ends } = withPins();
+    emit({ bookmarks: { shown: true, title: 'Work', expanded: false, items: [] } });
+    layout();
+    const header = list.querySelector('.bm-header')!;
+    expect(drag('dragOver', header, 130, data)).toBe(false);
+    expect(line()).toBeNull();
+    drag('drop', header, 130, data);
+    expect(bridge.sent).toEqual([]);
+    expect(ends).toEqual([undefined]);
+  });
+
+  it.each(['leaving the list', 'an end without a drop'])('shows nothing more after %s', (what) => {
+    for (const [over, y] of [
+      ['A', 140],
+      ['C', 293],
+    ] as const) {
+      const { bridge, list, row, line, targets, data } = withPins();
+      drag('dragOver', row(over), y, data);
+      expect([line() !== null, targets().length]).toEqual(over === 'A' ? [true, 0] : [false, 1]);
+      act(() => {
+        if (what === 'leaving the list') drag('dragLeave', list, 700, data);
+        else endSidebarDrag();
+      });
+      expect(line()).toBeNull();
+      expect(targets()).toEqual([]);
+      expect(bridge.sent).toEqual([]);
+      endSidebarDrag();
+      cleanup();
+    }
   });
 });
 

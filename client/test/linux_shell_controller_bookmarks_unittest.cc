@@ -900,6 +900,266 @@ TEST_F(BookmarkTest, ADroppedBookmarksTabInAnotherWindowStaysOpen) {
   EXPECT_NE(LastPage(second, "\"tabs\"").find("\"id\":2,"), std::string::npos);
 }
 
+std::string PinBookmark(const std::string& guid,
+                        const std::string& parent,
+                        const std::string& before,
+                        bool first = false) {
+  return R"({"v":1,"type":"pin_bookmark","guid":")" + guid + R"(","parent":")" +
+         parent + R"(","before_guid":")" + before + "\"" +
+         (first ? R"(,"first":true)" : "") + "}";
+}
+
+PinRecord Pin(const char* guid) {
+  PinRecord pin;
+  pin.guid = guid;
+  pin.url = std::string("https://") + guid + "/";
+  pin.title = std::string("t-") + guid;
+  return pin;
+}
+
+// A pinned cell dropped in the section (Mac BrowserState.swift:9343-9399): its
+// record is a row there, its tab in this window the row's before the framework
+// has reported the new mark and after. The Space's other windows get a row that
+// is not open.
+TEST_F(BookmarkTest, ADroppedCellIsARowAndNoLongerACell) {
+  source_.bookmarks.Tree("default-space") = {Mark("a", "", "https://a/"),
+                                             Mark("b", "", "https://b/")};
+  source_.pins.records = {Pin("P"), Pin("R")};
+  tabs_.windows[100] = ThreeTabs();
+  Retag(tabs_, 100, 3, "P");
+  const ShellId first = Start();
+  const ShellId second = SecondWindow(101);
+  source_.bookmarks.calls.clear();
+  source_.pins.calls.clear();
+  tabs_.calls.clear();
+  Page(first, PinBookmark("P", "", "a"));
+  EXPECT_EQ(
+      source_.bookmarks.calls,
+      (std::vector<std::string>{"create default-space [] https://t3/ | t-P",
+                                "move B1 [] before a"}));
+  EXPECT_EQ(source_.pins.calls, (std::vector<std::string>{"remove P"}));
+  const std::vector<std::string> rows = {"B1", "a", "b"};
+  for (const char* when : {"before the report", "after it"}) {
+    SCOPED_TRACE(when);
+    const std::string state = LastPage(first, "\"bookmarks\"");
+    EXPECT_EQ(RowsOf(state), rows);
+    EXPECT_NE(state.find("\"tab\":3,"), std::string::npos) << state;
+    EXPECT_EQ(LastPage(first, "\"tabs\"").find("\"id\":3,"), std::string::npos);
+    const std::string cells = LastPage(first, "\"pinned\"");
+    EXPECT_EQ(cells.find("\"guid\":\"P\""), std::string::npos) << cells;
+    EXPECT_NE(cells.find("\"guid\":\"R\""), std::string::npos) << cells;
+    EXPECT_EQ(tabs_.CountCalls("tag "), 1);
+    EXPECT_EQ(tabs_.CountCalls("tag 100 3 B1"), 1);
+    ReportTabs(100);
+  }
+  for (const char* verb : {"activate", "open", "close", "toend", "before",
+                           "place", "reload", "inplace", "keep"}) {
+    EXPECT_EQ(tabs_.CountCalls(verb), 0) << verb;
+  }
+  const std::string there = LastPage(second, "\"bookmarks\"");
+  EXPECT_EQ(RowsOf(there), rows);
+  EXPECT_EQ(there.find("\"tab\":3,"), std::string::npos) << there;
+  EXPECT_EQ(LastPage(second, "\"pinned\"").find("\"guid\":\"P\""),
+            std::string::npos);
+}
+
+// Into a closed folder it is the first row, as a tab is (Mac
+// SidebarTabListViewController.swift:2884-2886), and the folder stays closed.
+TEST_F(BookmarkTest, ADroppedCellGoesWhereTheSectionShowedIt) {
+  source_.bookmarks.Tree("default-space") = {Folder("f", ""),
+                                             Mark("b", "f", "https://b/"),
+                                             Folder("k", ""),
+                                             Mark("k1", "k", "https://k1/"),
+                                             Mark("k2", "k", "https://k2/"),
+                                             Folder("empty", "")};
+  source_.bookmarks.expanded = {"f"};
+  for (const char* guid : {"P1", "P2", "P3", "P4", "P5"}) {
+    source_.pins.records.push_back(Pin(guid));
+  }
+  const ShellId shell = Start();
+  const auto rows = [&] { return RowsOf(LastPage(shell, "\"bookmarks\"")); };
+  Page(shell, PinBookmark("P1", "f", "b"));
+  EXPECT_EQ(rows(), (std::vector<std::string>{"f", "B1", "b", "k", "empty"}));
+  Page(shell, PinBookmark("P2", "f", ""));
+  EXPECT_EQ(rows(),
+            (std::vector<std::string>{"f", "B1", "b", "B2", "k", "empty"}));
+  Page(shell, PinBookmark("P3", "", ""));
+  EXPECT_EQ(rows(), (std::vector<std::string>{"f", "B1", "b", "B2", "k",
+                                              "empty", "B3"}));
+  source_.bookmarks.calls.clear();
+  Page(shell, PinBookmark("P4", "k", "", true));
+  Page(shell, PinBookmark("P5", "empty", "", true));
+  EXPECT_EQ(
+      source_.bookmarks.calls,
+      (std::vector<std::string>{"create default-space [k] https://P4/ | t-P4",
+                                "move B4 [k] before k1",
+                                "create default-space [empty] https://P5/ | "
+                                "t-P5"}));
+  EXPECT_EQ(rows(), (std::vector<std::string>{"f", "B1", "b", "B2", "k",
+                                              "empty", "B3"}));
+}
+
+TEST_F(BookmarkTest, TheActiveCellsTabStaysActiveAsTheRow) {
+  source_.bookmarks.Tree("default-space") = {Mark("a", "", "https://a/")};
+  source_.pins.records = {Pin("P")};
+  tabs_.windows[100] = ThreeTabs();
+  Retag(tabs_, 100, 1, "P");
+  const ShellId shell = Start();
+  tabs_.calls.clear();
+  Page(shell, PinBookmark("P", "", ""));
+  ReportTabs(100);
+  const std::string state = LastPage(shell, "\"bookmarks\"");
+  EXPECT_EQ(RowsOf(state), (std::vector<std::string>{"a", "B1"}));
+  EXPECT_NE(state.find("\"active\":true"), std::string::npos) << state;
+  EXPECT_EQ(tabs_.CountCalls("activate"), 0);
+}
+
+// Nothing is sent while the bookmark is made, the tab marked and the record
+// removed.
+TEST_F(BookmarkTest, ADroppedCellIsToldWhenItIsDone) {
+  source_.bookmarks.Tree("default-space") = {Mark("a", "", "https://a/")};
+  source_.pins.records = {Pin("P")};
+  tabs_.windows[100] = ThreeTabs();
+  Retag(tabs_, 100, 3, "P");
+  const ShellId shell = Start();
+  const size_t posts = host_.posts.size();
+  const size_t told = PostsWith(shell, "\"bookmarks\"");
+  std::vector<size_t> during;
+  const auto note = [&] { during.push_back(host_.posts.size()); };
+  source_.bookmarks.on_create = note;
+  source_.pins.on_remove = note;
+  tabs_.on_call = [&](const std::string& call) {
+    if (call == "tag 100 3 B1") {
+      note();
+    }
+  };
+  Page(shell, PinBookmark("P", "", "a"));
+  EXPECT_EQ(during, (std::vector<size_t>{posts, posts, posts}));
+  EXPECT_EQ(PostsWith(shell, "\"bookmarks\""), told + 1);
+}
+
+// The page hides a dropped cell until its next pinned slice, so a drop that
+// does nothing gets one too.
+TEST_F(BookmarkTest, ADroppedCellThatNamesNoCellOrPlaceIsShownAgain) {
+  source_.bookmarks.Tree("default-space") = {
+      Folder("open", ""), Mark("a", "open", "https://a/"), Folder("shut", ""),
+      Mark("hidden", "shut", "https://h/"), Mark("b", "", "https://b/")};
+  source_.bookmarks.expanded = {"open"};
+  source_.pins.records = {Pin("P"), Pin("S1"), Pin("S2")};
+  for (const size_t pane : {1, 2}) {
+    source_.pins.records[pane].unit = {"S1", "S2"};
+    source_.pins.records[pane].layout = "vertical";
+  }
+  const ShellId shell = Start();
+  source_.bookmarks.calls.clear();
+  source_.pins.calls.clear();
+  tabs_.calls.clear();
+  const size_t told = PostsWith(shell, "\"bookmarks\"");
+  const std::string drops[] = {
+      PinBookmark("nope", "", ""),         // No cell.
+      PinBookmark("S1", "", ""),           // A pinned split's.
+      PinBookmark("P", "nope", ""),        // No folder.
+      PinBookmark("P", "b", ""),           // A bookmark.
+      PinBookmark("P", "", "a"),           // A row of another folder.
+      PinBookmark("P", "shut", "hidden"),  // Not listed.
+  };
+  const auto refused = [&](const std::string& drop) {
+    SCOPED_TRACE(drop);
+    const size_t cells = PostsWith(shell, "\"pinned\"");
+    Page(shell, drop);
+    EXPECT_TRUE(source_.bookmarks.calls.empty());
+    EXPECT_TRUE(source_.pins.calls.empty());
+    EXPECT_EQ(tabs_.CountCalls("tag "), 0);
+    EXPECT_EQ(PostsWith(shell, "\"pinned\""), cells + 1);
+    EXPECT_NE(LastPage(shell, "\"pinned\"").find("\"guid\":\"P\""),
+              std::string::npos);
+    source_.bookmarks.calls.clear();
+  };
+  for (const std::string& drop : drops) {
+    refused(drop);
+  }
+  EXPECT_EQ(PostsWith(shell, "\"bookmarks\""), told);
+  // A folded section lists no row, not even a top level to drop at.
+  Page(shell, R"({"v":1,"type":"bm_root_toggle"})");
+  source_.bookmarks.calls.clear();
+  refused(PinBookmark("P", "", ""));
+  refused(PinBookmark("P", "", "", true));
+}
+
+TEST_F(BookmarkTest, ASectionThatIsNotShownTakesNoCell) {
+  source_.pins.records = {Pin("P")};
+  const ShellId shell = Start();
+  const size_t cells = PostsWith(shell, "\"pinned\"");
+  Page(shell, PinBookmark("P", "", ""));
+  EXPECT_TRUE(source_.bookmarks.calls.empty());
+  EXPECT_EQ(source_.pins.records.size(), 1u);
+  EXPECT_EQ(PostsWith(shell, "\"pinned\""), cells + 1);
+}
+
+TEST_F(BookmarkTest, ACellDroppedWhileNoBrowserIsPresentedIsShownAgain) {
+  source_.bookmarks.Tree("default-space") = {Mark("a", "", "https://a/")};
+  source_.pins.records = {Pin("P")};
+  const ShellId shell = Start();
+  // The next Space's Browser is asked for and not there yet.
+  Page(shell, R"({"v":1,"type":"space_select","space_id":"s2"})");
+  const size_t cells = PostsWith(shell, "\"pinned\"");
+  Page(shell, PinBookmark("P", "", ""));
+  EXPECT_TRUE(source_.bookmarks.calls.empty());
+  EXPECT_EQ(source_.pins.records.size(), 1u);
+  EXPECT_EQ(PostsWith(shell, "\"pinned\""), cells + 1);
+}
+
+TEST_F(BookmarkTest, ADroppedCellTheStoreRefusesIsShownAgain) {
+  source_.bookmarks.Tree("default-space") = {Mark("a", "", "https://a/")};
+  source_.pins.records = {Pin("P")};
+  const ShellId shell = Start();
+  const size_t told = PostsWith(shell, "\"bookmarks\"");
+  const size_t cells = PostsWith(shell, "\"pinned\"");
+  source_.bookmarks.fail_bookmarks = true;
+  Page(shell, PinBookmark("P", "", "a"));
+  EXPECT_EQ(
+      source_.bookmarks.calls,
+      (std::vector<std::string>{"create default-space [] https://P/ | t-P"}));
+  EXPECT_EQ(PostsWith(shell, "\"bookmarks\""), told);
+  EXPECT_EQ(PostsWith(shell, "\"pinned\""), cells + 1);
+  EXPECT_NE(LastPage(shell, "\"pinned\"").find("\"guid\":\"P\""),
+            std::string::npos);
+}
+
+// The bookmark has one tab: the record's others, in another window and here,
+// become normal tabs, as when it is unpinned.
+TEST_F(BookmarkTest, ADroppedCellsOtherTabsBecomeNormalTabs) {
+  source_.bookmarks.Tree("default-space") = {Mark("a", "", "https://a/")};
+  source_.pins.records = {Pin("P")};
+  tabs_.windows[100] = ThreeTabs();
+  Retag(tabs_, 100, 1, "P");
+  Retag(tabs_, 100, 3, "P");
+  const ShellId shell = Start();
+  const ShellId second = SecondWindow(101);
+  Retag(tabs_, 101, 2, "P");
+  ReportTabs(101);
+  tabs_.calls.clear();
+  std::vector<std::string> before_remove;
+  source_.pins.on_remove = [&] { before_remove = tabs_.calls; };
+  Page(shell, PinBookmark("P", "", ""));
+  EXPECT_EQ(std::ranges::count_if(before_remove,
+                                  [](const std::string& call) {
+                                    return call.find(" 101 ") !=
+                                           std::string::npos;
+                                  }),
+            0);
+  EXPECT_EQ(tabs_.CountCalls("close"), 0);
+  EXPECT_EQ(tabs_.CountCalls("tag 100 3 "), 1);
+  EXPECT_EQ(tabs_.CountCalls("tag 101 2 "), 1);
+  EXPECT_EQ(tabs_.CountCalls("toend 101 2"), 1);
+  ReportTabs(100);
+  ReportTabs(101);
+  EXPECT_NE(LastPage(shell, "\"bookmarks\"").find("\"tab\":1,"),
+            std::string::npos);
+  EXPECT_NE(LastPage(shell, "\"tabs\"").find("\"id\":3,"), std::string::npos);
+  EXPECT_NE(LastPage(second, "\"tabs\"").find("\"id\":2,"), std::string::npos);
+}
+
 TEST_F(BookmarkTest, TheHeaderFoldsTheSectionOfThatSpaceOnly) {
   source_.bookmarks.Tree("default-space") = {Mark("a", "", "https://a/")};
   source_.bookmarks.Tree("s2") = {Mark("z", "", "https://z/")};

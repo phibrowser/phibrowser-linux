@@ -193,6 +193,7 @@ bool AgentLockAllowsPageAction(const PageAction& action,
     case PageActionKind::kPinIconPicker:
     case PageActionKind::kPinMove:
     case PageActionKind::kPinUnpin:
+    case PageActionKind::kPinBookmark:
     case PageActionKind::kTabPin:
     case PageActionKind::kTabBookmark:
     case PageActionKind::kBmClick:
