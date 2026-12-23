@@ -105,7 +105,7 @@ export function useBookmarkDrag(
     const onOver = (event: DragEvent) => {
       const dragged = dragOf(event);
       if (!dragged || dragged.kind === 'pin' || !event.dataTransfer) return;
-      if (!isOverBookmarks(list, event)) {
+      if (!isOverBookmarks(list, event, dragged.kind)) {
         show(null); // Over the tab rows, which are the list's.
         return;
       }
@@ -122,8 +122,9 @@ export function useBookmarkDrag(
     const onDrop = (event: DragEvent) => {
       const dragged = dragOf(event);
       if (!dragged || dragged.kind === 'pin') return;
-      // A tab dropped among the tab rows is the list's (use-tab-drag.ts).
-      if (dragged.kind === 'tab' && !isOverBookmarks(list, event)) return;
+      // A drop among the tab rows is the list's (use-tab-drag.ts), whichever of
+      // the two listeners runs first: this one leaves the drag for it to end.
+      if (!isOverBookmarks(list, event, dragged.kind)) return;
       event.preventDefault();
       if (!slot.current?.moves) {
         endSidebarDrag();

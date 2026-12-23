@@ -259,23 +259,17 @@ describe('a bookmark row dragged over the section', () => {
   });
 
   it('is accepted, with nothing shown, where nothing lands', () => {
-    const { bridge, list, row, line, targets } = setup();
+    const { bridge, row, line, targets } = setup();
     const { data } = start(row('F'));
     bridge.sent.length = 0;
-    const divider = list.querySelector('.bm-divider')!;
-    for (const [target, y] of [
-      [row('F1'), 230],
-      [divider, 375],
-    ] as const) {
-      drag('dragOver', row('C'), 293, data);
-      expect(targets()).toEqual(['C']);
-      data.dropEffect = 'none';
-      expect(drag('dragOver', target, y, data)).toBe(false);
-      expect(data.dropEffect).toBe('move');
-      expect(line()).toBeNull();
-      expect(targets()).toEqual([]);
-    }
-    drag('drop', divider, 375, data);
+    drag('dragOver', row('C'), 293, data);
+    expect(targets()).toEqual(['C']);
+    data.dropEffect = 'none';
+    expect(drag('dragOver', row('F1'), 230, data)).toBe(false);
+    expect(data.dropEffect).toBe('move');
+    expect(line()).toBeNull();
+    expect(targets()).toEqual([]);
+    drag('drop', row('F1'), 230, data);
     expect(bridge.sent).toEqual([]);
     expect(sidebarDrag()).toBeNull();
   });
@@ -555,6 +549,135 @@ describe.each([
     expect(row('C').getAttribute('aria-expanded')).toBe('false');
     drag('drop', row('C'), 293, data);
     fireEvent.dragEnd(tab(2), { dataTransfer: data });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(frame).not.toHaveBeenCalled();
+  });
+});
+
+/*
+ * Mac: a bookmark dropped among the tabs is a normal tab there
+ * (SidebarTabListViewController.swift:3133-3156); the gap under the divider is
+ * the list's first slot (:3582-3607). A drop is one message in either order of
+ * the two listeners.
+ */
+describe.each([
+  ['the section listens first', true],
+  ['the list listens first', false],
+])('a bookmark row dragged over the tab list (%s)', (_order, together) => {
+  const listLine = (list: Element) =>
+    list.querySelector<HTMLElement>('.tab-drop-line')?.style.top ?? null;
+
+  it.each([
+    ['before a tab', 385, 1, '279px'],
+    ['between two tabs', 410, 2, '315px'],
+    ['after the last tab', 440, 0, '351px'],
+    ['the New Tab row', 460, 0, '351px'],
+    ['the blank area', 550, 0, '351px'],
+    ['the lower half of the divider', 375, 1, '279px'],
+  ])('drops as one tab: %s', (_what, y, before, top) => {
+    const { bridge, list, row, line } = setup(ROWS, together);
+    const { data } = start(row('F1'));
+    drag('dragOver', row('A'), 140, data);
+    expect(line()).not.toBeNull();
+    for (const type of ['dragEnter', 'dragOver'] as const) {
+      data.dropEffect = 'none';
+      expect(drag(type, list, y, data)).toBe(false);
+      expect(data.dropEffect).toBe('move');
+      expect(listLine(list)).toBe(top);
+      expect(line()).toBeNull();
+    }
+    bridge.sent.length = 0;
+    expect(drag('drop', list, y, data)).toBe(false);
+    fireEvent.dragEnd(row('F1'), { dataTransfer: data });
+    expect(bridge.sent).toEqual([{ type: 'bm_to_tabs', guid: 'F1', before }]);
+    expect(listLine(list)).toBeNull();
+    expect(sidebarDrag()).toBeNull();
+    // No preview: the row and the tab list are the client's.
+    expect(row('F1')).not.toBeNull();
+    expect(list.querySelectorAll('.tab-row')).toHaveLength(2);
+  });
+
+  it('is accepted, with no line and no drop, where a tab would join a group', () => {
+    const { bridge, emit, list, layout, row } = setup(ROWS, together);
+    emit({
+      tabs: {
+        items: [makeTab(1, { group: 'g' }), makeTab(2)],
+        groups: [{ id: 'g', title: '', color: 'blue', collapsed: false }],
+      },
+    });
+    layout();
+    const header = list.querySelector('.tab-group-header')!;
+    box(header, 380);
+    [...list.querySelectorAll('.tab-row')].forEach((el, index) => {
+      box(el, 416 + index * 36);
+    });
+    for (const y of [410, 430]) {
+      const { data } = start(row('A'));
+      drag('dragOver', list, 385, data);
+      expect(listLine(list)).toBe('279px');
+      expect(drag('dragOver', list, y, data)).toBe(false);
+      expect(listLine(list)).toBeNull();
+      bridge.sent.length = 0;
+      drag('drop', list, y, data);
+      expect(bridge.sent).toEqual([]);
+      expect(sidebarDrag()).toBeNull();
+    }
+  });
+
+  it.each([
+    ['a folder', 'F'],
+    ['a closed folder', 'C'],
+    ['a split bookmark', 'S'],
+  ])('is not accepted for %s', (_what, guid) => {
+    const { bridge, list, row, line } = setup(ROWS, together);
+    const { data } = start(row(guid));
+    bridge.sent.length = 0;
+    for (const y of [375, 385, 440, 550]) {
+      drag('dragOver', row('A'), 140, data);
+      for (const type of ['dragEnter', 'dragOver'] as const) {
+        expect(drag(type, list, y, data)).toBe(true);
+        expect(listLine(list)).toBeNull();
+        expect(line()).toBeNull();
+      }
+      drag('drop', list, y, data);
+      expect(bridge.sent).toEqual([]);
+    }
+  });
+
+  it("is the section's on the upper half of the divider and back among its rows", () => {
+    const { bridge, list, row, line } = setup(ROWS, together);
+    for (const [y, place] of [
+      [358, { parent: '', before_guid: '' }],
+      [140, { parent: '', before_guid: 'A' }],
+    ] as const) {
+      const { data } = start(row('F1'));
+      drag('dragOver', list, 410, data);
+      expect(listLine(list)).not.toBeNull();
+      expect(drag('dragOver', list, y, data)).toBe(false);
+      expect(listLine(list)).toBeNull();
+      expect(line()).not.toBeNull();
+      bridge.sent.length = 0;
+      drag('drop', list, y, data);
+      expect(bridge.sent).toEqual([{ type: 'bm_move', guid: 'F1', ...place }]);
+      expect(sidebarDrag()).toBeNull();
+    }
+  });
+
+  it('shows and sends nothing more after leaving the list or an end without a drop', () => {
+    vi.useFakeTimers();
+    const frame = vi.spyOn(window, 'requestAnimationFrame');
+    const { bridge, list, row } = setup(ROWS, together);
+    const { data } = start(row('A'));
+    bridge.sent.length = 0;
+    drag('dragOver', list, 410, data);
+    expect(listLine(list)).not.toBeNull();
+    drag('dragLeave', list, 700, data);
+    expect(listLine(list)).toBeNull();
+    drag('dragOver', list, 410, data);
+    data.dropEffect = 'move';
+    fireEvent.dragEnd(row('A'), { dataTransfer: data });
+    expect(listLine(list)).toBeNull();
+    expect(bridge.sent).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
     expect(frame).not.toHaveBeenCalled();
   });

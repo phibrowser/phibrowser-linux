@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { ClientStore, Tab } from '../bridge';
+import { isPinnable } from './pin-drag';
 import {
   dragOf,
   endSidebarDrag,
@@ -10,6 +11,7 @@ import {
   onSidebarDragEnd,
   sidebarDrag,
   startSidebarDrag,
+  type SidebarDrag,
 } from './sidebar-drag';
 import {
   dropSlot,
@@ -53,7 +55,7 @@ function tabIdOf(row: Element): number {
  * scrolls): the units of `.tab-rows` and every row the pointer can be over,
  * the New Tab row first (it is drawn over the rows where it sticks).
  */
-function measure(list: Element): DropLayout {
+function measure(list: Element, dragged: SidebarDrag['kind']): DropLayout {
   const units: DropUnit[] = [];
   const targets: DropTarget[] = [];
   const add = (kind: DropTargetKind, element: Element, unit = -1) => {
@@ -64,7 +66,8 @@ function measure(list: Element): DropLayout {
     add(newTab.getAttribute('data-edge') === 'top' ? 'new-tab-top' : 'new-tab-bottom', newTab);
   }
   for (const element of list.querySelectorAll(BOOKMARKS)) {
-    add('bookmarks', element);
+    const divider = dragged === 'bookmark' && element.matches('.bm-divider');
+    add(divider ? 'divider' : 'bookmarks', element);
   }
   for (const element of list.querySelector(':scope > .tab-rows')?.children ?? []) {
     const index = units.length;
@@ -94,10 +97,20 @@ function measure(list: Element): DropLayout {
 
 /**
  * The pointer is over the bookmark section or the divider under it, both in the
- * tab list `list`: a tab dropped there is the section's (use-bookmark-drag.ts).
+ * tab list `list`: a drop of `dragged` there is the section's
+ * (use-bookmark-drag.ts). The divider's lower half is the list's for a bookmark.
  */
-export function isOverBookmarks(list: Element, event: MouseEvent): boolean {
-  return Array.from(list.querySelectorAll(BOOKMARKS)).some((part) => isOver(part, event));
+export function isOverBookmarks(
+  list: Element,
+  event: MouseEvent,
+  dragged: SidebarDrag['kind'],
+): boolean {
+  return Array.from(list.querySelectorAll(BOOKMARKS)).some((part) => {
+    if (!isOver(part, event)) return false;
+    if (dragged !== 'bookmark' || !part.matches('.bm-divider')) return true;
+    const { top, bottom } = span(part);
+    return event.clientY < (top + bottom) / 2;
+  });
 }
 
 /** The pointer is inside the list's part its scroll box (its parent) shows. */
@@ -106,15 +119,16 @@ export function insideList(list: Element, event: MouseEvent): boolean {
 }
 
 /**
- * The list as the source of a tab row's drag and as the target of one or of a
- * pinned cell's (HTML5 drag and drop): the ref for the list's element, where to
+ * The list as the source of a tab row's drag and as the target of one, of a
+ * pinned cell's or of a bookmark row's (HTML5 drag and drop): the ref for the list's element, where to
  * draw the drop line in it (null for none) and whether the drag is over the
  * list (the New Tab row then sits in the list instead of sticking to its edge:
  * Mac SidebarTabListViewController.swift:6163-6176 calling :5155-5166 removes
  * the floating New Tab cell while a drag is over the list and puts it back when
  * the drag leaves or ends). Only the list's own drop acts, by one `tab_move`
- * or, for a pinned cell (Mac :461, :1515-1518), one `pin_unpin`: a web page that
- * accepts the drag makes dragend say "move" as well. The list is a region, not
+ * or, for a pinned cell (Mac :461, :1515-1518), one `pin_unpin`, for a bookmark
+ * (Mac :1533-1537) one `bm_to_tabs`: a web page that accepts the drag makes
+ * dragend say "move" as well. The list is a region, not
  * a control: listeners, not React props.
  */
 export function useTabDrag(
@@ -161,12 +175,15 @@ export function useTabDrag(
       }
       startSidebarDrag(event.dataTransfer, { kind: 'tab', id: tabIdOf(row) });
     };
+    // Of the bookmark rows only a single page becomes a tab: no folder (Mac
+    // :2351-2358) and, for now, no split bookmark; the grid takes the same ones.
+    const takes = (dragged: SidebarDrag) =>
+      dragged.kind !== 'bookmark' || isPinnable(client.getState().bookmarks?.items, dragged.guid);
     const onOver = (event: DragEvent) => {
       const dragged = dragOf(event);
       if (!dragged || !event.dataTransfer) return;
-      if (dragged.kind === 'bookmark') {
-        // The bookmark section's own (use-bookmark-drag.ts): the tab rows take
-        // none. The New Tab row makes way for it as for the others.
+      if (!takes(dragged)) {
+        // The New Tab row makes way for it as for the others.
         setOver(true);
         return;
       }
@@ -180,7 +197,7 @@ export function useTabDrag(
       event.dataTransfer.dropEffect = 'move';
       setOver(true);
       const source = dragged.kind === 'tab' ? dragged.id : null;
-      show(dropSlot(measure(list), event.clientY, source));
+      show(dropSlot(measure(list, dragged.kind), event.clientY, source));
     };
     // Fired between the list's own children too: only a point outside it
     // ends the line (a drag that leaves the page leaves at 0, 0).
@@ -192,10 +209,10 @@ export function useTabDrag(
     };
     const onDrop = (event: DragEvent) => {
       const dragged = dragOf(event);
-      if (!dragged || dragged.kind === 'bookmark') return;
+      if (!dragged || !takes(dragged)) return;
       // The section's own drop, whichever of the two listeners runs first: this
       // one leaves the drag for it to end.
-      if (dragged.kind === 'tab' && isOverBookmarks(list, event)) return;
+      if (dragged.kind !== 'pin' && isOverBookmarks(list, event, dragged.kind)) return;
       event.preventDefault();
       if (!slot.current) {
         endSidebarDrag();
@@ -203,7 +220,9 @@ export function useTabDrag(
       }
       const { before } = slot.current;
       if (dragged.kind === 'tab') client.send({ type: 'tab_move', id: dragged.id, before });
-      else client.send({ type: 'pin_unpin', guid: dragged.guid, before });
+      else if (dragged.kind === 'pin')
+        client.send({ type: 'pin_unpin', guid: dragged.guid, before });
+      else client.send({ type: 'bm_to_tabs', guid: dragged.guid, before });
       endSidebarDrag('list');
     };
     const onEnd = () => {

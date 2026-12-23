@@ -209,6 +209,7 @@ enum class PageActionKind {
                     // place in the section
   kBmPin,           // guid, before_guid: a bookmark row dragged into the
                     // pinned grid
+  kBmToTabs,        // guid, before: a bookmark row dropped in the tab list
   kBmEditEnd,       //       the inline rename's field ended, any way
   kGroupOverviewClose,  // Escape in the page while an overview shows
   kWindowMinimize,      //       the page's minimize button
@@ -269,8 +270,8 @@ struct PageAction {
   int32_t id = 0;      // kTabSelect, kTabClose, kTabSetMuted, kTabMove,
                        // kTabPin, kTabBookmark.
   bool muted = false;  // kTabSetMuted.
-  // kTabMove, kPinUnpin: the tab that `id`, or what `guid`'s cell becomes, is
-  // to stand before, 0 for after the last tab of the list.
+  // kTabMove, kPinUnpin, kBmToTabs: the tab that `id`, or what `guid`'s cell or
+  // bookmark becomes, is to stand before, 0 for after the last tab of the list.
   int32_t before = 0;
   // kPinMove, kTabPin, kBmPin: the record whose cell `guid`'s, or the new one,
   // is to stand before, "" for after the last cell. kBmMove, kTabBookmark: the

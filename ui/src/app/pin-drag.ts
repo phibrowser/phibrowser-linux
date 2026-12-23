@@ -19,10 +19,11 @@ import { PIN_CELL_HEIGHT, PIN_SPACING, type PinnedLayout } from './pinned-layout
 export const PIN_DRAG_TYPE = 'application/x-phi-pin';
 
 /**
- * Whether the grid takes the bookmark row `guid` of `rows`, the section's: a
- * single page with an address, no folder (Mac PinnedTabViewController.swift:
- * 1481-1507, BrowserState.swift:9517-9519). A split bookmark, which Mac pins as
- * a pinned split, is not taken yet.
+ * Whether the grid, and the tab list, take the bookmark row `guid` of `rows`,
+ * the section's: a single page with an address, no folder (Mac
+ * PinnedTabViewController.swift:1481-1507, BrowserState.swift:9517-9519,
+ * :9575-9626). A split bookmark, which Mac pins as a pinned split and opens as
+ * two tabs, is not taken yet.
  */
 export function isPinnable(rows: readonly BookmarkRowState[] | undefined, guid: string): boolean {
   const row = rows?.find((one) => one.guid === guid);

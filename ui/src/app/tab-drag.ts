@@ -36,8 +36,10 @@ export interface DropUnit extends Span {
  * drop by halves, a group header in its upper half, the New Tab row (at the
  * top of the tab rows or at their bottom) as the slot next to it. The lower
  * half of a header and a member would join the group and a drop on the
- * bookmark section would make a bookmark: nothing lands there. `other` is a
- * row of no unit kind above (a split's pane drawn as a row of its own).
+ * bookmark section would make a bookmark: nothing lands there. `divider` is the
+ * one under that section while a bookmark is dragged, for which its lower half
+ * is the first slot; for the others it is part of `bookmarks`. `other` is a row
+ * of no unit kind above (a split's pane drawn as a row of its own).
  */
 export type DropTargetKind =
   | 'tab'
@@ -47,6 +49,7 @@ export type DropTargetKind =
   | 'new-tab-top'
   | 'new-tab-bottom'
   | 'bookmarks'
+  | 'divider'
   | 'other';
 
 export interface DropTarget extends Span {
@@ -93,6 +96,10 @@ function slotOver(over: DropTarget, y: number, count: number): number | null {
       return 0;
     case 'new-tab-bottom':
       return count;
+    // The gap under the divider is the first slot
+    // (SidebarTabListViewController.swift:3582-3607).
+    case 'divider':
+      return upper ? null : 0;
     // A member joins the group on Mac (SidebarGroupDropResolver.swift:
     // 307-325); a drop on the bookmark section would make a bookmark.
     case 'group-member':
@@ -108,7 +115,7 @@ function slotOver(over: DropTarget, y: number, count: number): number | null {
  * (Mac SidebarTabListViewController.swift:2093-2114). A slot that leaves the
  * tab where it is (just before or after it) is none, so it shows no line
  * (SidebarGroupDropResolver.swift:170-200). With `source` null what is dragged
- * comes from outside the list (a pinned cell): no slot is its own.
+ * comes from outside the list (a pinned cell, a bookmark): no slot is its own.
  */
 export function dropSlot(layout: DropLayout, y: number, source: number | null): DropSlot | null {
   const { units, targets } = layout;

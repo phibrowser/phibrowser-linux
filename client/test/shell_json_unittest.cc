@@ -930,6 +930,7 @@ TEST(ShellJsonTest, SaysWhichPageActionsAreTheUsersAct) {
       PageActionKind::kBmMenu,
       PageActionKind::kBmMove,
       PageActionKind::kBmPin,
+      PageActionKind::kBmToTabs,
       PageActionKind::kGroupOverviewClose,
       PageActionKind::kWindowMinimize,
       PageActionKind::kWindowMaximize,
@@ -1300,6 +1301,22 @@ TEST_F(PageActionTest, BmPinCarriesTheRowAndTheRecordItGoesBefore) {
   ExpectRejected(R"({"v":1,"type":"bm_pin","guid":7,"before_guid":"C"})");
   ExpectRejected(R"({"v":1,"type":"bm_pin","guid":"B-1"})");
   ExpectRejected(R"({"v":1,"type":"bm_pin","guid":"B-1","before_guid":3})");
+}
+
+TEST_F(PageActionTest, BmToTabsCarriesTheRowAndTheTabItGoesBefore) {
+  ASSERT_TRUE(
+      Parse(R"({"v":1,"type":"bm_to_tabs","guid":"B-1","before":103})"));
+  EXPECT_EQ(PageActionKind::kBmToTabs, action_.kind);
+  EXPECT_EQ("B-1", action_.guid);
+  EXPECT_EQ(103, action_.before);
+  ASSERT_TRUE(Parse(R"({"v":1,"type":"bm_to_tabs","guid":"B-1","before":0})"));
+  EXPECT_EQ(0, action_.before);
+  ExpectRejected(R"({"v":1,"type":"bm_to_tabs","before":103})");
+  ExpectRejected(R"({"v":1,"type":"bm_to_tabs","guid":"","before":103})");
+  ExpectRejected(R"({"v":1,"type":"bm_to_tabs","guid":7,"before":103})");
+  ExpectRejected(R"({"v":1,"type":"bm_to_tabs","guid":"B-1"})");
+  ExpectRejected(R"({"v":1,"type":"bm_to_tabs","guid":"B-1","before":-1})");
+  ExpectRejected(R"({"v":1,"type":"bm_to_tabs","guid":"B-1","before":"103"})");
 }
 
 TEST_F(PageActionTest, PinUnpinCarriesTheRecordAndTheTabItGoesBefore) {

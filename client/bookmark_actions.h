@@ -224,6 +224,19 @@ class BookmarkActions {
                     const std::vector<TabItem>& tabs,
                     const std::string& guid,
                     const std::string& before);
+  // A row dropped in the tab list (Mac moveBookmarkOut(_:toNormalTabs:),
+  // BrowserState.swift:9575-9626): the bookmark's tab in this Browser stays
+  // open as a normal tab before the tab `before`, or last when that is 0, not
+  // selected and not reloaded; without one its page opens there in front. Then
+  // the bookmark is deleted, and any other tab of this Browser marked with it
+  // closes, as Delete closes it. The bookmark goes last, so that a refused step
+  // leaves it: its tab gets the mark back (not its place in the strip, which no
+  // list shows for a bookmark's tab), a page just opened closes. Nothing for a
+  // folder, a split bookmark or one without an address. True when it was moved.
+  bool MoveToTabs(const Where& where,
+                  const std::vector<TabItem>& tabs,
+                  const std::string& guid,
+                  int32_t before);
   // The editor's Save from its "New Folder..." page (Mac EditPinnedTabView.
   // swift:932-941, BookmarkModel+Sidebar.swift:490-496): a folder named
   // `folder_name` (trimmed) at the top level of this Space, then Edit() with

@@ -1309,6 +1309,17 @@ export interface BmMoveMessage {
   readonly parent: string;
   readonly before_guid: string;
 }
+/**
+ * A bookmark row dropped in the tab list: the bookmark `guid`, no folder and no
+ * split bookmark, is removed and its page is a normal tab before the tab
+ * `before`, or after the last one when that is 0. The page keeps no preview: the
+ * client's next slices show the list and the section.
+ */
+export interface BmToTabsMessage {
+  readonly type: 'bm_to_tabs';
+  readonly guid: string;
+  readonly before: number;
+}
 export interface BmEditEndMessage {
   readonly type: 'bm_edit_end';
 }
@@ -1447,6 +1458,7 @@ export type PageMessage =
   | BmMenuMessage
   | BmRenameMessage
   | BmMoveMessage
+  | BmToTabsMessage
   | BmEditEndMessage
   | WindowMinimizeMessage
   | WindowMaximizeMessage

@@ -399,6 +399,22 @@ TEST_F(IncognitoWindowTest, ATabDroppedOnBookmarksFromItDoesNothing) {
   EXPECT_EQ(tabs_.CountCalls("tag "), 0);
 }
 
+// It lists no bookmark that could be dragged out of the section (Mac
+// SidebarTabListViewController.swift:919-932).
+TEST_F(IncognitoWindowTest, ABookmarkDroppedInItsTabListDoesNothing) {
+  BookmarkNode mark;
+  mark.guid = "a";
+  mark.url = "https://a/";
+  source_.bookmarks.Tree("default-space") = {mark};
+  Start();
+  const ShellId incognito = Incognito(300);
+  const size_t calls = source_.bookmarks.calls.size();
+  tabs_.calls.clear();
+  Page(incognito, R"({"v":1,"type":"bm_to_tabs","guid":"a","before":0})");
+  EXPECT_EQ(source_.bookmarks.calls.size(), calls);
+  EXPECT_EQ(tabs_.CountCalls("open"), 0);
+}
+
 TEST_F(IncognitoWindowTest, ItsTabMenuHasNoPinBookmarkOrSpaceRows) {
   Start();
   const ShellId incognito = Incognito(300);

@@ -2010,6 +2010,7 @@ bool IsUserAct(PageActionKind kind) {
     case PageActionKind::kBmMenu:
     case PageActionKind::kBmMove:
     case PageActionKind::kBmPin:
+    case PageActionKind::kBmToTabs:
     case PageActionKind::kGroupOverviewClose:
     case PageActionKind::kWindowMinimize:
     case PageActionKind::kWindowMaximize:
@@ -2165,6 +2166,8 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
        false, false, false, true},
       {"bm_pin", PageActionKind::kBmPin, false, false, false, false, false,
        false, false, false, true},
+      {"bm_to_tabs", PageActionKind::kBmToTabs, false, false, false, false,
+       false, false, false, false, true},
       {"bm_edit_end", PageActionKind::kBmEditEnd, false, false, false},
       {"group_overview_close", PageActionKind::kGroupOverviewClose, false,
        false, false},
@@ -2212,7 +2215,8 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
   // bookmark row.
   const auto needs_before = [](PageActionKind kind) {
     return kind == PageActionKind::kTabMove ||
-           kind == PageActionKind::kPinUnpin;
+           kind == PageActionKind::kPinUnpin ||
+           kind == PageActionKind::kBmToTabs;
   };
   const auto needs_before_guid = [](PageActionKind kind) {
     return kind == PageActionKind::kPinMove ||

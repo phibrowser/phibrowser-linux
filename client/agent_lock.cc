@@ -201,6 +201,7 @@ bool AgentLockAllowsPageAction(const PageAction& action,
     case PageActionKind::kBmRename:
     case PageActionKind::kBmMove:
     case PageActionKind::kBmPin:
+    case PageActionKind::kBmToTabs:
     // The address bar's Reader View button: the toggle, swallowed as its
     // shortcut is (Mac CommandDispatcher.swift:55-60).
     case PageActionKind::kReaderToggle:

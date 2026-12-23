@@ -954,6 +954,62 @@ bool BookmarkActions::MoveToPinned(const Where& where,
               .empty();
 }
 
+bool BookmarkActions::MoveToTabs(const Where& where,
+                                 const std::vector<TabItem>& tabs,
+                                 const std::string& guid,
+                                 int32_t before) {
+  if (!Usable()) {
+    return false;
+  }
+  const std::vector<BookmarkNode> nodes = Nodes(where);
+  const BookmarkNode* node = FindNode(nodes, guid);
+  if (!node || node->folder || !node->panes.empty() ||
+      TrimSpaces(node->url).empty()) {
+    return false;
+  }
+  const auto refused = [this](const char* what) {
+    if (problem_) {
+      problem_(std::string(what) + "; the dropped bookmark stays a bookmark");
+    }
+    return false;
+  };
+  const int64_t browser = where.instance;
+  const TabItem* open = TabMarked(tabs, guid);
+  if (!open) {
+    // No mark, as on Mac: the page is a normal tab's from the start, so a URL
+    // rule may send it to another Space. It is not lost then, and the bookmark
+    // goes all the same.
+    const int32_t made = backend_->OpenTab(browser, node->url);
+    if (made == 0) {
+      return refused("a bookmark's page could not be opened");
+    }
+    const bool placed =
+        before == 0 || backend_->PlaceNewTabBefore(browser, made, before);
+    if (!placed || !Delete(where, tabs, guid)) {
+      backend_->CloseTab(browser, made);
+      return refused(placed ? "a bookmark could not be deleted"
+                            : "a bookmark's new tab could not be placed");
+    }
+    return true;
+  }
+  const int32_t tab = open->id;
+  if (!backend_->SetTabTag(browser, tab, "")) {
+    return refused("the mark of a bookmark's tab could not be cleared");
+  }
+  const bool moved = before == 0
+                         ? backend_->MoveTabToEnd(browser, tab)
+                         : backend_->MoveTabBefore(browser, tab, before);
+  // Without the tab that is a normal one by then: Delete closes the others.
+  std::vector<TabItem> others = tabs;
+  std::erase_if(others, [tab](const TabItem& item) { return item.id == tab; });
+  if (!moved || !Delete(where, others, guid)) {
+    backend_->SetTabTag(browser, tab, guid);
+    return refused(moved ? "a bookmark could not be deleted"
+                         : "a bookmark's tab could not be moved");
+  }
+  return true;
+}
+
 bool BookmarkActions::EditIntoNewFolder(const Where& where,
                                         const std::vector<TabItem>& tabs,
                                         const std::string& guid,

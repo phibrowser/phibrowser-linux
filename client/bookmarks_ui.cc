@@ -122,6 +122,14 @@ void PinnedBookmarksUi::OnBookmarkAction(phi_framework::ShellId shell,
         host_.RefreshAllTabs();
       }
       break;
+    case PageActionKind::kBmToTabs:
+      if (where.instance != 0 &&
+          (action.before == 0 ||
+           TakesDropBefore(host_.NormalTabs(shell), action.before)) &&
+          bookmarks_->MoveToTabs(where, tabs, action.guid, action.before)) {
+        host_.RefreshAllTabs();
+      }
+      break;
     default:
       break;
   }

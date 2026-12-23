@@ -165,6 +165,24 @@ describe('where a dragged tab lands', () => {
     expect(dropSlot(empty, y, null)).toEqual(slot);
   });
 
+  // The divider under the bookmarks, a target only for a bookmark's drag: its
+  // lower half is the first slot.
+  it.each([
+    ['upper half', TOP.units, 105, null],
+    ['lower half', TOP.units, 125, { before: 101, lineY: 136 }],
+    ['lower half in a list without a tab', [], 125, { before: 0, lineY: 172 }],
+  ])("a bookmark over the divider's %s", (_name, units, y, slot) => {
+    const layout: DropLayout = {
+      units,
+      targets: [
+        target('bookmarks', -1, 0, 100),
+        target('divider', -1, 100, 136),
+        target('new-tab-top', -1, 136),
+      ],
+    };
+    expect(dropSlot(layout, y, null)).toEqual(slot);
+  });
+
   it('draws the line below a New Tab row at the top of a list without a tab', () => {
     const empty: DropLayout = { units: [], targets: [target('new-tab-top', -1, 100)] };
     expect(dropSlot(empty, 110, null)).toEqual({ before: 0, lineY: 136 });

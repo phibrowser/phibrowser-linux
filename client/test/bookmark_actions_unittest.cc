@@ -2253,5 +2253,169 @@ TEST(BookmarkActionsTest, ADroppedTabWhoseBookmarkFailsLeavesNoBookmark) {
   }
 }
 
+// A row dropped in the tab list (Mac moveBookmarkOut(_:toNormalTabs:),
+// BrowserState.swift:9575-9626).
+struct ToTabs : Fixture {
+  ToTabs() {
+    store.Tree("S") = {Mark("A", "", "https://a/"),
+                       Folder("F", ""),
+                       Mark("F1", "F", "https://f1/"),
+                       SplitMark("S1", {"https://s/", "https://pane/"}),
+                       Mark("C", "", "https://c/"),
+                       Mark("E", "", "  ")};
+    store.Tree("T") = {Mark("O", "", "https://o/")};
+    actions.SetProblemSink(
+        [this](const std::string& line) { problems.push_back(line); });
+    // Every call of either side in one list, in order.
+    backend.on_call = [this](const std::string& call) { all.push_back(call); };
+    store.on_delete = [this] { all.push_back(store.calls.back()); };
+  }
+  static std::vector<TabItem> Tabs() {
+    return {Tab(11, "https://x/", "", true), Tab(12, "https://y/"),
+            Tab(13, "https://a/now", "A"), Tab(14, "https://f1/", "F1")};
+  }
+  bool Drop(const char* guid, int32_t before) {
+    return actions.MoveToTabs(At(), Tabs(), guid, before);
+  }
+  bool Has(const std::string& guid) {
+    return std::ranges::find(store.Tree("S"), guid, &BookmarkNode::guid) !=
+           store.Tree("S").end();
+  }
+  Lines all;
+  Lines problems;
+};
+
+// The tab is the row's no longer, then goes to its place, and only then is the
+// bookmark deleted. It is not selected, reloaded or opened anew.
+TEST(BookmarkActionsTest, AnOpenBookmarkDroppedAmongTheTabsLeavesItsTabThere) {
+  struct Case {
+    const char* guid;
+    int32_t before;
+    Lines calls;
+  };
+  const Case cases[] = {
+      {"A", 12, {"tag 7 13 ", "before 7 13 12", "delete A"}},
+      {"A", 0, {"tag 7 13 ", "toend 7 13", "delete A"}},
+      {"F1", 11, {"tag 7 14 ", "before 7 14 11", "delete F1"}},
+  };
+  for (const Case& drop : cases) {
+    SCOPED_TRACE(std::string(drop.guid) + " before " +
+                 std::to_string(drop.before));
+    ToTabs f;
+    EXPECT_TRUE(f.Drop(drop.guid, drop.before));
+    EXPECT_EQ(f.all, drop.calls);
+    EXPECT_FALSE(f.Has(drop.guid));
+    EXPECT_TRUE(f.Has("F"));
+    EXPECT_TRUE(f.problems.empty());
+  }
+}
+
+// Its page opens in front as a normal tab: without a mark.
+TEST(BookmarkActionsTest, AClosedBookmarkDroppedAmongTheTabsOpensThere) {
+  ToTabs placed;
+  EXPECT_TRUE(placed.Drop("C", 12));
+  EXPECT_EQ(placed.all,
+            (Lines{"open 7 https://c/", "place 7 9000 12", "delete C"}));
+  EXPECT_FALSE(placed.Has("C"));
+  ToTabs last;
+  EXPECT_TRUE(last.Drop("C", 0));
+  EXPECT_EQ(last.all, (Lines{"open 7 https://c/", "delete C"}));
+  EXPECT_FALSE(last.Has("C"));
+}
+
+TEST(BookmarkActionsTest, ARowThatIsNoPageIsNotMovedToTheTabs) {
+  // Unknown, a folder, a split bookmark, no address, another Space's.
+  for (const char* guid : {"nope", "", "F", "S1", "E", "O"}) {
+    SCOPED_TRACE(guid);
+    ToTabs f;
+    EXPECT_FALSE(f.Drop(guid, 12));
+    EXPECT_TRUE(f.all.empty());
+    EXPECT_TRUE(f.store.calls.empty());
+  }
+  ToTabs closed;
+  closed.store.usable = false;
+  EXPECT_FALSE(closed.Drop("A", 12));
+  EXPECT_TRUE(closed.all.empty());
+  FakeTabBackend backend;
+  BookmarkActions none(&backend, nullptr, nullptr);
+  EXPECT_FALSE(none.MoveToTabs(At(), ToTabs::Tabs(), "A", 12));
+  EXPECT_TRUE(backend.calls.empty());
+}
+
+TEST(BookmarkActionsTest, AMoveToTheTabsThatFailsIsTakenBack) {
+  struct Case {
+    const char* what;
+    const char* guid;
+    int32_t before;
+    void (*fail)(ToTabs&);
+    Lines calls;
+  };
+  const Case cases[] = {
+      {"the mark stays",
+       "A",
+       12,
+       [](ToTabs& f) { f.backend.actions_succeed = false; },
+       {"tag 7 13 "}},
+      {"no move",
+       "A",
+       12,
+       [](ToTabs& f) { f.backend.moves_before_succeed = false; },
+       {"tag 7 13 ", "before 7 13 12", "tag 7 13 A"}},
+      {"no move to the end",
+       "A",
+       0,
+       [](ToTabs& f) { f.backend.moves_to_end_succeed = false; },
+       {"tag 7 13 ", "toend 7 13", "tag 7 13 A"}},
+      {"no delete",
+       "A",
+       12,
+       [](ToTabs& f) { f.store.fail_delete = true; },
+       {"tag 7 13 ", "before 7 13 12", "delete A", "tag 7 13 A"}},
+      {"no new tab",
+       "C",
+       12,
+       [](ToTabs& f) { f.backend.opens_succeed = false; },
+       {"open 7 https://c/"}},
+      {"no place",
+       "C",
+       12,
+       [](ToTabs& f) { f.backend.places_succeed = false; },
+       {"open 7 https://c/", "place 7 9000 12", "close 7 9000"}},
+      {"no delete of a closed one",
+       "C",
+       12,
+       [](ToTabs& f) { f.store.fail_delete = true; },
+       {"open 7 https://c/", "place 7 9000 12", "delete C", "close 7 9000"}},
+  };
+  for (const Case& drop : cases) {
+    SCOPED_TRACE(drop.what);
+    ToTabs f;
+    drop.fail(f);
+    EXPECT_FALSE(f.Drop(drop.guid, drop.before));
+    EXPECT_EQ(f.all, drop.calls);
+    EXPECT_TRUE(f.Has(drop.guid));
+    ASSERT_EQ(f.problems.size(), 1u);
+    // Neither the bookmark's name nor its address.
+    EXPECT_EQ(f.problems[0].find("https"), std::string::npos);
+    EXPECT_EQ(f.problems[0].find("t-"), std::string::npos);
+  }
+}
+
+// Another tab with the same mark is what it is for Delete: it closes, once the
+// bookmark is gone (Mac BrowserState.swift:9901-9916). The moved one stays.
+TEST(BookmarkActionsTest, AnotherTabOfABookmarkMovedToTheTabsCloses) {
+  std::vector<TabItem> tabs = ToTabs::Tabs();
+  tabs.push_back(Tab(15, "https://a/", "A"));
+  ToTabs f;
+  EXPECT_TRUE(f.actions.MoveToTabs(At(), tabs, "A", 12));
+  EXPECT_EQ(f.all, (Lines{"tag 7 13 ", "before 7 13 12", "delete A",
+                          "tag 7 15 ", "close 7 15"}));
+  ToTabs refused;
+  refused.store.fail_delete = true;
+  EXPECT_FALSE(refused.actions.MoveToTabs(At(), tabs, "A", 12));
+  EXPECT_EQ(refused.all,
+            (Lines{"tag 7 13 ", "before 7 13 12", "delete A", "tag 7 13 A"}));
+}
+
 }  // namespace
 }  // namespace phi_client

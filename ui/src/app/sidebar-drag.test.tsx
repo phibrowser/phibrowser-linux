@@ -383,8 +383,7 @@ describe('a pinned cell dragged over the tab list', () => {
 
 /*
  * The bookmark section takes its own rows and tab rows: a pinned cell dropped
- * in it, and a bookmark dropped in the list, or a folder in the grid, do
- * nothing.
+ * in it, and a folder dropped in the list or the grid, do nothing.
  */
 describe('a drag between the bookmark section and the others', () => {
   const bookmark = (guid: string, folder = false) => ({
@@ -448,7 +447,20 @@ describe('a drag between the bookmark section and the others', () => {
     expect(bridge.sent).toEqual([]);
   });
 
-  it('refuses a bookmark over the tab rows, with the New Tab row out of its stuck place', () => {
+  it.each([415, 430])('takes no pinned cell on the divider (y %i)', (y) => {
+    const { list, row, cell, line, shown, bridge, send, start } = withBookmarks();
+    const divider = list.querySelector('.bm-divider')!;
+    const data = start(cell('B'));
+    send('dragOver', row(1), [100, 440], data);
+    expect(line()).not.toBeNull();
+    expect(send('dragOver', divider, [100, y], data)).toBe(false);
+    expect(line()).toBeNull();
+    expect(shown()).toBe(0);
+    send('drop', divider, [100, y], data);
+    expect(bridge.sent).toEqual([]);
+  });
+
+  it('takes a bookmark over the tab rows, with the New Tab row out of its stuck place', () => {
     const { list, row, mark, line, shown, bridge, send, start, end } = withBookmarks();
     const over = () => list.getAttribute('data-drag-over');
     const data = start(mark('Y'));
@@ -457,18 +469,19 @@ describe('a drag between the bookmark section and the others', () => {
     expect(shown()).toBe(1);
     expect(over()).toBe('true');
     for (const type of ['dragEnter', 'dragOver'] as const) {
-      expect(send(type, row(2), ON_TAB, data)).toBe(true);
+      expect(send(type, row(2), ON_TAB, data)).toBe(false);
     }
     expect(shown()).toBe(0);
-    expect(line()).toBeNull();
+    expect(line()).not.toBeNull();
     expect(over()).toBe('true');
     send('dragLeave', list, OUTSIDE, data);
     expect(over()).toBeNull();
+    expect(line()).toBeNull();
     send('dragOver', row(2), ON_TAB, data);
     send('drop', row(2), ON_TAB, data);
     end(mark('Y'), data);
     expect(over()).toBeNull();
-    expect(bridge.sent).toEqual([]);
+    expect(bridge.sent).toEqual([{ type: 'bm_to_tabs', guid: 'Y', before: 2 }]);
   });
 
   it('refuses a folder over the pinned grid, whose cells stay', () => {
