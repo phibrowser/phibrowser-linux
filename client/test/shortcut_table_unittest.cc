@@ -29,6 +29,7 @@ constexpr uint32_t kA = kShellKeyAlt;
 constexpr int32_t kTab = 0x09;
 constexpr int32_t kPageUp = 0x21;
 constexpr int32_t kPageDown = 0x22;
+constexpr int32_t kHome = 0x24;
 constexpr int32_t kLeft = 0x25;
 constexpr int32_t kRight = 0x27;
 constexpr int32_t kEscape = 0x1B;
@@ -47,10 +48,25 @@ constexpr int32_t kMinus = 0xBD;
 constexpr int32_t kBackslash = 0xDC;
 constexpr int32_t kBrowserBack = 0xA6;
 constexpr int32_t kBrowserRefresh = 0xA8;
+constexpr int32_t kBrowserHome = 0xAC;
 constexpr int32_t kVkNew = 0xEB;    // ui::VKEY_NEW
 constexpr int32_t kVkClose = 0xEC;  // ui::VKEY_CLOSE
 
 // Chromium's IDC_ numbers (chrome/app/chrome_command_ids.h).
+constexpr int kIdcHome = 33003;
+constexpr int kIdcStop = 33006;
+constexpr int kIdcForceReload = 33007;
+constexpr int kIdcDuplicateTab = 34027;
+constexpr int kIdcCloseTabsToRight = 35022;
+constexpr int kIdcCloseOtherTabs = 35023;
+constexpr int kIdcDevToolsConsole = 40005;
+constexpr int kIdcDevToolsInspect = 40023;
+constexpr int kIdcManageExtensions = 40022;
+constexpr int kIdcFindNext = 37001;
+constexpr int kIdcMoveTabRight = 34032;
+constexpr int kIdcMoveTabLeft = 34033;
+constexpr int kIdcCloseFindOrStop = 37003;
+constexpr int kIdcFocusNextPane = 39004;
 constexpr int kIdcBack = 33000;
 constexpr int kIdcForward = 33001;
 constexpr int kIdcReload = 33002;
@@ -110,6 +126,10 @@ std::vector<ChromiumAccelerator> LinuxRows() {
       Row(kIdcNewTab, 'T', kC, true),                     // :70
       Row(kIdcPrint, 'P', kC),                            // :72
       Row(kIdcReload, 'R', kC),                           // :73
+      Row(kIdcForceReload, 'R', kC | kS),                 // :74-75
+      Row(kIdcFindNext, 'G', kC),                         // :66
+      Row(kIdcMoveTabRight, kPageDown, kC | kS),          // :254
+      Row(kIdcMoveTabLeft, kPageUp, kC | kS),             // :255-256
       Row(kIdcSavePage, 'S', kC),                         // :76
       Row(kIdcSelectLastTab, '9', kC),                    // :77
       Row(kIdcCycleToNextTab, kTab, kC, true),            // :81
@@ -126,6 +146,11 @@ std::vector<ChromiumAccelerator> LinuxRows() {
       Row(kIdcZoomPlus, kNumpadAdd, kC),                  // :109
       Row(kIdcCloseTab, kF4, kC, true),                   // :114
       Row(kIdcCloseWindow, kF4, kA, true),                // :115
+      Row(kIdcForceReload, kF5, kC),                      // :117
+      Row(kIdcForceReload, kF5, kS),                      // :118
+      Row(kIdcHome, kHome, kA),                           // :147
+      Row(kIdcDevToolsConsole, 'J', kC | kS),             // :161-162
+      Row(kIdcDevToolsInspect, 'C', kC | kS),             // :163-164
       Row(kIdcReload, kF5, 0),                            // :116
       Row(kIdcFullscreen, kF11, 0),                       // :123
       Row(kIdcNewIncognitoWindow, 'N', kC | kS, true),    // :128-129
@@ -145,6 +170,9 @@ std::vector<ChromiumAccelerator> LinuxRows() {
       Row(kIdcZoomPlus, kPlus, kC | kS),                  // :204
       Row(kIdcBack, kBrowserBack, 0),                     // :241
       Row(kIdcReload, kBrowserRefresh, 0),                // :244
+      Row(kIdcHome, kBrowserHome, 0),                     // :243
+      Row(kIdcForceReload, kBrowserRefresh, kC),          // :245
+      Row(kIdcForceReload, kBrowserRefresh, kS),          // :246
       Row(kIdcCloseTab, kVkClose, 0, true),               // :247
       Row(kIdcNewTab, kVkNew, 0, true),                   // :248
   };
@@ -597,12 +625,26 @@ TEST(ShortcutTableTest, OnlyTheAllowedChromiumIdsTakeAnOverride) {
       {{kIdcPrint, Custom(kF9, kC)}, {kCommandIdNewTab, Custom(kF9, kC | kA)}});
   EXPECT_NE(nullptr, table.OverrideOf(kIdcPrint));
   EXPECT_NE(nullptr, table.OverrideOf(kCommandIdNewTab));
+  for (const int id :
+       {kIdcManageExtensions, kIdcForceReload, kIdcHome, kIdcDevToolsConsole,
+        kIdcDevToolsInspect, kIdcDuplicateTab, kIdcCloseTabsToRight,
+        kIdcCloseOtherTabs, kIdcStop}) {
+    table.SetOverrides({{id, Custom(kF9, kC)}});
+    EXPECT_NE(nullptr, table.OverrideOf(id)) << id;
+    EXPECT_TRUE(Maps(table, kF9, kC)) << id;
+  }
+  table.SetOverrides(
+      {{kIdcPrint, Custom(kF9, kC)}, {kCommandIdNewTab, Custom(kF9, kC | kA)}});
   // Select tab 1 and the last tab; the Ctrl+Tab commands, which Mac releases
   // for good (Shortcuts+Custom.swift:166-181); Save Page; the fixed F12
   // toggle; Shift+Esc's own number, which is Task Manager's.
-  for (const int id : {kIdcSelectTab0, kIdcSelectLastTab, kIdcCycleToNextTab,
-                       kIdcCycleToPrevTab, kIdcSavePage, kIdcDevToolsToggle,
-                       kIdcTaskManagerShortcut}) {
+  // Chromium's commands that stay as they are: Find Next and Previous, Move
+  // Tab Left and Right, Close Find or Stop, Focus Next Pane.
+  for (const int id :
+       {kIdcSelectTab0, kIdcSelectLastTab, kIdcCycleToNextTab,
+        kIdcCycleToPrevTab, kIdcSavePage, kIdcDevToolsToggle,
+        kIdcTaskManagerShortcut, kIdcFindNext, kIdcMoveTabLeft,
+        kIdcMoveTabRight, kIdcCloseFindOrStop, kIdcFocusNextPane}) {
     table.SetOverrides({{id, Custom(kF9, kC)}});
     EXPECT_TRUE(table.overrides().empty()) << id;
     EXPECT_FALSE(Maps(table, kF9, kC)) << id;
@@ -698,10 +740,47 @@ INSTANTIATE_TEST_SUITE_P(
         ChromiumCommandKeys{"TaskManager", kIdcTaskManager, {{kEscape, kS}}},
         ChromiumCommandKeys{"ClearBrowsingData",
                             kIdcClearBrowsingData,
-                            {{kDelete, kC | kS}}}),
+                            {{kDelete, kC | kS}}},
+        ChromiumCommandKeys{"ForceReload",
+                            kIdcForceReload,
+                            {{'R', kC | kS},
+                             {kF5, kC},
+                             {kF5, kS},
+                             {kBrowserRefresh, kC},
+                             {kBrowserRefresh, kS}}},
+        ChromiumCommandKeys{"Home", kIdcHome, {{kHome, kA}, {kBrowserHome, 0}}},
+        ChromiumCommandKeys{"DevToolsConsole",
+                            kIdcDevToolsConsole,
+                            {{'J', kC | kS}}},
+        ChromiumCommandKeys{"DevToolsInspect",
+                            kIdcDevToolsInspect,
+                            {{'C', kC | kS}}}),
     [](const testing::TestParamInfo<ChromiumCommandKeys>& param) {
       return param.param.name;
     });
+
+// The commands that Chromium has no key for on Linux: no row of the export,
+// no default key; a custom key runs the command.
+class ShortcutTableKeylessCommandTest : public testing::TestWithParam<int> {};
+
+TEST_P(ShortcutTableKeylessCommandTest, RunsOnACustomKey) {
+  const int id = GetParam();
+  ShortcutTable table(LinuxRows());
+  EXPECT_TRUE(table.KeysOf(id).empty());
+  EXPECT_FALSE(table.DefaultKeyOf(id).has_value());
+  table.SetOverrides({{id, Custom(kF9, kC)}});
+  const KeyCommand run = Map(table, kF9, kC);
+  EXPECT_EQ(Command::kChromiumCommand, run.command);
+  EXPECT_EQ(id, run.chromium_id);
+}
+
+INSTANTIATE_TEST_SUITE_P(All,
+                         ShortcutTableKeylessCommandTest,
+                         testing::Values(kIdcManageExtensions,
+                                         kIdcStop,
+                                         kIdcDuplicateTab,
+                                         kIdcCloseTabsToRight,
+                                         kIdcCloseOtherTabs));
 
 // Shell interface rule 67: the exported rows as the framework writes them.
 TEST(ShortcutTableTest, ParsesTheExportedRows) {

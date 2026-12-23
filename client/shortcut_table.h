@@ -96,6 +96,15 @@ inline constexpr int kCommandIdZoomNormal = 38002;
 inline constexpr int kCommandIdZoomMinus = 38003;
 inline constexpr int kCommandIdTaskManager = 40006;
 inline constexpr int kCommandIdClearBrowsingData = 40013;
+inline constexpr int kCommandIdManageExtensions = 40022;
+inline constexpr int kCommandIdForceReload = 33007;
+inline constexpr int kCommandIdHome = 33003;
+inline constexpr int kCommandIdDevToolsConsole = 40005;
+inline constexpr int kCommandIdDevToolsInspect = 40023;
+inline constexpr int kCommandIdDuplicateTab = 34027;
+inline constexpr int kCommandIdCloseOtherTabs = 35023;
+inline constexpr int kCommandIdCloseTabsToRight = 35022;
+inline constexpr int kCommandIdStop = 33006;
 
 // A command with keys that only show in the Shortcuts pane's read-only
 // section.

@@ -96,6 +96,32 @@ describe('titles and descriptions', () => {
     ]);
   });
 
+  it('has the texts of the other Chromium commands a user can give a key', () => {
+    // Mac ShortcutsViewModel.swift:576-746, ShortcutDescriptions.swift:74-136.
+    const ids = [33006, 33007, 33003, 40023, 40005, 40022, 34027, 35023, 35022];
+    expect(ids.map((id) => [titleOf(row(id, null)), descriptionOf(row(id, null))])).toEqual([
+      ['Stop', 'Stop loading the current page.'],
+      ['Force Reload Page', 'Reload the current page without using cached content.'],
+      ['Home', 'Open the home page.'],
+      ['Dev Tools Inspect', 'Inspect an element on the current page.'],
+      ['Dev Tools Console', 'Open the JavaScript console for the current page.'],
+      ['Extensions', 'Manage installed browser extensions.'],
+      ['Duplicate Tab', 'Create a copy of the current tab.'],
+      ['Close Other Tabs', 'Close the other tabs in the current window.'],
+      ['Close Tabs to the Right', 'Close tabs to the right of the current tab.'],
+    ]);
+  });
+
+  it("finds the new commands by Mac's search words", () => {
+    const rows = [row(33003, null), row(40022, null), row(35023, null), row(35022, null)];
+    const groups = listedGroups([{ id: 'view', rows }]);
+    const found = (query: string) => titles(visibleGroups(groups, { kind: 'all' }, query));
+    expect(found('start')).toEqual(['Home']);
+    expect(found('extensions')).toEqual(['Extensions']);
+    expect(found('closeothertabs')).toEqual(['Close Other Tabs']);
+    expect(found('closetabstotheright')).toEqual(['Close Tabs to the Right']);
+  });
+
   it('names a Space row after its Space, or by its position without a name', () => {
     expect(titleOf(row(90011, null, { spaceName: 'Work' }))).toBe('Go to Space "Work"');
     expect(titleOf(row(90011, null))).toBe('Go to Space 2');

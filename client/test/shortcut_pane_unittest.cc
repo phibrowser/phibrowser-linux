@@ -98,16 +98,18 @@ TEST(ShortcutPaneTest, TheGroupsAndRowsFollowMacsOrderWithoutAnyOverride) {
             (std::vector<int>{34014, 34000, 34001, 90023, 34028, 39001, 34012,
                               34015, 35003}));
   EXPECT_EQ(IdsOf(*GroupOf(groups, "edit")), (std::vector<int>{90020, 37000}));
-  EXPECT_EQ(IdsOf(*GroupOf(groups, "view")),
-            (std::vector<int>{33002, 38002, 38001, 38003, 35002, 40004, 90000,
-                              90032, 90021, 34030}));
+  EXPECT_EQ(
+      IdsOf(*GroupOf(groups, "view")),
+      (std::vector<int>{33006, 33002, 33007, 38002, 38001, 38003, 35002, 40004,
+                        40023, 40005, 90000, 90032, 90021, 34030}));
   EXPECT_EQ(IdsOf(*GroupOf(groups, "history")),
-            (std::vector<int>{33000, 33001, 40010, 40013}));
+            (std::vector<int>{33003, 33000, 33001, 40010, 40013}));
   EXPECT_EQ(IdsOf(*GroupOf(groups, "bookmarks")), (std::vector<int>{35000}));
   EXPECT_EQ(IdsOf(*GroupOf(groups, "window")),
-            (std::vector<int>{40012, 40006}));
-  EXPECT_EQ(IdsOf(*GroupOf(groups, "tab")),
-            (std::vector<int>{90030, 34016, 34017, 52500}));
+            (std::vector<int>{40022, 40012, 40006}));
+  EXPECT_EQ(
+      IdsOf(*GroupOf(groups, "tab")),
+      (std::vector<int>{90030, 34016, 34017, 34027, 52500, 35023, 35022}));
   EXPECT_EQ(IdsOf(*GroupOf(groups, "spaces")),
             (std::vector<int>{90005, 90006}));
 }
@@ -673,6 +675,42 @@ TEST(ShortcutPaneTest, TheReadOnlyListLeavesOutKeysTheClientTook) {
   for (size_t i = 1; i < lines.size(); ++i) {
     EXPECT_LT(lines[i - 1].command_id, lines[i].command_id);
   }
+}
+
+// A Chromium command that is a row has left the read-only list and shows its
+// key in its group; one that is not a row stays in the list with its keys.
+TEST(ShortcutPaneTest, ARowLeavesTheReadOnlyListAndAStayedCommandKeepsItsLine) {
+  const std::vector<ChromiumAccelerator> rows = {
+      {33007, {'R', kC | kS}, false},   // Force Reload Page.
+      {33003, {0x24, kA}, false},       // Home.
+      {40005, {'J', kC | kS}, false},   // Dev Tools Console.
+      {40023, {'C', kC | kS}, false},   // Dev Tools Inspect.
+      {37001, {'G', kC}, false},        // Find Next.
+      {37001, {0x72, 0}, false},        // Find Next, F3.
+      {34032, {0x22, kC | kS}, false},  // Move Tab Right.
+      {34033, {0x21, kC | kS}, false},  // Move Tab Left.
+      {34101, {'P', kA | kS}, false},   // Create New Tab Group.
+  };
+  const ShortcutTable table(rows);
+  const std::vector<SettingsShortcutGroup> groups =
+      BuildShortcutGroups(table, {});
+  const std::vector<SettingsReservedShortcut> lines =
+      BuildReservedShortcuts(table, {});
+  for (const int id : {33007, 33003, 40005, 40023}) {
+    EXPECT_EQ(nullptr, LineOf(lines, id)) << id;
+    const SettingsShortcutRow* row = RowOf(groups, id);
+    ASSERT_NE(nullptr, row) << id;
+    EXPECT_TRUE(row->key.has_value()) << id;
+  }
+  const SettingsShortcutRow* force_reload = RowOf(groups, 33007);
+  ASSERT_NE(nullptr, force_reload);
+  EXPECT_EQ(std::optional<SettingsKeycap>(Cap('R', true, true, false, "R")),
+            force_reload->key);
+  for (const int id : {37001, 34032, 34033, 34101}) {
+    EXPECT_NE(nullptr, LineOf(lines, id)) << id;
+    EXPECT_EQ(nullptr, RowOf(groups, id)) << id;
+  }
+  EXPECT_EQ(2u, LineOf(lines, 37001)->keys.size());
 }
 
 TEST(ShortcutPaneTest, AReadOnlyLineShowsKeysThatReadTheSameOnce) {

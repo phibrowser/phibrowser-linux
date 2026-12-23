@@ -390,10 +390,23 @@ bool IsChromiumId(int id) {
 
 // A Chromium command the user may give a key.
 constexpr int kAssignableChromiumIds[] = {
-    kCommandIdViewSource,  kCommandIdPrint,
-    kCommandIdFind,        kCommandIdZoomPlus,
-    kCommandIdZoomNormal,  kCommandIdZoomMinus,
-    kCommandIdTaskManager, kCommandIdClearBrowsingData,
+    kCommandIdViewSource,
+    kCommandIdPrint,
+    kCommandIdFind,
+    kCommandIdZoomPlus,
+    kCommandIdZoomNormal,
+    kCommandIdZoomMinus,
+    kCommandIdTaskManager,
+    kCommandIdClearBrowsingData,
+    kCommandIdManageExtensions,
+    kCommandIdForceReload,
+    kCommandIdHome,
+    kCommandIdDevToolsConsole,
+    kCommandIdDevToolsInspect,
+    kCommandIdDuplicateTab,
+    kCommandIdCloseOtherTabs,
+    kCommandIdCloseTabsToRight,
+    kCommandIdStop,
 };
 bool IsAssignableChromiumId(int id) {
   return std::find(std::begin(kAssignableChromiumIds),
