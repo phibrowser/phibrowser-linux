@@ -12,7 +12,7 @@ import { ExtensionsMenuButton } from './ExtensionsMenuButton';
 import { CheckIcon, LinkIcon, PuzzleIcon, ReaderIcon } from './icons';
 import { keepPageKeyboard } from './press-keyboard';
 import { SiteMenuButton } from './SiteMenuButton';
-import { useExtensionDrag, useIconSlide } from './use-extension-drag';
+import { HEADER_SLIDE, useExtensionDrag, useIconSlide } from './use-extension-drag';
 
 /**
  * Copies the page's address (Mac SideAddressBar.swift:28-54, :591-600): the
@@ -207,19 +207,19 @@ export function ExtensionButton({
  */
 export function ExtensionIcons({
   client,
-  fitting = Number.POSITIVE_INFINITY,
+  fitting,
   inHeader = false,
   onDragging,
 }: {
   readonly client: ClientStore;
-  /** How many icons there is room for, from the first. */
-  readonly fitting?: number;
+  /** How many icons there is room for, from the first; all without it. */
+  readonly fitting?: number | undefined;
   readonly inHeader?: boolean;
   readonly onDragging?: (dragging: boolean) => void;
 }) {
   const group = useRef<HTMLDivElement>(null);
   const { icons, hidden, canDrag } = useExtensionDrag({ client, group, fitting, onDragging });
-  useIconSlide(group, icons, inHeader);
+  useIconSlide(group, icons, inHeader ? HEADER_SLIDE : null);
   return (
     <div ref={group} className="extension-icons">
       {icons.map((item) => (

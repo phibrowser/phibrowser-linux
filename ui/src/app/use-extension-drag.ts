@@ -18,13 +18,54 @@ import {
   ICON_STEP,
   extensionOrder,
   forcePinnedLast,
+  shelfAnchorAt,
   type ExtensionAnchor,
 } from './extension-drag';
+import { SIDEBAR_PADDING } from './extension-placement';
+import { extensionShelfLayout, shelfCell, type ShelfLayout } from './extension-shelf-layout';
+import { PIN_CELL_HEIGHT } from './pinned-layout';
 import { tookKeyboard } from './press-keyboard';
 import { reducedMotion } from './use-pin-drag';
 
-/** Mac HeaderExtensionsView.swift:370. */
-const SLIDE = { duration: 120, easing: 'ease-in-out' } as const;
+/** What a drag passes over: where the pointer is among the icons. */
+export interface DragSurface {
+  /** The ancestor of the icons' element that hears the drag; without it, that element. */
+  readonly within?: string;
+  /** The place for `event` among the icons `shown` in `group`, null off them. */
+  readonly anchorOf: (
+    shown: readonly ExtensionItem[],
+    event: MouseEvent,
+    group: HTMLElement,
+  ) => ExtensionAnchor | null;
+}
+
+/** The icons in one line, in the address row and in the web header. */
+export const LINE: DragSurface = {
+  anchorOf: (shown, event, group) =>
+    anchorAt(shown, event.clientX - group.getBoundingClientRect().left),
+};
+
+/**
+ * The icons above the pinned tabs, which count down to the middle of the pinned
+ * tabs' first row (Mac PinnedTabViewController.swift:1220-1229): that is another
+ * element's, so the sidebar hears the drag. Without a pinned tab Mac goes on to
+ * the bottom of its view; here they end just below their rows, for the tab list is
+ * next and takes other drags.
+ */
+export const SHELF: DragSurface = {
+  within: '.sidebar',
+  anchorOf: (shown, event, group) => {
+    const { left, top, width } = group.getBoundingClientRect();
+    // The grid, not a cell: a cell may be sliding.
+    const tabs = group.closest('.sidebar')?.querySelector('.pin-grid:has(> .pin-cell)');
+    return shelfAnchorAt(
+      shown,
+      extensionShelfLayout(width + 2 * SIDEBAR_PADDING, shown.length),
+      { x: event.clientX - left, y: event.clientY - top },
+      tabs ? tabs.getBoundingClientRect().top + PIN_CELL_HEIGHT / 2 - top : undefined,
+    );
+  },
+};
 
 /** The order the icons show for a drag, until it ends without a drop. */
 interface Preview {
@@ -77,6 +118,7 @@ function samePins(a: readonly ExtensionItem[], b: readonly ExtensionItem[]): boo
  * to be empty, and which can be dragged: none in an Incognito window or Space,
  * nor one pinned by policy, and those stay at the end (Mac
  * SideAddressBar.swift:619, HeaderExtensionsView.swift:360, :604-608,
+ * PinnedTabViewController.swift:1310-1328,
  * ExtensionManager.swift:135-141, :475). The other icons take their new places
  * as the pointer passes over them. Only a drop on the icons the drag began on
  * acts (ExtensionManager.swift:178-188), by one `extension_move`: a web page
@@ -85,14 +127,17 @@ function samePins(a: readonly ExtensionItem[], b: readonly ExtensionItem[]): boo
 export function useExtensionDrag({
   client,
   group,
-  fitting,
+  fitting = Number.POSITIVE_INFINITY,
+  surface = LINE,
   onDragging,
 }: {
   readonly client: ClientStore;
-  /** The element around the icons, which takes the drag. */
+  /** The element around the icons. */
   readonly group: RefObject<HTMLElement | null>;
   /** How many icons the place has room for, from the first. */
-  readonly fitting: number;
+  readonly fitting?: number | undefined;
+  /** What takes the drag; the same object each time. */
+  readonly surface?: DragSurface | undefined;
   /** Called at the start of a drag and at its end; the same function each time. */
   readonly onDragging?: ((dragging: boolean) => void) | undefined;
 }): {
@@ -149,6 +194,7 @@ export function useExtensionDrag({
   useEffect(() => {
     const node = group.current;
     if (!node) return undefined;
+    const area = (surface.within ? node.closest<HTMLElement>(surface.within) : null) ?? node;
     let pressTook = false;
     const onPress = (event: MouseEvent) => {
       pressTook = tookKeyboard(event);
@@ -194,15 +240,24 @@ export function useExtensionDrag({
       drag.current?.ended === undefined && event.dataTransfer?.types.includes(EXTENSION_DRAG_TYPE)
         ? drag.current
         : null;
-    /** Takes `dragged` to the page's `x`; false when it may not go there. */
-    const moveTo = (dragged: Drag, x: number): boolean => {
+    /** Shows the listed order, the drag goes on. */
+    const leave = (dragged: Drag) => {
+      drag.current = { ...dragged, anchor: null };
+      setPreview(null);
+    };
+    /** Takes `dragged` to where `event` is; false when it may not go there. */
+    const moveTo = (dragged: Drag, event: DragEvent): boolean => {
       const { id } = dragged;
       const { listed: from, fitting: room } = latest.current;
       const shown = shownOf(orderOf(from, id, dragged.anchor), room);
-      const anchor = anchorAt(shown, x - node.getBoundingClientRect().left);
+      const anchor = surface.anchorOf(shown, event, node);
+      if (!anchor) {
+        leave(dragged);
+        return false;
+      }
       // Over the slot it is in: nothing changes (Mac ExtensionManager.swift:189-194).
-      if (anchor?.target === id) return true;
-      if (!anchor || !extensionOrder(from, id, anchor)) return false;
+      if (anchor.target === id) return true;
+      if (!extensionOrder(from, id, anchor)) return false;
       drag.current = { ...dragged, anchor };
       setPreview({ id, anchor });
       return true;
@@ -212,7 +267,7 @@ export function useExtensionDrag({
     // the last answer it got.
     const onOver = (event: DragEvent) => {
       const dragged = ownDrag(event);
-      if (!dragged || !event.dataTransfer || !moveTo(dragged, event.clientX)) return;
+      if (!dragged || !event.dataTransfer || !moveTo(dragged, event)) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
     };
@@ -220,9 +275,8 @@ export function useExtensionDrag({
       const dragged = ownDrag(event);
       // Fired between the icons too.
       const to = event.relatedTarget;
-      if (!dragged || (to instanceof Node && node.contains(to))) return;
-      drag.current = { ...dragged, anchor: null };
-      setPreview(null);
+      if (!dragged || (to instanceof Node && area.contains(to))) return;
+      leave(dragged);
     };
     const onDrop = (event: DragEvent) => {
       // The browser gives the page that is dropped on the keyboard: back to the
@@ -232,7 +286,7 @@ export function useExtensionDrag({
       if (!dragged) return;
       event.preventDefault();
       // Once more, at the drop's own place (Mac SideAddressBar.swift:1056-1066).
-      const taken = moveTo(dragged, event.clientX);
+      const taken = moveTo(dragged, event);
       const anchor = taken ? drag.current?.anchor : null;
       const { extensions: dropped, listed: from } = latest.current;
       stop('dropped');
@@ -244,10 +298,10 @@ export function useExtensionDrag({
     node.addEventListener('dragstart', onDragStart);
     // Blink's update for an element that comes under the pointer (as the icons
     // make way, or by a quick move) is a dragenter alone.
-    node.addEventListener('dragenter', onOver);
-    node.addEventListener('dragover', onOver);
-    node.addEventListener('dragleave', onLeave);
-    node.addEventListener('drop', onDrop);
+    area.addEventListener('dragenter', onOver);
+    area.addEventListener('dragover', onOver);
+    area.addEventListener('dragleave', onLeave);
+    area.addEventListener('drop', onDrop);
     node.addEventListener('dragend', end);
     window.addEventListener('pointerup', onPressOver);
     window.addEventListener('pointercancel', onPressOver);
@@ -257,40 +311,73 @@ export function useExtensionDrag({
       window.removeEventListener('pointercancel', onPressOver);
       node.removeEventListener('mousedown', onPress);
       node.removeEventListener('dragstart', onDragStart);
-      node.removeEventListener('dragenter', onOver);
-      node.removeEventListener('dragover', onOver);
-      node.removeEventListener('dragleave', onLeave);
-      node.removeEventListener('drop', onDrop);
+      area.removeEventListener('dragenter', onOver);
+      area.removeEventListener('dragover', onOver);
+      area.removeEventListener('dragleave', onLeave);
+      area.removeEventListener('drop', onDrop);
       node.removeEventListener('dragend', end);
     };
-  }, [client, group, onDragging, stop, end]);
+  }, [client, group, surface, onDragging, stop, end]);
 
   const reorders = !incognito && forcePinnedLast(pinned);
   return { icons, hidden, canDrag: (item) => reorders && !item.force_pinned };
 }
 
+/** How a place's icons slide to their new places. */
+export interface IconSlide {
+  /** In ms. */
+  readonly duration: number;
+  /** Not shown under reduced motion. */
+  readonly reducible: boolean;
+  /** The transform that puts the icon at `to` where it was, at `from`. */
+  readonly offset: (from: number, to: number) => string;
+}
+
+/** The web header's (Mac HeaderExtensionsView.swift:370). */
+export const HEADER_SLIDE: IconSlide = {
+  duration: 120,
+  reducible: true,
+  offset: (from, to) => `translateX(${String((from - to) * ICON_STEP)}px)`,
+};
+
 /**
- * The web header's icons slide to their new places (Mac
- * HeaderExtensionsView.swift:370); the address row's do not
- * (SideAddressBar.swift:535-555).
+ * That of the icons above the pinned tabs, which stand as `layout` says. Mac
+ * leaves it to the collection view, which sets no time, and reads no Reduce
+ * Motion setting (PinnedTabViewController.swift:1278-1285); 200 ms as the pinned
+ * tabs' (use-pin-drag.ts).
+ */
+export const shelfSlide = (layout: ShelfLayout): IconSlide => ({
+  duration: 200,
+  reducible: false,
+  offset: (from, to) => {
+    const was = shelfCell(layout, from);
+    const is = shelfCell(layout, to);
+    return `translate(${String(was.x - is.x)}px, ${String(was.y - is.y)}px)`;
+  },
+});
+
+/**
+ * The icons slide to their new places as `slide` says; null: they do not, as in
+ * the address row (Mac SideAddressBar.swift:535-555).
  */
 export function useIconSlide(
   group: RefObject<HTMLElement | null>,
   icons: readonly ExtensionItem[],
-  slides: boolean,
+  slide: IconSlide | null,
 ): void {
   const before = useRef(icons);
   useLayoutEffect(() => {
     const was = before.current;
     before.current = icons;
-    // With another number of icons the group itself has moved.
-    if (!slides || was.length !== icons.length || reducedMotion()) return;
+    // With another number of icons the places themselves have moved.
+    if (was === icons || !slide || was.length !== icons.length) return;
+    if (slide.reducible && reducedMotion()) return;
+    const options = { duration: slide.duration, easing: 'ease-in-out' };
     const buttons = group.current?.querySelectorAll<HTMLElement>('.extension-action') ?? [];
     for (const [to, button] of buttons.entries()) {
       const from = was.findIndex((item) => item.id === icons[to]?.id);
       if (from < 0 || from === to || typeof button.animate !== 'function') continue;
-      const offset = `translateX(${String((from - to) * ICON_STEP)}px)`;
-      button.animate([{ transform: offset }, { transform: 'none' }], SLIDE);
+      button.animate([{ transform: slide.offset(from, to) }, { transform: 'none' }], options);
     }
-  }, [group, icons, slides]);
+  }, [group, icons, slide]);
 }

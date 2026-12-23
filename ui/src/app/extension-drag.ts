@@ -6,6 +6,7 @@
  */
 
 import type { ExtensionItem } from '../bridge';
+import { SHELF_CELL_HEIGHT, SHELF_SPACING, type ShelfLayout } from './extension-shelf-layout';
 
 /**
  * The one type an extension's drag carries in its dataTransfer, with an empty
@@ -27,16 +28,49 @@ const BUTTON = 24;
 export const ICON_STEP = BUTTON + 2;
 
 /**
+ * Which of `count` things in a line, each `size` long and `step` from the next,
+ * has its middle nearest to `at`; the first of two as near.
+ */
+function nearestOf(count: number, size: number, step: number, at: number): number {
+  const nearest = Math.ceil((at - size / 2) / step - 0.5);
+  return Math.min(Math.max(nearest, 0), count - 1);
+}
+
+/**
  * The place at `x`, from the left end of the icons `shown`: the icon whose
  * middle is nearest, before or after it by the side `x` is on; past an end it
  * is that end's icon (Mac SideAddressBar.swift:989-997; the header's
  * HeaderExtensionsView.swift:565-574 gives the same order). Null without an icon.
  */
 export function anchorAt(shown: readonly ExtensionItem[], x: number): ExtensionAnchor | null {
-  const nearest = Math.ceil((x - BUTTON / 2) / ICON_STEP - 0.5);
-  const index = Math.min(Math.max(nearest, 0), shown.length - 1);
+  const index = nearestOf(shown.length, BUTTON, ICON_STEP, x);
   const target = shown[index];
   return target ? { target: target.id, after: x >= index * ICON_STEP + BUTTON / 2 } : null;
+}
+
+/** How far above and below its rows the row above the pinned tabs still counts: half its gap. */
+const SHELF_SLOP = SHELF_SPACING / 2;
+
+/**
+ * The place at (`x`, `y`), from the top left of the row above the pinned tabs,
+ * whose icons `shown` stand as `layout` says: in the row of cells whose middle is
+ * nearest the cell whose middle is nearest, before or after it by the side `x` is
+ * on. Null above the rows, and below both them and `limit` (Mac
+ * PinnedTabViewController.swift:1174-1198).
+ */
+export function shelfAnchorAt(
+  shown: readonly ExtensionItem[],
+  { columns, rows, cellWidth, height }: ShelfLayout,
+  { x, y }: { readonly x: number; readonly y: number },
+  limit = 0,
+): ExtensionAnchor | null {
+  if (y < -SHELF_SLOP || y > Math.max(height + SHELF_SLOP, limit)) return null;
+  const row = nearestOf(rows, SHELF_CELL_HEIGHT, SHELF_CELL_HEIGHT + SHELF_SPACING, y);
+  const cells = shown.slice(row * columns, (row + 1) * columns);
+  const step = cellWidth + SHELF_SPACING;
+  const column = nearestOf(cells.length, cellWidth, step, x);
+  const target = cells[column];
+  return target ? { target: target.id, after: x >= column * step + cellWidth / 2 } : null;
 }
 
 /**

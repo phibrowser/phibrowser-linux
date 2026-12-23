@@ -253,13 +253,12 @@ describe('the row of pinned extensions above the pinned tabs', () => {
   // Mac PinnedTabViewController.swift:1109-1131: a click
   // runs the action anchored at the cell; the menu (a right press, or a
   // disabled action's click) opens at the pointer (`mouseFallback`).
-  // Choice, as the address row's buttons: a press focuses no cell.
   it('sends the cell and the pointer on a click, the pointer on a right press', () => {
     const { shelf, bridge } = setup();
     const [cell] = within(shelf()!).getAllByRole('button');
     vi.spyOn(cell!, 'getBoundingClientRect').mockReturnValue(new DOMRect(8, 96, 38.4, 28));
     bridge.sent.length = 0;
-    expect(fireEvent.mouseDown(cell!, { button: 0 })).toBe(false);
+    fireEvent.mouseDown(cell!, { button: 0 });
     fireEvent.click(cell!, { clientX: 20, clientY: 110 });
     expect(bridge.sent).toEqual([
       {
@@ -284,18 +283,6 @@ describe('the row of pinned extensions above the pinned tabs', () => {
     shellFocusedAt(6000);
     pressAt(cell!, 1, 5999);
     expect(bridge.sent).toEqual([{ type: 'focus_content' }]);
-  });
-
-  // Mac PinnedTabViewController.swift:1447-1460: a drop over the extensions
-  // goes to the tabs section. Linux has no drag of a tab yet; the row
-  // accepts none.
-  it('accepts no drop', () => {
-    const { shelf } = setup();
-    for (const target of [shelf()!, ...within(shelf()!).getAllByRole('button')]) {
-      expect(fireEvent.dragOver(target)).toBe(true);
-      expect(fireEvent.drop(target)).toBe(true);
-      expect(target.getAttribute('draggable')).not.toBe('true');
-    }
   });
 
   // Linux-differs: the form covers the sidebar, and what it covers

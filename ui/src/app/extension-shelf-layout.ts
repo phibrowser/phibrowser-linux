@@ -44,3 +44,14 @@ export function extensionShelfLayout(width: number, count: number): ShelfLayout 
     height: rows * SHELF_CELL_HEIGHT + (rows - 1) * SHELF_SPACING,
   };
 }
+
+/** The top left of the cell at `index`, from the row's. */
+export function shelfCell(
+  { columns, cellWidth }: ShelfLayout,
+  index: number,
+): { readonly x: number; readonly y: number } {
+  return {
+    x: (index % columns) * (cellWidth + SHELF_SPACING),
+    y: Math.floor(index / columns) * (SHELF_CELL_HEIGHT + SHELF_SPACING),
+  };
+}
