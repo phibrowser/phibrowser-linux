@@ -162,6 +162,12 @@ class ShortcutTable {
   // override its default key, the default's aliases and Chromium's keys of
   // the same command; the custom key; none when disabled.
   std::vector<phi_framework::PhiShellChord> KeysOf(int id) const;
+  // The keys the row itself has, for the desktop-conflict mark: KeysOf
+  // without the twins, the keys Chromium binds to the same command besides
+  // the client's own (Alt+F4 closes the window as Ctrl+Shift+W does). A
+  // command with no row of the client's, and a command with an override,
+  // answers as KeysOf does.
+  std::vector<phi_framework::PhiShellChord> OwnKeysOf(int id) const;
   // The key menus and tooltips show for command `id`: the first of its keys
   // that runs the command when pressed. A key another command took (Chromium's
   // Ctrl+S for Save Page As, which Toggle Sidebar has) or a dead one runs

@@ -607,6 +607,20 @@ std::vector<Chord> ShortcutTable::KeysOf(int id) const {
   return DefaultKeys(id);
 }
 
+std::vector<Chord> ShortcutTable::OwnKeysOf(int id) const {
+  const ClientRow* row = FindClientRow(id);
+  if (!row || OverrideOf(id)) {
+    return KeysOf(id);
+  }
+  std::vector<Chord> keys;
+  for (const Chord& key : row->keys) {
+    if (key.vk != 0) {
+      AddOnce(&keys, key);
+    }
+  }
+  return keys;
+}
+
 std::optional<Chord> ShortcutTable::KeyOf(int id) const {
   for (const Chord& chord : KeysOf(id)) {
     const Answer answer = Resolve(chord);

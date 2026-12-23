@@ -212,12 +212,14 @@ std::vector<SettingsShortcutConflict> ConflictsOf(const ShortcutTable& table,
   return conflicts;
 }
 
-// Whether command `id` has one of `system_keys`, over the same keys as its
-// conflicts.
+// Whether command `id` has one of `system_keys` among its own keys: a key
+// Chromium binds to the same command besides the client's (a twin) is left
+// out, as the desktop runs the same command on it (Mac looks at the one key
+// of the row, ShortcutsViewModel.swift:788-790).
 bool HasSystemConflict(const ShortcutTable& table,
                        int id,
                        const std::vector<PhiShellChord>& system_keys) {
-  for (const PhiShellChord chord : table.KeysOf(id)) {
+  for (const PhiShellChord chord : table.OwnKeysOf(id)) {
     if (!table.ClientReplacesChromiumBinding(chord, id) &&
         std::any_of(system_keys.begin(), system_keys.end(),
                     [chord](const PhiShellChord& key) {

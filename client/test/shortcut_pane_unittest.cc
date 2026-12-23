@@ -656,6 +656,51 @@ TEST(ShortcutPaneTest, TheSystemFlagFollowsTheUsersKey) {
   EXPECT_FALSE(RowOf(groups, kCommandIdNextSpace)->system_conflict);
 }
 
+// Chromium binds Alt+F4 to Close Window as well as the client's key. The
+// desktop's close key does what the command does, so it is no conflict; the
+// row's own keys still count.
+std::vector<ChromiumAccelerator> ExportRowsWithAltF4() {
+  std::vector<ChromiumAccelerator> rows = ExportRows();
+  rows.push_back({kCommandIdCloseWindow, {0x73, kA}, false});
+  return rows;
+}
+
+TEST(ShortcutPaneTest, AKeyChromiumAddsToACommandIsNoSystemConflict) {
+  const ShortcutTable table(ExportRowsWithAltF4());
+  const std::vector<SettingsShortcutGroup> groups =
+      BuildShortcutGroups(table, {}, {{0x73, kA}});
+  ASSERT_NE(nullptr, RowOf(groups, kCommandIdCloseWindow));
+  EXPECT_FALSE(RowOf(groups, kCommandIdCloseWindow)->system_conflict);
+}
+
+TEST(ShortcutPaneTest, AClientDefaultKeyStillCountsAsASystemConflict) {
+  const ShortcutTable table(ExportRowsWithAltF4());
+  EXPECT_TRUE(RowOf(BuildShortcutGroups(table, {}, {{0x27, kC | kA}}),
+                    kCommandIdNextSpace)
+                  ->system_conflict);
+  EXPECT_TRUE(RowOf(BuildShortcutGroups(table, {}, {{'W', kC | kS}}),
+                    kCommandIdCloseWindow)
+                  ->system_conflict);
+}
+
+TEST(ShortcutPaneTest, TheUsersKeyCountsEvenWhenChromiumBindsItToo) {
+  ShortcutTable table(ExportRowsWithAltF4());
+  table.SetOverrides({{kCommandIdCloseWindow, Custom(0x73, kA)}});
+  EXPECT_TRUE(
+      RowOf(BuildShortcutGroups(table, {}, {{0x73, kA}}), kCommandIdCloseWindow)
+          ->system_conflict);
+}
+
+// A Chromium command without a row has only Chromium's keys: they count.
+TEST(ShortcutPaneTest, AChromiumCommandKeepsItsKeysForTheSystemConflict) {
+  const ShortcutTable table(ExportRows());
+  const std::vector<SettingsShortcutGroup> groups =
+      BuildShortcutGroups(table, {}, {{'P', kC}});
+  const SettingsShortcutRow* print = RowOf(groups, kCommandIdPrint);
+  ASSERT_NE(nullptr, print);
+  EXPECT_TRUE(print->system_conflict);
+}
+
 TEST(ShortcutPaneTest, ThePrintScreenKeyHasAName) {
   EXPECT_EQ("Alt+Print Screen", ChordText({0x2C, kA}));
 }
