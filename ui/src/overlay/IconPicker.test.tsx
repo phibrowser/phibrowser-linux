@@ -145,9 +145,9 @@ describe('the icon picker', () => {
     expect(search.getAttribute('placeholder')).toBe('Search icons');
   });
 
-  it('shows the 158 icons with the Space\u2019s one selected', () => {
+  it('shows the 356 icons with the Space\u2019s one selected', () => {
     const { cells } = setup();
-    expect(cells()).toHaveLength(158);
+    expect(cells()).toHaveLength(356);
     const pressed = cells().filter((cell) => cell.getAttribute('aria-pressed') === 'true');
     expect(pressed.map((cell) => cell.getAttribute('aria-label'))).toEqual(['bell']);
   });
@@ -175,11 +175,11 @@ describe('the icon picker', () => {
     const { dialog, search, cells } = setup();
     expect(within(dialog).queryByRole('button', { name: 'Clear search' })).toBeNull();
     fireEvent.change(search, { target: { value: 'number' } });
-    expect(cells()).toHaveLength(10);
+    expect(cells()).toHaveLength(11);
     const clear = within(dialog).getByRole('button', { name: 'Clear search' });
     fireEvent.click(clear);
     expect((search as HTMLInputElement).value).toBe('');
-    expect(cells()).toHaveLength(158);
+    expect(cells()).toHaveLength(356);
     expect(within(dialog).queryByRole('button', { name: 'Clear search' })).toBeNull();
     expect(document.activeElement).toBe(search);
   });

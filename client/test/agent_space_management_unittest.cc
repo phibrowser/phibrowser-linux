@@ -283,7 +283,7 @@ TEST_F(AgentSpaceManagementTest, AColourSnapsToTheNearestThemeByHue) {
 }
 
 // Mac MM:241-271 normalizedIconStorageValue, lookup by lookup against the
-// catalogs (PhiIconCatalog.swift:183-197, exact and case-sensitive): the
+// catalogs (PhiIconCatalog.swift:424-438, exact and case-sensitive): the
 // storage form with an asset or legacy name (IconPickerSelection.swift:
 // 40-46) or an emoji id (:48-53), then the value without "phi:" and "emoji:"
 // as an asset name, a legacy asset name, a catalog name, or either name after
@@ -309,6 +309,9 @@ constexpr IconCase kAcceptedIcons[] = {
     {"A", "phi:phi-icon-letter-a"},         // A name that is not the slug,
     {"letter-a", "phi:phi-icon-letter-a"},  // and the slug (MM:260).
     {"?", "phi:phi-icon-question-mark"},
+    // An icon the catalog gained later: by name, and in its storage form.
+    {"bell-alert", "phi:phi-icon-bell-alert"},
+    {"phi:phi-icon-cog-plain", "phi:phi-icon-cog-plain"},
     // The name "1" before the legacy number 1 (MM:258-260), and the legacy
     // asset name "phi-icon-1" before the name.
     {"1", "phi:phi-icon-number-1"},

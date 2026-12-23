@@ -140,7 +140,7 @@ constexpr std::string_view kAssetPrefix = "phi-icon-";
 
 // The slug of the catalog icon an asset name or a legacy asset name names
 // ("phi-icon-mail", "phi-icon-47"), "" for none: Mac
-// PhiIconCatalog.canonicalId (PhiIconCatalog.swift:192-197), exact and
+// PhiIconCatalog.canonicalId (PhiIconCatalog.swift:433-438), exact and
 // case-sensitive.
 std::string SlugOfAssetName(std::string_view asset_name) {
   if (asset_name.substr(0, kAssetPrefix.size()) != kAssetPrefix) {
@@ -161,7 +161,7 @@ std::string SlugOfAssetName(std::string_view asset_name) {
 }
 
 // The slug of the catalog icon named `name` ("mail", "A"), "" for none: Mac
-// PhiIconCatalog.icon(named:) (PhiIconCatalog.swift:183-185).
+// PhiIconCatalog.icon(named:) (PhiIconCatalog.swift:424-426).
 std::string SlugOfLabel(std::string_view name) {
   for (const PhiIconEntry& icon : kPhiIcons) {
     if (name == icon.label) {

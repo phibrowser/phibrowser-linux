@@ -74,9 +74,9 @@ class CatalogTest(unittest.TestCase):
         self.addCleanup(__import__("shutil").rmtree, root)
         return root
 
-    def test_the_set_is_the_158_of_the_mac_catalog(self):
-        self.assertEqual(gen.EXPECTED_COUNT, 158)
-        self.assertEqual(gen.MAC_COMMIT, "adb9b2090c28f107d4a44985dc91b8d2d2b5b722")
+    def test_the_set_is_the_356_of_the_mac_catalog(self):
+        self.assertEqual(gen.EXPECTED_COUNT, 356)
+        self.assertEqual(gen.MAC_COMMIT, "9a989a0b0f83452c34f2878ee7c5d5328984e522")
 
     def test_a_catalog_of_the_wrong_size_is_refused(self):
         root = self.catalog('Icon("mail", legacyNumber: 47),\nIcon("1", assetSlug: "number-1")')
@@ -85,7 +85,7 @@ class CatalogTest(unittest.TestCase):
 
     def test_names_slugs_and_legacy_numbers_are_read(self):
         lines = ['// General', 'Icon("mail", legacyNumber: 47)']
-        lines += ['Icon("i%d")' % n for n in range(155)]
+        lines += ['Icon("i%d")' % n for n in range(gen.EXPECTED_COUNT - 3)]
         lines += ['Icon("1", assetSlug: "number-1")', 'Icon("?", assetSlug: "question-mark")']
         icons = gen.read_catalog(self.catalog(",\n".join(lines)))
         self.assertEqual(icons[0], ("mail", "mail", 47))
@@ -94,7 +94,7 @@ class CatalogTest(unittest.TestCase):
 
     def test_a_repeated_legacy_number_is_refused(self):
         lines = ['Icon("a", legacyNumber: 5)', 'Icon("b", legacyNumber: 5)']
-        lines += ['Icon("i%d")' % n for n in range(156)]
+        lines += ['Icon("i%d")' % n for n in range(gen.EXPECTED_COUNT - 2)]
         with self.assertRaises(SystemExit):
             gen.read_catalog(self.catalog(",\n".join(lines)))
 

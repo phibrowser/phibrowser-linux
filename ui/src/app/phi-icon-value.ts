@@ -18,9 +18,9 @@ export function phiIconValue(id: string): string {
 }
 
 /**
- * The icon's name in the set, null for a value that is not one of the 158. A numbered value of
+ * The icon's name in the set, null for a value that is not in the set. A numbered value of
  * an older release (`phi:phi-icon-47`) gives the icon Mac shows for it (IconPickerSelection.swift:
- * 40-58, PhiIconCatalog.canonicalId, PhiIconCatalog.swift:228-233); the stored value is never
+ * 40-58, PhiIconCatalog.canonicalId, PhiIconCatalog.swift:433-438); the stored value is never
  * rewritten here, as on Mac only a new choice writes.
  */
 export function phiIconId(value: string): string | null {

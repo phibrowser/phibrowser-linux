@@ -3,7 +3,7 @@
 
 // A stored `phi:phi-icon-<x>` is a current name or the number of an older release
 // (Mac IconPickerSelection.fromStorageValue, IconPickerSelection.swift:40-58, through
-// PhiIconCatalog.canonicalId, PhiIconCatalog.swift:228-233; mail is legacyNumber 47 at :37).
+// PhiIconCatalog.canonicalId, PhiIconCatalog.swift:433-438; mail is legacyNumber 47 at :35).
 import { describe, expect, it } from 'vitest';
 import { phiIconId, phiIconValue } from './phi-icon-value';
 

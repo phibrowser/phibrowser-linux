@@ -186,7 +186,7 @@ describe('the Space icon picker without a colour emoji font', () => {
         .map((t) => t.textContent),
     ).toEqual(['Icon', 'Emoji']);
     expect(tab('Icon').getAttribute('aria-selected')).toBe('true');
-    expect(dialog.querySelectorAll('.icon-cell')).toHaveLength(158);
+    expect(dialog.querySelectorAll('.icon-cell')).toHaveLength(356);
     fireEvent.click(within(dialog).getByRole('button', { name: 'bell' }));
     expect(onChoose).toHaveBeenCalledWith('phi:phi-icon-bell');
   });

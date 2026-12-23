@@ -8,8 +8,8 @@ import { newDraft } from './create-draft';
 import { PHI_ICONS } from './phi-icons.generated';
 
 describe('newDraft', () => {
-  it('can pick the first and the last of the 158 icons', () => {
-    expect(PHI_ICONS).toHaveLength(158);
+  it('can pick the first and the last of the icons', () => {
+    expect(PHI_ICONS).toHaveLength(356);
     expect(newDraft('', () => 0).icon).toBe('phi:phi-icon-mail');
     expect(newDraft('', () => 0.999999).icon).toBe('phi:phi-icon-backtick');
   });
@@ -20,7 +20,7 @@ describe('newDraft', () => {
       'phi:phi-icon-academic-cap',
     );
     PHI_ICONS.forEach((icon, n) => {
-      expect(newDraft('', () => (n + 0.5) / 158).icon).toBe(`phi:phi-icon-${icon.id}`);
+      expect(newDraft('', () => (n + 0.5) / 356).icon).toBe(`phi:phi-icon-${icon.id}`);
     });
   });
 });

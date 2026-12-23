@@ -42,7 +42,7 @@ bool IsBuiltInThemeId(const std::string& id);
 const char* ThemeOverlayColor(const std::string& id, bool dark);
 
 // A Phi icon as a stored value (Mac IconPickerSelection). The page knows which
-// of the 158; the client only keeps out what is not shaped like one.
+// of the set; the client only keeps out what is not shaped like one.
 bool IsPhiIconValue(const std::string& icon);
 
 // What a Space or a pinned tab may store as its icon (both pickers' gate, and

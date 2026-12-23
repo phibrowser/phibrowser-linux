@@ -22,8 +22,8 @@ describe('matchPhiIcons', () => {
 
   it('matches the id where the name is only a character', () => {
     // "number-1" is named "1" (Mac PhiIconCatalog: Icon("1", assetSlug:
-    // "number-1")): the id finds all ten, the name only its own.
-    expect(ids('number')).toHaveLength(10);
+    // "number-1")): the id finds all of them, the name only its own.
+    expect(ids('number')).toHaveLength(11);
     expect(ids('phi-icon-number-1')).toEqual(['number-1']);
   });
 
@@ -32,7 +32,7 @@ describe('matchPhiIcons', () => {
     expect(ids('credit card')).toEqual(['credit-card']);
   });
 
-  it('finds a picture icon of the 158 by its name, with the words apart or together', () => {
+  it('finds a picture icon of the set by its name, with the words apart or together', () => {
     expect(ids('academic cap')).toEqual(['academic-cap']);
     expect(ids('Rocket-Launch')).toEqual(['rocket-launch']);
     expect(ids('squares')).toEqual(['squares-2x2']);
@@ -46,7 +46,7 @@ describe('matchPhiIcons', () => {
     expect(ids('A')).toContain('letter-a');
     expect(ids('letter-a')).toEqual(['letter-a']);
     expect(ids('letter a')).toEqual(['letter-a']);
-    expect(ids('question mark')).toEqual(['question-mark']);
+    expect(ids('question mark')).toEqual(['question-mark-circle', 'question-mark']);
     expect(ids('letter')).toHaveLength(26);
   });
 

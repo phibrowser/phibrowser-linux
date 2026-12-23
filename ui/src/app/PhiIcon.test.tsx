@@ -4,6 +4,7 @@
 import { act, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PhiIcon } from './PhiIcon';
+import { PHI_ICONS } from './phi-icons.generated';
 import { phiIconId, phiIconValue } from './phi-icon-value';
 import { stubEmojiCanvas } from './test-emoji-canvas';
 
@@ -30,6 +31,33 @@ describe('PhiIcon', () => {
     expect(svg?.getAttribute('viewBox')).toBe('0 0 20 20');
     expect(svg?.getAttribute('aria-hidden')).toBe('true');
     expect(svg?.innerHTML).toContain('currentColor');
+  });
+
+  it('draws an icon the catalog added later with its own paths, not the first letter', () => {
+    const expected = PHI_ICONS.find((icon) => icon.id === 'bell-alert');
+    expect(expected).toBeDefined();
+    const { container } = render(<PhiIcon value="phi:phi-icon-bell-alert" name="Work" />);
+    const drawn = [...container.querySelectorAll('svg path')].map((path) => path.getAttribute('d'));
+    expect(drawn).toEqual(expected?.paths.map((path) => path.d));
+    expect(container.textContent).toBe('');
+  });
+
+  it('draws the older numbered id and the plain glyph as two different icons', () => {
+    const drawn = (value: string) =>
+      [...render(<PhiIcon value={value} name="Work" />).container.querySelectorAll('svg path')].map(
+        (path) => path.getAttribute('d'),
+      );
+    const play = PHI_ICONS.find((icon) => icon.id === 'play');
+    const plain = PHI_ICONS.find((icon) => icon.id === 'play-plain');
+    expect(drawn('phi:phi-icon-20')).toEqual(play?.paths.map((path) => path.d));
+    expect(drawn('phi:phi-icon-play-plain')).toEqual(plain?.paths.map((path) => path.d));
+    expect(play?.paths.map((path) => path.d)).not.toEqual(plain?.paths.map((path) => path.d));
+  });
+
+  it('still draws the first letter for a name that is in no catalog', () => {
+    const { container } = render(<PhiIcon value="phi:phi-icon-unicorn" name="work" />);
+    expect(container.querySelector('svg')).toBeNull();
+    expect(container.textContent).toBe('W');
   });
 
   it('falls back to the first letter of the name for a value it cannot draw', () => {

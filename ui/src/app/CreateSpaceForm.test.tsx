@@ -119,11 +119,11 @@ beforeAll(async () => {
 });
 
 describe('the icon picker', () => {
-  it('has the 158 Phi icons, the chosen one marked', () => {
+  it('has the 356 Phi icons, the chosen one marked', () => {
     setup();
     const grid = screen.getByRole('group', { name: 'Icon' });
     const buttons = grid.querySelectorAll('button');
-    expect(buttons).toHaveLength(158);
+    expect(buttons).toHaveLength(356);
     expect(grid.querySelectorAll('button[aria-pressed="true"]')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'cake' }).getAttribute('aria-pressed')).toBe('true');
   });

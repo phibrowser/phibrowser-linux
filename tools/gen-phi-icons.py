@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Phinomenon Inc.
 # Licensed under the Apache License, Version 2.0; see the LICENSE file.
-"""Writes the 158 Phi icons of the page and the client from a checkout of the Mac client.
+"""Writes the Phi icons of the page and the client from a checkout of the Mac client.
 
   gen-phi-icons.py --mac <phibrowser-mac checkout>           write the files
   gen-phi-icons.py --mac <phibrowser-mac checkout> --check   compare, write nothing
@@ -20,7 +20,7 @@ The build and the page never read the Mac repository and never use the
 network; this tool runs only when the set or the pinned commit changes.
 `--check` is the manual re-check against a checkout; the test that runs in
 every build (ui/src/app/phi-icons.test.ts) compares the committed files with
-the expected 158 names and with each other, and tools/gen_phi_icons_test.py compares
+the expected names and with each other, and tools/gen_phi_icons_test.py compares
 the client's list with the page's.
 """
 
@@ -33,12 +33,13 @@ import subprocess
 import sys
 from xml.etree import ElementTree
 
-# The Mac commit the icons were taken at (739fd939 "redraw the icon picker with
-# Heroicons v2 mini and add 70 icons" and what followed, 2026-11-28).
-MAC_COMMIT = "adb9b2090c28f107d4a44985dc91b8d2d2b5b722"
+# The Mac commit the icons were taken at (9a989a0b "complete the Heroicons picker and
+# group icons by category", 2026-12-15: the commit that grew the catalog to its size
+# today).
+MAC_COMMIT = "9a989a0b0f83452c34f2878ee7c5d5328984e522"
 CATALOG = "Sources/UserInterface/Common/IconPicker/PhiIconCatalog.swift"
 ICON_DIR = "Resources/Assets.xcassets/icons"
-EXPECTED_COUNT = 158
+EXPECTED_COUNT = 356
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TS_OUT = os.path.join(REPO, "ui", "src", "app", "phi-icons.generated.ts")
@@ -48,7 +49,8 @@ CPP_ENTRY_RE = re.compile(r'^    \{"((?:[^"\\]|\\.)*)", "([^"]*)", (\d+)\},$', r
 
 ICON_RE = re.compile(r'^\s*Icon\("((?:[^"\\]|\\.)*)"(?:,\s*assetSlug:\s*"([^"]*)")?'
                      r'(?:,\s*legacyNumber:\s*(\d+))?\)', re.M)
-# Figma's 16 px glyph centred in the 20 px box; 48 of the icons have it.
+# Figma's 16 px glyph centred in the 20 px box; every picture icon has it, the
+# hand-drawn characters do not.
 GROUP_TRANSFORM = "translate(2 2) scale(0.8)"
 
 
@@ -89,7 +91,7 @@ def shape_of(svg_path):
     """({"scaled": bool, "paths": [{"d", "evenodd"}]}, sha256) of one light SVG.
 
     The page builds the SVG from this data (the page runs under Trusted Types,
-    which forbids HTML strings). Only what the 158 icons use is accepted: paths
+    which forbids HTML strings). Only what the catalog's icons use is accepted: paths
     filled black (drawn in currentColor), with an optional even-odd rule, either
     directly under the svg or all inside one group with the transform of
     GROUP_TRANSFORM (Figma's 16 px glyph centred in 20).
