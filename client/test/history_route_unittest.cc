@@ -85,5 +85,33 @@ TEST(DownloadsRouteTest, OtherAddressesAreNot) {
   EXPECT_EQ(HistoryRouteOf("chrome://downloads/"), HistoryRoute::kNone);
 }
 
+// The Bookmarks page's route: Mac BookmarkManagerRoute.swift:21-34, the
+// scheme "chrome" and the host "bookmarks", both in any case, any path, white
+// space around it dropped.
+TEST(BookmarksRouteTest, ChromeBookmarksWithAnyPathIsTheRoute) {
+  for (const char* url :
+       {"chrome://bookmarks", "chrome://bookmarks/", "chrome://bookmarks/x/y",
+        "CHROME://BOOKMARKS/", "Chrome://Bookmarks", "chrome://bookmarks/?id=1",
+        "chrome://bookmarks?q=a", "chrome://bookmarks#top",
+        " chrome://bookmarks/\n"}) {
+    EXPECT_TRUE(IsBookmarksRoute(url)) << url;
+  }
+}
+
+// :28-32: a user, a password, a port, another host or scheme is not.
+TEST(BookmarksRouteTest, OtherAddressesAreNot) {
+  for (const char* url :
+       {"", "   ", "chrome://bookmarks-side-panel.top-chrome/",
+        "chrome://bookmark", "https://bookmarks", "https://bookmarks/",
+        "chrome://user@bookmarks", "chrome://user:pw@bookmarks/",
+        "chrome://bookmarks:8080/", "chrome:bookmarks", "chrome://",
+        "bookmarks", "chrome://history/", "chrome://downloads/",
+        "phi://bookmarks"}) {
+    EXPECT_FALSE(IsBookmarksRoute(url)) << url;
+  }
+  EXPECT_EQ(HistoryRouteOf("chrome://bookmarks/"), HistoryRoute::kNone);
+  EXPECT_FALSE(IsDownloadsRoute("chrome://bookmarks/"));
+}
+
 }  // namespace
 }  // namespace phi_client

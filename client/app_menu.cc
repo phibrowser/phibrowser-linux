@@ -177,12 +177,24 @@ const Row kRows[] = {
     // rows are made from what the window has (SpacesRows).
     KeyedSub(app_menu_id::kSpaces, "app.mainMenu.spaces"),
     Sub(app_menu_id::kHistory, "linux.appMenu.history"),
+    // Mac's Bookmarks menu (BookmarkMenuContentBuilder.swift:49-87).
+    KeyedSub(app_menu_id::kBookmarks, "app.mainMenu.bookmarksConfiguredTitle"),
     Item(app_menu_id::kBookmarkTab,
          "app.bookmarksMenu.addOrEditCurrentTab",
          kCommandIdBookmarkTab,
-         nullptr,
+         app_menu_id::kBookmarks,
          Client(Command::kBookmarkTab),
          Needs::kPage),
+    Sep(app_menu_id::kBookmarks),
+    // Not a command of this table: AppMenuUi decodes it, and
+    // ResolveAppMenuItem refuses it. A window is enough, also an empty one
+    // (Mac AppController+Menu.swift:3792-3796).
+    Item(app_menu_id::kManageBookmarks,
+         "app.bookmarksMenu.openManager",
+         0,
+         app_menu_id::kBookmarks,
+         {},
+         Needs::kWindow),
     // Windows' place, after Bookmarks (phi_app_menu.cc:241). Linux differs:
     // the row opens or switches to the downloads page, as the popup's footer
     // does (LinuxShellController::ShowDownloads), and shows no chord; Ctrl+J
@@ -806,7 +818,9 @@ bool ParseExtensionItemId(const std::string& id, std::string* extension_id) {
 }
 
 bool ResolveAppMenuItem(const std::string& id, AppMenuAction* out) {
-  if (id.empty()) {
+  // Manage Bookmarks has no action in the table: its empty one would read as
+  // New Tab.
+  if (id.empty() || id == app_menu_id::kManageBookmarks) {
     return false;
   }
   if (id == app_menu_id::kNextSpace || id == app_menu_id::kPreviousSpace) {

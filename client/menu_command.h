@@ -74,7 +74,10 @@ struct MenuCommand {
     kReopenClosedTab,  // the closed tab `session` the menu listed
     kOpenVisited,      // the page `url` the menu listed
     kOpenInNewTab,     // `url` in a new tab
-    kChromium,         // the Chromium command `idc`
+    // The app menu's "Manage Bookmarks": the Bookmarks page in a new tab of
+    // `browser`, for a window that still holds it.
+    kOpenBookmarkManager,
+    kChromium,  // the Chromium command `idc`
     // Rows that run on `browser` through another feature or the key table.
     kRunExtension,  // the action of the extension `extension`
     kKey,           // `command` as its shortcut runs, with `placeholder`

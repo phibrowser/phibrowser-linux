@@ -33,8 +33,10 @@ namespace phi_client {
 // (Windows' place, phi_app_menu.cc:241), the Spaces submenu
 // (Mac's Spaces menu) and the Extensions submenu
 // (Windows' place after Downloads, :242), New Incognito
-// Window. Not in the menu: Clear browsing data,
-// Bookmark manager, sign-out (Mac AccountSettingViewController.swift:224-225).
+// Window, the Bookmarks submenu (what Linux can run of Mac's Bookmarks menu,
+// BookmarkMenuContentBuilder.swift:49-87: not "Bookmark All Tabs...",
+// "Export Bookmarks..." nor the bookmarks themselves). Not in the menu: Clear
+// browsing data, sign-out (Mac AccountSettingViewController.swift:224-225).
 
 namespace app_menu_id {
 inline constexpr char kNewTab[] = "app_new_tab";
@@ -62,7 +64,9 @@ inline constexpr char kHistoryVisitedHeading[] = "app_history_visited";
 inline constexpr char kForward[] = "app_forward";
 inline constexpr char kShowHistory[] = "app_show_history";
 inline constexpr char kViewArchive[] = "app_view_archive";
+inline constexpr char kBookmarks[] = "app_bookmarks";
 inline constexpr char kBookmarkTab[] = "app_bookmark_tab";
+inline constexpr char kManageBookmarks[] = "app_manage_bookmarks";
 inline constexpr char kDownloads[] = "app_downloads";
 inline constexpr char kExtensions[] = "app_extensions";
 inline constexpr char kManageExtensions[] = "app_manage_extensions";
@@ -158,12 +162,11 @@ MenuSpec BuildAppMenu(CommandHost& host,
 
 // The menu of the sidebar footer's profile button at (x, y):
 // Mac's rows (populateProfileMenu,
-// AppController+Menu.swift:2435-2455) without Manage Bookmarks (Linux has no
-// bookmark manager page), each running the "..." menu's command with its
-// shortcut text. A row is enabled as the "..." menu's row of the same kind
-// is. `key_text` gives the key of each command the menu writes (none: no key
-// is written). `sign_in`: the user is not signed in, and the menu ends with
-// "Sign in" (Mac :2472-2475).
+// AppController+Menu.swift:2435-2455) without Manage Bookmarks (not in this
+// menu yet), each running the "..." menu's command with its shortcut text. A
+// row is enabled as the "..." menu's row of the same kind is. `key_text` gives
+// the key of each command the menu writes (none: no key is written). `sign_in`:
+// the user is not signed in, and the menu ends with "Sign in" (Mac :2472-2475).
 MenuSpec BuildProfileButtonMenu(CommandHost& host,
                                 int64_t window_id,
                                 int x,

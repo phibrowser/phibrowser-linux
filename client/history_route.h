@@ -38,6 +38,16 @@ bool IsDownloadsRoute(std::string_view url);
 // AllDownloadsListView.swift:286).
 inline constexpr char kDownloadsTabTitle[] = "downloads.all.windowTitle";
 
+// Whether a tab's address is the Bookmarks page's (Mac BookmarkManagerRoute.
+// matches, BookmarkManagerRoute.swift:21-34): the scheme "chrome" and the
+// host "bookmarks", both in any case, any path, read by the same rule as the
+// History route.
+bool IsBookmarksRoute(std::string_view url);
+
+// The catalog key of the title of a tab on the Bookmarks route (Mac
+// BookmarkManagerRoute.tabTitle, BookmarkManagerRoute.swift:15-19).
+inline constexpr char kBookmarksTabTitle[] = "bookmarkManager.tab.title";
+
 }  // namespace phi_client
 
 #endif  // CLIENT_HISTORY_ROUTE_H_

@@ -327,6 +327,7 @@ bool AgentLockAllowsMenuCommand(const MenuCommand& command,
     case Kind::kReopenClosedTab:
     case Kind::kOpenVisited:
     case Kind::kOpenInNewTab:
+    case Kind::kOpenBookmarkManager:
     case Kind::kChromium:
     case Kind::kRunExtension:
     // Mac greys the tab area's whole menu, "Bottom Buttons" with it

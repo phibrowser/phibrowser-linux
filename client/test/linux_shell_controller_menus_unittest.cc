@@ -2593,6 +2593,8 @@ INSTANTIATE_TEST_SUITE_P(
                        "navigate 100 https://v0.example/"},
         CommandKindRow{"kOpenInNewTab", false, "app_manage_extensions",
                        Seen::kTabCall, "open 100 chrome://extensions"},
+        CommandKindRow{"kOpenBookmarkManager", false, "app_manage_bookmarks",
+                       Seen::kCommand, "new_tab 100 'chrome://bookmarks'"},
         CommandKindRow{"kChromium", false, "app_print", Seen::kCommand,
                        "exec 100 35003"},
         CommandKindRow{"kRunExtension", false,

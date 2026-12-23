@@ -59,6 +59,7 @@ const bridgeOnly = {
 const i18nDirs = [
   'src/app',
   'src/about',
+  'src/bookmarks',
   'src/downloads',
   'src/history',
   'src/onboarding',

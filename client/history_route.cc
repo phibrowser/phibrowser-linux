@@ -27,7 +27,7 @@ bool EqualsIgnoringCase(std::string_view text, std::string_view lower) {
 // address whose authority is the host alone; false for any other text. White
 // space around the text is dropped (Mac HistoryRoute.swift:23-25). A user, a
 // password or a port (an '@' or a ':' in the authority) is not Mac's History
-// route; the downloads route is read the same way.
+// route; the downloads and the Bookmarks route are read the same way.
 bool ChromeHostAndPath(std::string_view url,
                        std::string_view* host,
                        std::string_view* path) {
@@ -74,6 +74,13 @@ bool IsDownloadsRoute(std::string_view url) {
   std::string_view path;
   return ChromeHostAndPath(url, &host, &path) &&
          EqualsIgnoringCase(host, "downloads");
+}
+
+bool IsBookmarksRoute(std::string_view url) {
+  std::string_view host;
+  std::string_view path;
+  return ChromeHostAndPath(url, &host, &path) &&
+         EqualsIgnoringCase(host, "bookmarks");
 }
 
 }  // namespace phi_client

@@ -580,6 +580,23 @@ A download item is the framework's (Linux shell interface rule 60, `QueryProfile
 
 Every page message is checked at the client (`ParseDownloadsPageMessage`): malformed, another version, an unknown type, a member missing or of the wrong kind, a `request` that is not a whole number above 0, a profile id that is not a string, an empty `profileId` or `guid`, or an unknown `action` is dropped.
 
+## Bookmarks page
+
+The Bookmarks page is `chrome://phi-shell/bookmarks.html` (`ui/bookmarks.html`, React in `ui/src/bookmarks/`): Mac's bookmark manager (`BookmarkManagerViewController.swift`), the bookmarks and folders of the Space the page's tab is in (`BookmarkManagementScope.swift:12-30`). Channel and envelope are the History page's (`chrome.send('ready')`, `phiShell.onMessage(json)`, `chrome.send('phi', [json])`); how a tab shows the page is not part of this section. The client side is `client/bookmark_manager_page.*` (`BookmarkManagerPages` behind `BookmarkManagerHost`) with its JSON in `client/store/bookmark_manager_page_json.cc`; both sides are tested against `protocol/fixtures/client-to-bookmarks/` and `protocol/fixtures/bookmarks-to-client/`:
+
+- page: `ui/src/bridge/bookmarks-protocol.ts`, `page-bridge.ts`, `ui/src/bookmarks/`
+- client: `client/bookmark_manager_page.*`, `client/bookmark_manager_page_json.h`
+
+### Client -> page
+
+- `bookmarks_tree` `{rows: [{guid, parent, title, url, folder, expanded}]}` (`tree.json`): the whole tree, parents before their children and siblings in order; `parent` the folder's guid, `""` at the top level; `title` as shown: the saved one trimmed, when that is empty the address's host, else the address (`BookmarkManagerCellView.swift:403-412`); `url` `""` for a folder; `expanded` whether the folder is open, the state the sidebar shows too. After every `ready` and after every `bookmarks_expand`. No rows when the bookmarks cannot be read. The page draws what came last and changes nothing by itself.
+
+### Page -> client
+
+- `bookmarks_expand` `{guid, expanded}` (`expand.json`): open or close a folder of the page's own tree; the sidebar follows (`BookmarkManagerViewController.swift:1558-1564`). A `guid` that is no folder of that tree changes nothing. Either way the page is sent the tree as it is then.
+
+Every page message is checked at the client (`ParseBookmarkManagerPageMessage`): malformed, another version, an unknown type, a member missing or of the wrong kind, or an empty `guid` is dropped.
+
 ## Peek backdrop
 
 The Peek backdrop is `chrome://phi-shell/peek.html`, a page panel (Linux shell interface rule 58, version 27) shown over the whole content area (`kPagePanelOverContent`) under a Peek card (rule 59). It takes the presses beside the card (Mac `PeekPanelController.swift:1350-1444`) and draws the card's shadow (Mac `:47-76`) and the control strip right of the card (Mac `buildControls`, `:1054-1123`). The page (`ui/peek.html`, `ui/src/peek/`) is transparent elsewhere; it keeps the last `peek_layout`, draws nothing before it, sends `peek_outside`, `peek_close`, `peek_open_tab`, `peek_open_split` and `peek_focus_card`, and swallows Chromium's context menu. Channel and envelope are the shell page's (`chrome.send('ready')`, `phiShell.onMessage(json)`, `chrome.send('phi', [json])`). The client side is `client/peek.*` with its JSON in `client/shell_json.{h,cc}` (`MakePeekLayoutMessage`, `ParsePeekPageMessage`), tested against `protocol/fixtures/client-to-peek/` and `protocol/fixtures/peek-to-client/`.

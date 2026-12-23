@@ -194,14 +194,13 @@ TEST(AppMenuTest, NoLabelOfTheMenuIsACatalogKey) {
 }
 
 // The root and its submenus, in order; no Downloads, no
-// Settings, no incognito, bookmark manager, clear browsing data, sign-out.
+// Settings, no incognito, clear browsing data, sign-out.
 TEST(AppMenuTest, RootAndSubmenusAreTheDecidedOnes) {
   FakeCommandHost host;
   const MenuSpec menu = BuildAppMenu(host, 100, false, 7, 9);
   EXPECT_EQ(7, menu.x);
   EXPECT_EQ(9, menu.y);
-  // Mac: Search Tabs with U+2026 and Bookmark This Tab... (the sources are
-  // in client_texts_unittest.cc).
+  // Mac: Search Tabs with U+2026 (the source is in client_texts_unittest.cc).
   EXPECT_EQ((std::vector<std::string>{"New Tab",
                                       "Split with New Tab",
                                       "New Window",
@@ -211,7 +210,7 @@ TEST(AppMenuTest, RootAndSubmenusAreTheDecidedOnes) {
                                       "Search Tabs\xE2\x80\xA6",
                                       "-",
                                       "History",
-                                      "Bookmark This Tab...",
+                                      "Bookmarks",
                                       "Downloads",
                                       "Extensions",
                                       "-",
@@ -233,10 +232,37 @@ TEST(AppMenuTest, RootAndSubmenusAreTheDecidedOnes) {
                                       "-", "Recently Visited", "-",
                                       "Show Full History", "View Archive"}),
             Labels(FindByLabel(menu.items, "History")->submenu));
+  // Mac's Bookmarks menu, what Linux can run of it
+  // (BookmarkMenuContentBuilder.swift:49-87).
+  EXPECT_EQ((std::vector<std::string>{"Bookmark This Tab...", "-",
+                                      "Manage Bookmarks"}),
+            Labels(FindByLabel(menu.items, "Bookmarks")->submenu));
   EXPECT_EQ((std::vector<std::string>{"Save Page As\xE2\x80\xA6",
                                       "Task Manager", "View Source",
                                       "Developer Tools", "Agent Autoview"}),
             Labels(FindByLabel(menu.items, "More Tools")->submenu));
+}
+
+// Mac AppController+Menu.swift:3792-3796: Manage Bookmarks needs a window, not
+// a page. It is no client command: resolved as one it would be the empty
+// action, which is New Tab.
+TEST(AppMenuTest, ManageBookmarksNeedsAWindowOnlyAndResolvesToNoCommand) {
+  FakeCommandHost host;
+  for (const bool placeholder : {false, true}) {
+    const MenuSpec menu = BuildAppMenu(host, 100, placeholder, 0, 0);
+    const MenuItem* row = FindById(menu.items, "app_manage_bookmarks");
+    ASSERT_NE(row, nullptr);
+    EXPECT_TRUE(row->enabled) << placeholder;
+    EXPECT_EQ(row->shortcut, "");
+    EXPECT_EQ(!placeholder,
+              FindById(menu.items, app_menu_id::kBookmarkTab)->enabled);
+  }
+  const MenuSpec none = BuildAppMenu(host, 0, false, 0, 0);
+  ASSERT_NE(FindById(none.items, "app_manage_bookmarks"), nullptr);
+  EXPECT_FALSE(FindById(none.items, "app_manage_bookmarks")->enabled);
+  AppMenuAction action;
+  EXPECT_FALSE(ResolveAppMenuItem("app_manage_bookmarks", &action));
+  EXPECT_FALSE(ResolveAppMenuItem("app_bookmarks", &action));
 }
 
 // Mac's View row "Toggle Sidebar" (AppController+Menu.swift:553-560,
@@ -1210,7 +1236,7 @@ TEST(AppMenuSpacesTest, IdsStayUniqueAndNonEmpty) {
 
 // The profile button's menu is Mac's
 // (populateProfileMenu, AppController+Menu.swift:2435-2455) without Manage
-// Bookmarks (no bookmark manager page on Linux); Sign in only for a guest
+// Bookmarks (not in this menu yet); Sign in only for a guest
 // (below); the shortcut texts are the "..." menu's for the same command.
 TEST(AppMenuTest, TheProfileButtonMenuIsMacsRowsWithTheirShortcuts) {
   FakeCommandHost host;

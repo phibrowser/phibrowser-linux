@@ -146,6 +146,24 @@ TEST_F(NewTabPositionTest, AtTheTopTheAreaMenusNewTabPlacesItToo) {
   EXPECT_EQ(tabs_.CountCalls("place 100 9000 1"), 1);
 }
 
+// Mac AppController+Menu.swift:1692-1699: a new tab every time, never the
+// Bookmarks tab that is open.
+TEST_F(NewTabPositionTest, AtTheTopManageBookmarksPlacesANewTabEachTime) {
+  const ShellId shell = Start();
+  controller_.SetNewTabsAtTop(true);
+  tabs_.windows[100].items[1].url = "chrome://bookmarks/";
+  tabs_.windows[100].items[1].visible_url = "chrome://bookmarks/";
+  Forget();
+  for (int time = 1; time <= 2; ++time) {
+    Page(shell,
+         R"({"v":1,"type":"app_menu","x":250,"y":32,"width":24,"height":24})");
+    ChooseIn(shell, "app_manage_bookmarks");
+    EXPECT_EQ(tabs_.CountCalls("open 100 chrome://bookmarks"), time);
+    EXPECT_EQ(tabs_.CountCalls("place 100 "), time);
+  }
+  EXPECT_EQ(tabs_.CountCalls("activate "), 0);
+}
+
 TEST_F(NewTabPositionTest, AtTheBottomAgainCtrlTAppendsWithNoPlacement) {
   const ShellId shell = Start();
   controller_.SetNewTabsAtTop(true);

@@ -28,6 +28,7 @@
 #include "client/archive_pages.h"
 #include "client/archive_pages_json.h"
 #include "client/archive_restore.h"
+#include "client/bookmark_manager_page_json.h"
 #include "client/bookmark_tabs.h"
 #include "client/downloads_page.h"
 #include "client/downloads_page_json.h"
@@ -4215,6 +4216,28 @@ TEST(DownloadsFixturesTest, TheClientMessagesAreTheFixtures) {
   EXPECT_TRUE(JsonEq(event, posts[2]));
   EXPECT_TRUE(
       JsonEq(LoadCompact("client-to-downloads", "event-removed"), posts[3]));
+}
+
+// ---- Bookmarks page -------------------------------------------------------
+
+TEST(BookmarksFixturesTest, TheFixturesAreWrittenAndRead) {
+  EXPECT_EQ((std::set<std::string>{"tree"}),
+            FixtureNames("client-to-bookmarks"));
+  EXPECT_EQ((std::set<std::string>{"expand"}),
+            FixtureNames("bookmarks-to-client"));
+  EXPECT_TRUE(
+      JsonEq(LoadCompact("client-to-bookmarks", "tree"),
+             BookmarksTreeMessage(
+                 {{"f1", "", "Reading", "", true, true},
+                  {"b1", "f1", "news.example", "https://news.example/today"},
+                  {"b2", "", "Docs", "https://docs.example/"}})));
+  const auto expand = ParseBookmarkManagerPageMessage(
+      LoadCompact("bookmarks-to-client", "expand"));
+  ASSERT_TRUE(expand.has_value());
+  const BookmarkManagerPageMessage read =
+      expand.value_or(BookmarkManagerPageMessage{});
+  EXPECT_EQ("f1", read.guid);
+  EXPECT_TRUE(read.expanded);
 }
 
 // The extensions menu button and its popup.

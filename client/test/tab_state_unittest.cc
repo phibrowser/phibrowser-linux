@@ -411,6 +411,19 @@ TEST(NameRouteTabsTest, HistoryAndDownloadsTabsAreNamedAsMacDoes) {
   EXPECT_EQ("Example", snapshot.items[2].title);
 }
 
+// Mac BookmarkManagerRoute.swift:15-19. Chromium names the failed load by its
+// address.
+TEST(NameRouteTabsTest, BookmarksTabsAreNamedAsMacDoes) {
+  TabsSnapshot snapshot;
+  snapshot.items = {Item(1, "chrome://bookmarks/", "chrome://bookmarks/"),
+                    Item(2, "Example", "https://example.com/")};
+  snapshot.items[0].visible_url = "chrome://bookmarks/";
+  snapshot.items[1].visible_url = "https://example.com/";
+  NameBookmarksTabs(&snapshot);
+  EXPECT_EQ("Bookmarks", snapshot.items[0].title);
+  EXPECT_EQ("Example", snapshot.items[1].title);
+}
+
 TEST(NameIncognitoNewTabsTest, ANewTabPageWithNoTitleOfItsOwnIsNamedAsMacDoes) {
   TabsSnapshot snapshot;
   snapshot.items = {Item(1, "New Tab", "chrome://newtab/"),

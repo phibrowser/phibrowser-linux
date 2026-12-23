@@ -328,8 +328,8 @@ constexpr ClientRow kClientRows[] = {
      false,
      {{kVk1 + 8, kCtrl}, kNoKey}},
     {kCommandIdQuit, Command::kQuit, 0, true, true, {{kVkQ, kCtrl}, kNoKey}},
-    // Chromium's Ctrl+Shift+O (bookmark manager, an error page) does
-    // nothing until that feature exists. It is not reserved: the page gets
+    // Chromium's Ctrl+Shift+O (its bookmark manager, which Phi leaves
+    // out) does nothing. It is not reserved: the page gets
     // it first. Every command's key wins over it.
     {0,
      Command::kInert,

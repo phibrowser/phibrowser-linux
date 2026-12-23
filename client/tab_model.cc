@@ -88,6 +88,7 @@ void TabModel::Apply(int64_t window,
     NameIncognitoNewTabs(&snapshot);
   }
   NameHistoryTabs(&snapshot);
+  NameBookmarksTabs(&snapshot);
   if (!off_the_record_) {
     NameDownloadsTabs(&snapshot);
   }

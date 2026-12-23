@@ -234,6 +234,7 @@ TEST(AgentLockTest, AMenuRowActsOnlyWhenItsCommandWould) {
       {Kind::kReopenClosedTab, false},
       {Kind::kOpenVisited, false},
       {Kind::kOpenInNewTab, false},
+      {Kind::kOpenBookmarkManager, false},
       {Kind::kChromium, false},
       {Kind::kRunExtension, false},
       // The application's sign-in (Mac
@@ -300,7 +301,8 @@ TEST(AgentLockTest, TheAppMenuGreysEveryRowButSpacesAndTheWindowsOwn) {
                          Row("app_previous_space"), Row("app_url_rules"),
                          Row("new_space"), Row("new_profile")}),
       Row("app_history", {Row("app_back"), Row("app_show_history")}),
-      Row("app_bookmark_tab"),
+      Row("app_bookmarks",
+          {Row("app_bookmark_tab"), Row("app_manage_bookmarks")}),
       Row("app_downloads"),
       Row("app_zoom", {Row("app_zoom_in")}),
       Row("app_print"),
@@ -325,9 +327,10 @@ TEST(AgentLockTest, TheAppMenuGreysEveryRowButSpacesAndTheWindowsOwn) {
   }
   for (const char* off :
        {"app_new_tab", "app_reopen_tab", "app_history", "app_back",
-        "app_show_history", "app_bookmark_tab", "app_downloads", "app_zoom",
-        "app_zoom_in", "app_print", "app_find", "app_more_tools",
-        "app_dev_tools", "app_view_source", "app_task_manager"}) {
+        "app_show_history", "app_bookmarks", "app_bookmark_tab",
+        "app_manage_bookmarks", "app_downloads", "app_zoom", "app_zoom_in",
+        "app_print", "app_find", "app_more_tools", "app_dev_tools",
+        "app_view_source", "app_task_manager"}) {
     EXPECT_EQ(std::optional<bool>(false), Enabled(menu.items, off)) << off;
   }
 }

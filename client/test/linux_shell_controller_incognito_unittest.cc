@@ -675,7 +675,7 @@ TEST_F(IncognitoWindowTest, ItNeverAsksForAnotherProfilesVisitedPages) {
   }
 }
 
-TEST_F(IncognitoWindowTest, ItsAppMenuHasNoBookmarkRow) {
+TEST_F(IncognitoWindowTest, ItsAppMenuHasNoBookmarksMenu) {
   Start();
   const ShellId incognito = Incognito(300);
   controller_.OnOverlayReady(incognito);
@@ -684,7 +684,14 @@ TEST_F(IncognitoWindowTest, ItsAppMenuHasNoBookmarkRow) {
   ASSERT_FALSE(menu.empty());
   // Mac hides the Bookmarks menu for an off-the-record window
   // (AppController+Menu.swift:1160, :1261).
-  EXPECT_FALSE(HasItem(menu, "app_bookmark_tab"));
+  for (const char* id :
+       {"app_bookmarks", "app_bookmark_tab", "app_manage_bookmarks"}) {
+    EXPECT_FALSE(HasItem(menu, id)) << id;
+  }
+  // A choice the menu does not hold does nothing either.
+  const size_t calls = commands_.calls.size();
+  ChooseIn(incognito, "app_manage_bookmarks");
+  EXPECT_EQ(commands_.calls.size(), calls);
   // The rest acts on the incognito Browser as in a normal window.
   for (const char* id :
        {"app_new_tab", "app_new_window", "app_downloads", "app_extensions",
@@ -703,7 +710,8 @@ TEST_F(IncognitoWindowTest, ANormalWindowsMenusKeepTheirRows) {
   ASSERT_FALSE(menu.empty());
   for (const char* id :
        {"app_spaces", "app_history_closed", "app_history_visited",
-        "app_show_history", "app_bookmark_tab", "app_visited:0"}) {
+        "app_show_history", "app_bookmarks", "app_bookmark_tab",
+        "app_manage_bookmarks", "app_visited:0"}) {
     EXPECT_TRUE(HasItem(menu, id)) << id;
   }
   Page(first_, "{\"v\":1,\"type\":\"tab_menu\",\"id\":1,\"x\":30,\"y\":40}");

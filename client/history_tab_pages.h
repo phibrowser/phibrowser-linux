@@ -20,9 +20,11 @@ namespace phi_client {
 inline constexpr char kHistoryPagePath[] = "history.html";
 // The bundle page a downloads tab shows (ui/downloads.html).
 inline constexpr char kDownloadsPagePath[] = "downloads.html";
+// The bundle page a Bookmarks tab shows (ui/bookmarks.html).
+inline constexpr char kBookmarksPagePath[] = "bookmarks.html";
 
 // Which bundle page a panel shows.
-enum class TabPage { kHistory, kDownloads };
+enum class TabPage { kHistory, kDownloads, kBookmarks };
 
 // Told of each page panel the module made and of its end, so that the
 // panel's page can be connected to what it shows. Neither call may call back
@@ -40,7 +42,7 @@ class HistoryPanelObserver {
   virtual void OnHistoryPanelGone(int32_t panel) = 0;
   // The sub-page a History `panel`'s tab asks for (kVisits or kArchived):
   // right after OnHistoryPanelMade, and whenever the tab's address moves to
-  // the other sub-page. Never for a downloads panel.
+  // the other sub-page. Never for a downloads or a Bookmarks panel.
   virtual void OnHistoryPanelRoute(int32_t panel, HistoryRoute route) = 0;
 };
 
@@ -49,10 +51,14 @@ class HistoryPanelObserver {
 // native page in place of the pane's web view (WebContentViewController.
 // swift:1711-1791, :1964-2001), and a tab on the downloads route the
 // client's downloads page (Linux's own page, as Mac's All Downloads list; Mac
-// has none at this address). One panel per tab on a route: made when
+// has none at this address), and a tab on the Bookmarks route the client's
+// Bookmarks page (Mac's native one, :1936-1939; the tab's own page there is
+// Chromium's error page, as Phi leaves Chromium's bookmark manager out). One
+// panel per tab on a route: made when
 // the tab is first on screen in a Browser that keeps profile data, destroyed
-// when the tab leaves the route, moves between the History and the downloads
-// page, closes or leaves its Browser (Mac drops its
+// when the tab leaves the route, moves from one of the three pages to
+// another, closes or leaves its Browser, and made anew for a Bookmarks tab that
+// moves to another Browser, whose Space has other bookmarks (Mac drops its
 // controller, hideNativePageIfNeeded :2056-2066, and makes a new one when the
 // tab comes back, ensureNativePageController :1933-1951). Linux keeps the panel
 // when the address moves between the two History pages and tells the observer
@@ -114,7 +120,7 @@ class HistoryTabPages {
   // nullopt for a panel the module does not hold (never made, or gone).
   std::optional<PanelTab> TabOfPanel(int32_t panel) const;
 
-  // The live panels (History and downloads) of `window`'s tabs, in the
+  // The live panels (of all three pages) of `window`'s tabs, in the
   // order of their tabs' ids.
   std::vector<int32_t> PanelsOf(int64_t window) const;
 
@@ -126,12 +132,14 @@ class HistoryTabPages {
 
  private:
   // The page a tab's address asks for: none, one of the History route's two,
-  // or the downloads page.
-  enum class Route { kNone, kVisits, kArchived, kDownloads };
+  // the downloads page or the Bookmarks page.
+  enum class Route { kNone, kVisits, kArchived, kDownloads, kBookmarks };
   static Route RouteOf(std::string_view url);
   // Which bundle page a route's panel shows.
   static TabPage PageOf(Route route);
-  // The History sub-page a route asks for (kNone for the downloads page).
+  // The path of the bundle page `page` is.
+  static const char* PathOf(TabPage page);
+  // The History sub-page a route asks for (kNone for the other pages).
   static HistoryRoute HistoryRouteFor(Route route);
 
   struct Page {

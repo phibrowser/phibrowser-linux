@@ -187,6 +187,10 @@ void NameHistoryTabs(TabsSnapshot* snapshot);
 // not off the record, where Chromium's page keeps its own title.
 void NameDownloadsTabs(TabsSnapshot* snapshot);
 
+// Names "Bookmarks" every tab whose visible address is on the Bookmarks route
+// (Mac BookmarkManagerRoute.tabTitle), off the record too, as History.
+void NameBookmarksTabs(TabsSnapshot* snapshot);
+
 }  // namespace phi_client
 
 #endif  // CLIENT_TAB_STATE_H_

@@ -17,7 +17,29 @@
 namespace phi_client {
 
 TabPage HistoryTabPages::PageOf(Route route) {
-  return route == Route::kDownloads ? TabPage::kDownloads : TabPage::kHistory;
+  switch (route) {
+    case Route::kDownloads:
+      return TabPage::kDownloads;
+    case Route::kBookmarks:
+      return TabPage::kBookmarks;
+    case Route::kNone:
+    case Route::kVisits:
+    case Route::kArchived:
+      break;
+  }
+  return TabPage::kHistory;
+}
+
+const char* HistoryTabPages::PathOf(TabPage page) {
+  switch (page) {
+    case TabPage::kDownloads:
+      return kDownloadsPagePath;
+    case TabPage::kBookmarks:
+      return kBookmarksPagePath;
+    case TabPage::kHistory:
+      break;
+  }
+  return kHistoryPagePath;
 }
 
 HistoryRoute HistoryTabPages::HistoryRouteFor(Route route) {
@@ -28,6 +50,7 @@ HistoryRoute HistoryTabPages::HistoryRouteFor(Route route) {
       return HistoryRoute::kArchived;
     case Route::kNone:
     case Route::kDownloads:
+    case Route::kBookmarks:
       break;
   }
   return HistoryRoute::kNone;
@@ -36,6 +59,9 @@ HistoryRoute HistoryTabPages::HistoryRouteFor(Route route) {
 HistoryTabPages::Route HistoryTabPages::RouteOf(std::string_view url) {
   if (IsDownloadsRoute(url)) {
     return Route::kDownloads;
+  }
+  if (IsBookmarksRoute(url)) {
+    return Route::kBookmarks;
   }
   switch (HistoryRouteOf(url)) {
     case HistoryRoute::kVisits:
@@ -83,16 +109,16 @@ void HistoryTabPages::OnWindowTabs(phi_framework::ShellId shell,
     }
     auto [it, added] = pages_.try_emplace(tab);
     Page& page = it->second;
-    if (!added &&
-        (page.shell != shell || PageOf(page.route) != PageOf(route))) {
+    if (!added && (page.shell != shell || PageOf(page.route) != PageOf(route) ||
+                   (route == Route::kBookmarks && page.window != window))) {
       // Moved into another Phi window, whose panel belonged to the old one,
-      // or between the History and the downloads page, which another panel
-      // shows.
+      // or from one of the pages to another, which another panel shows, or a
+      // Bookmarks tab into another Browser, whose Space has other bookmarks.
       gone.push_back(page);
       page = Page();
     }
     page.shell = shell;
-    page.window = window;  // A tab moved between Browsers keeps its panel.
+    page.window = window;  // Else a tab moved between Browsers keeps it.
     if (page.route != route && page.panel != 0) {
       moved.emplace_back(page.panel, HistoryRouteFor(route));
     }
@@ -138,9 +164,7 @@ void HistoryTabPages::OnFocus(phi_framework::ShellId shell,
     }
     if (found->second.panel == 0) {
       const TabPage kind = PageOf(found->second.route);
-      const int32_t panel = host_.CreatePagePanel(
-          shell,
-          kind == TabPage::kDownloads ? kDownloadsPagePath : kHistoryPagePath);
+      const int32_t panel = host_.CreatePagePanel(shell, PathOf(kind));
       if (panel == 0) {
         continue;  // Refused: tried again at the next change.
       }

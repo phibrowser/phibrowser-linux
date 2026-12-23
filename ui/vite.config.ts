@@ -82,6 +82,7 @@ export default defineConfig({
         about: 'about.html',
         history: 'history.html',
         downloads: 'downloads.html',
+        bookmarks: 'bookmarks.html',
         peek: 'peek.html',
       },
     },

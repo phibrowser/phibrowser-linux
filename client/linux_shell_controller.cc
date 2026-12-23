@@ -40,6 +40,7 @@
 #include "client/agent_autoview.h"
 #include "client/agent_spaces_ui.h"
 #include "client/archive_pages.h"
+#include "client/bookmark_manager_page.h"
 #include "client/bookmark_store.h"
 #include "client/command_host.h"
 #include "client/extension_list.h"
@@ -87,6 +88,7 @@ namespace {
 
 constexpr char kHistoryUrl[] = "chrome://history";
 constexpr char kDownloadsUrl[] = "chrome://downloads";
+constexpr char kBookmarksUrl[] = "chrome://bookmarks";
 
 // Stays until dismissed (Windows' toast
 // goes after 6 s, phi_account_feedback.cc:48).
@@ -970,8 +972,9 @@ class LinuxShellController::PeekLink final : public PeekPort {
 
 // Makes each History panel a page of HistoryPages (history_page.h), under the
 // panel's id, for the profile of its tab's Browser (Mac's page reads its
-// window's profile, NativeHistoryViewController.swift:30-37), and each
-// downloads panel a page of DownloadsPages (downloads_page.h).
+// window's profile, NativeHistoryViewController.swift:30-37), each
+// downloads panel a page of DownloadsPages (downloads_page.h) and each
+// Bookmarks panel one of BookmarkManagerPages (bookmark_manager_page.h).
 class LinuxShellController::HistoryPanelLink final
     : public HistoryPanelObserver {
  public:
@@ -995,6 +998,10 @@ class LinuxShellController::HistoryPanelLink final
       // off-the-record state is the channel's guard.
       controller_->downloads_pages_->AddPage(panel, profile.off_the_record,
                                              post);
+      return;
+    }
+    if (page == TabPage::kBookmarks) {
+      controller_->bookmark_manager_pages_->AddPage(panel, post);
       return;
     }
     if (controller_->history_pages_) {
@@ -1026,6 +1033,7 @@ class LinuxShellController::HistoryPanelLink final
     // Each channel forgets the panel if it is one of its pages; an id it
     // does not hold changes nothing.
     controller_->downloads_pages_->RemovePage(panel);
+    controller_->bookmark_manager_pages_->RemovePage(panel);
     if (controller_->history_pages_) {
       controller_->history_pages_->RemovePage(panel);
     }
@@ -1162,6 +1170,43 @@ class LinuxShellController::DownloadsLink final
   LinuxShellController* const controller_;
 };
 
+// The bookmarks of the Space a Bookmarks panel's tab is in (Mac
+// BookmarkManagementScope.swift:12-30: the account, profile and Space of the
+// tab's own window, whichever Space the window shows).
+class LinuxShellController::BookmarkManagerLink final
+    : public BookmarkManagerHost {
+ public:
+  explicit BookmarkManagerLink(LinuxShellController* controller)
+      : controller_(controller) {}
+  std::vector<BookmarkNode> Nodes(int32_t panel) override {
+    const auto tab = controller_->history_tab_pages_->TabOfPanel(panel);
+    const SpaceModel& spaces = controller_->space_model_;
+    const SpaceInfo* const space =
+        tab ? spaces.Find(spaces.SpaceOfWindow(tab->window)) : nullptr;
+    BookmarkStore* const store = Store();
+    return space && store ? store->Nodes(space->profile_id, space->id)
+                          : std::vector<BookmarkNode>();
+  }
+  std::set<std::string> ExpandedFolders() override {
+    BookmarkStore* const store = Store();
+    return store ? store->ExpandedFolders() : std::set<std::string>();
+  }
+  bool SetFolderExpanded(const std::string& guid, bool expanded) override {
+    BookmarkStore* const store = Store();
+    return store && store->SetFolderExpanded(guid, expanded);
+  }
+  void OnFoldersChanged() override { controller_->RefreshTabsStates(); }
+
+ private:
+  // The open store, null for none.
+  BookmarkStore* Store() const {
+    BookmarkStore* const store = controller_->AgentBookmarkStore();
+    return store && store->Usable() ? store : nullptr;
+  }
+
+  LinuxShellController* const controller_;
+};
+
 LinuxShellController::LinuxShellController(
     phi_framework::PhiLinuxShellHost* host,
     ResourceLookup lookup,
@@ -1197,6 +1242,9 @@ LinuxShellController::LinuxShellController(
   reader_view_ = std::make_unique<ReaderView>(*reader_link_);
   reader_offer_link_ = std::make_unique<ReaderOfferLink>(this);
   reader_offer_ = std::make_unique<ReaderOffer>(*reader_offer_link_);
+  bookmark_manager_link_ = std::make_unique<BookmarkManagerLink>(this);
+  bookmark_manager_pages_ =
+      std::make_unique<BookmarkManagerPages>(bookmark_manager_link_.get());
   downloads_link_ = std::make_unique<DownloadsLink>(this);
   downloads_pages_ = std::make_unique<DownloadsPages>(
       downloads_link_.get(),
@@ -1357,6 +1405,10 @@ void LinuxShellController::OnStoredFaviconReply(int64_t request_id,
 void LinuxShellController::OnPagePanelReady(phi_framework::ShellId shell,
                                             int32_t panel) {
   peek_->OnPagePanelReady(shell, panel);
+  if (bookmark_manager_pages_->HasPage(panel)) {
+    bookmark_manager_pages_->OnPageReady(panel);
+    return;
+  }
   // A downloads panel is the downloads channel's; the History modules
   // ignore the panels that are not their own. The sub-page goes first: the
   // page then starts on it.
@@ -1378,6 +1430,10 @@ void LinuxShellController::OnPagePanelMessage(phi_framework::ShellId shell,
                                               int32_t panel,
                                               const char* json_utf8) {
   if (!json_utf8 || peek_->OnPagePanelMessage(shell, panel, json_utf8)) {
+    return;
+  }
+  if (bookmark_manager_pages_->HasPage(panel)) {
+    bookmark_manager_pages_->OnPageMessage(panel, json_utf8);
     return;
   }
   if (downloads_pages_->HasPage(panel)) {
@@ -7107,6 +7163,15 @@ void LinuxShellController::ShowDownloads(const Window& window,
   OpenUserNewTab(browser, kDownloadsUrl);
 }
 
+void LinuxShellController::ShowBookmarkManager(const Window& window,
+                                               int64_t browser) {
+  // Mac AppController+Menu.swift:1692-1699: phi://bookmarks, which becomes
+  // chrome://bookmarks before the navigation, in a new tab every time.
+  if (!ShowsOffTheRecord(window)) {
+    OpenUserNewTab(browser, kBookmarksUrl);
+  }
+}
+
 void LinuxShellController::NewTabRequested(phi_framework::ShellId shell,
                                            int64_t window) {
   if (new_tab_opens_omnibox_) {
@@ -8111,7 +8176,7 @@ void LinuxShellController::OnWindowChanged(
       reason == phi_framework::WindowChangeReason::kBulk) {
     pinned_bookmarks_.OnFaviconReady();
     // This Browser's History pages ask again for the rows still
-    // without an icon (a downloads panel is not one of HistoryPages').
+    // without an icon (HistoryPages knows its own panels only).
     if (history_pages_) {
       for (const int32_t panel :
            history_tab_pages_->PanelsOf(snapshot.window.value)) {

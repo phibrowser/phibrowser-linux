@@ -492,8 +492,18 @@ class RecordingPanelObserver : public HistoryPanelObserver {
                           int64_t window,
                           TabPage page) override {
     log.push_back("made:" + std::to_string(panel) + ":" +
-                  std::to_string(window) + ":" +
-                  (page == TabPage::kDownloads ? "downloads" : "history"));
+                  std::to_string(window) + ":" + NameOf(page));
+  }
+  static std::string NameOf(TabPage page) {
+    switch (page) {
+      case TabPage::kHistory:
+        return "history";
+      case TabPage::kDownloads:
+        return "downloads";
+      case TabPage::kBookmarks:
+        return "bookmarks";
+    }
+    return "";
   }
   void OnHistoryPanelGone(int32_t panel) override {
     log.push_back("gone:" + std::to_string(panel));
@@ -604,6 +614,51 @@ TEST_F(DownloadsTabPagesTest, EveryEndOfAPanelIsTold) {
   EXPECT_EQ(observer_.log, (Log{"made:1:100:downloads", "made:2:100:downloads",
                                 "gone:1", "gone:2", "made:3:100:downloads",
                                 "gone:3", "made:4:100:downloads", "gone:4"}));
+}
+
+// The Bookmarks page over a tab on its route (Mac puts its bookmark manager in
+// place of the pane's web view, WebContentViewController.swift:1936-1939), by
+// the same rules. It has no sub-page to be told of.
+constexpr char kBookmarks[] = "chrome://bookmarks/";
+
+TEST_F(DownloadsTabPagesTest, ABookmarksTabOnScreenGetsTheBookmarksPage) {
+  ObservedTabs(kBookmarks);
+  ObservedFocus({1});
+  EXPECT_EQ(host_.page_panel_log,
+            (Log{"create:" + S() + ":bookmarks.html:1", Show(1, kBrowser, 1)}));
+  EXPECT_EQ(observer_.log, (Log{"made:1:100:bookmarks"}));
+}
+
+TEST_F(DownloadsTabPagesTest, OffTheRecordNoBookmarksPageIsMade) {
+  ObservedTabs(kBookmarks);
+  ObservedFocus({1}, /*off_the_record=*/true);
+  EXPECT_TRUE(host_.page_panel_log.empty());
+}
+
+// From one of the three pages to another in one tab: the old page's panel
+// goes, the right one comes.
+TEST_F(DownloadsTabPagesTest, MovingAmongTheThreePagesMakesTheRightPanel) {
+  ObservedTabs(kBookmarks);
+  ObservedFocus({1});
+  for (const char* url :
+       {kHistory, kBookmarks, kDownloads, kBookmarks, kPage}) {
+    ObservedTabs(url);
+    ObservedFocus({1});
+  }
+  EXPECT_EQ(observer_.log,
+            (Log{"made:1:100:bookmarks", "gone:1", "made:2:100:history",
+                 "route:2:visits", "gone:2", "made:3:100:bookmarks", "gone:3",
+                 "made:4:100:downloads", "gone:4", "made:5:100:bookmarks",
+                 "gone:5"}));
+}
+
+TEST_F(DownloadsTabPagesTest, AnotherBookmarksAddressKeepsThePanel) {
+  ObservedTabs(kBookmarks);
+  ObservedFocus({1});
+  host_.page_panel_log.clear();
+  ObservedTabs("chrome://bookmarks/?id=2");
+  ObservedFocus({1});
+  EXPECT_TRUE(host_.page_panel_log.empty());
 }
 
 }  // namespace

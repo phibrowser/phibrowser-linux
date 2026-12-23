@@ -1,0 +1,30 @@
+{
+  "v": 1,
+  "type": "bookmarks_tree",
+  "rows": [
+    {
+      "guid": "f1",
+      "parent": "",
+      "title": "Reading",
+      "url": "",
+      "folder": true,
+      "expanded": true
+    },
+    {
+      "guid": "b1",
+      "parent": "f1",
+      "title": "news.example",
+      "url": "https://news.example/today",
+      "folder": false,
+      "expanded": false
+    },
+    {
+      "guid": "b2",
+      "parent": "",
+      "title": "Docs",
+      "url": "https://docs.example/",
+      "folder": false,
+      "expanded": false
+    }
+  ]
+}

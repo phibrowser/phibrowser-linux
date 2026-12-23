@@ -220,4 +220,12 @@ void NameDownloadsTabs(TabsSnapshot* snapshot) {
   }
 }
 
+void NameBookmarksTabs(TabsSnapshot* snapshot) {
+  for (TabItem& item : snapshot->items) {
+    if (IsBookmarksRoute(item.visible_url)) {
+      item.title = std::string(i18n::T(kBookmarksTabTitle));
+    }
+  }
+}
+
 }  // namespace phi_client

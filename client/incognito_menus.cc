@@ -68,7 +68,7 @@ void DropPinAndBookmarkRows(MenuSpec* menu) {
                             menu_id::kNewFolder,
                             // The "..." menu: no Bookmarks menu off the record
                             // (AppController+Menu.swift:1160, :1261).
-                            app_menu_id::kBookmarkTab,
+                            app_menu_id::kBookmarks,
                         });
 }
 

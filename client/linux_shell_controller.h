@@ -37,6 +37,7 @@
 #include "client/archive_pages.h"
 #include "client/auto_archive.h"
 #include "client/bookmark_actions.h"
+#include "client/bookmark_manager_page.h"
 #include "client/command_host.h"
 #include "client/content_blocking.h"
 #include "client/context_menus_ui.h"
@@ -1274,8 +1275,8 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
     return answers_for_(PresentsOf(window)).shows_pins_and_bookmarks;
   }
   // `window` shows an off-the-record Browser: an incognito Phi window or an
-  // Incognito Space. The client's History and downloads pages are not shown
-  // there (Mac WebContentViewController.swift:1928-1931).
+  // Incognito Space. The client's History, downloads and Bookmarks pages are
+  // not shown there (Mac WebContentViewController.swift:1928-1931).
   bool ShowsOffTheRecord(const Window& window) const {
     return IsIncognito(window) ||
            PresentsOf(window) == Presents::kIncognitoSpace;
@@ -1566,6 +1567,11 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // a new tab at the new-tab position. Off the record, always Chromium's
   // command.
   void ShowDownloads(const Window& window, int64_t browser);
+  // Manage Bookmarks (the "..." menu's row) on `browser`, a Browser of
+  // `window`: the Bookmarks page in a new tab at the new-tab position, also
+  // when one is open; nothing off the record (Mac AppController+Menu.swift:
+  // 1692-1699).
+  void ShowBookmarkManager(const Window& window, int64_t browser);
   // The task that opens it over a window that just emptied (placeholder
   // mode; Mac openOmniBoxForEmptyWindowIfConfigured, :37-63).
   static void RunEmptiedWindowPanelTask(void* context);
@@ -2772,6 +2778,11 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
     done();
   };
   std::unique_ptr<DownloadsPages> downloads_pages_;
+  // The Bookmarks page over each tab on the Bookmarks route: its channel to
+  // the bookmark store (BookmarkManagerLink, in the .cc).
+  class BookmarkManagerLink;
+  std::unique_ptr<BookmarkManagerHost> bookmark_manager_link_;
+  std::unique_ptr<BookmarkManagerPages> bookmark_manager_pages_;
   // The Archived Tabs half of the History pages' channel (null without an
   // archive source, SetArchiveSource).
   std::unique_ptr<ArchivePages> archive_pages_;
