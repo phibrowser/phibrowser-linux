@@ -96,6 +96,92 @@ describe('overlay.css', () => {
   });
 });
 
+// Mac OmniBoxSuggestionCellView.swift:166-204, :266-271: the title has no
+// width cap; the address after it gives way first, down to min(own, 120).
+describe('overlay.css suggestion row', () => {
+  it('lets the title use the room the row has, and still end in an ellipsis', () => {
+    const title = rule('.omni-title');
+    expect(title).not.toMatch(/max-width/);
+    expect(title).toMatch(/flex:\s*0 1 auto/);
+    expect(title).toContain('min-width: 0');
+    expect(title).toContain('overflow: hidden');
+    expect(title).toContain('text-overflow: ellipsis');
+  });
+
+  it('squeezes the address before the title and keeps up to 120px of it', () => {
+    const subtitle = rule('.omni-subtitle');
+    const flex = /flex:\s*(\d+) (\d+) auto/.exec(subtitle);
+    expect(flex).not.toBeNull();
+    expect(Number(flex?.[1])).toBeGreaterThanOrEqual(1);
+    expect(Number(flex?.[2])).toBeGreaterThan(1);
+    expect(subtitle).toContain('min-width: calc-size(max-content, min(size, 120px))');
+    expect(subtitle).toContain('text-overflow: ellipsis');
+  });
+
+  it('leaves the row, hint and delete button as they were', () => {
+    const row = rule('.omni-row');
+    expect(row).toContain('height: 44px');
+    expect(row).toContain('gap: 5px');
+    expect(rule('.omni-hint')).toContain('flex: none');
+    expect(rule('.omni-delete')).toContain('flex: none');
+  });
+});
+
+// Mac PhiAlert.swift:1336-1358: a plain 13pt field, 6/8 padding, radius 6, a
+// ground of its own, and a ring inside the box (1px muted at rest, 2px accent
+// on focus) so the box never changes size.
+describe('overlay.css dialog text field', () => {
+  it('is drawn as the alert draws it: 13px text, 6px 8px padding, radius 6, own ground', () => {
+    const field = rule('.dialog-field');
+    expect(field).toContain('padding: 6px 8px');
+    expect(field).toContain('border-radius: 6px');
+    expect(field).toContain('font-size: 13px');
+    expect(field).toContain('height: auto');
+    expect(field).not.toMatch(/height:\s*32px/);
+    expect(field).toMatch(/border:\s*0;/);
+    expect(field).toContain('background: var(--field-bg)');
+  });
+
+  it('rests on a 1px ring of the muted colour at 35 percent, drawn inside the box', () => {
+    expect(rule('.dialog-field')).toContain(
+      'box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--menu-muted) 35%, transparent)',
+    );
+  });
+
+  it('shows a 2px accent ring inside the box on focus and no outline', () => {
+    const focus = rule('.dialog-field:focus');
+    expect(focus).toContain('outline: none');
+    expect(focus).toContain('box-shadow: inset 0 0 0 2px var(--accent)');
+    expect(focus).not.toMatch(/outline:\s*2px/);
+  });
+
+  it('has a ground that differs between light and dark', () => {
+    const root = document.documentElement;
+    const light = styleValue(css, root, '--field-bg', 'light');
+    const dark = styleValue(css, root, '--field-bg', 'dark');
+    expect(light).toBe('#fff');
+    expect(dark).toBe('#1e1e1e');
+  });
+
+  it('asks no prefers-color-scheme: the forced dark of an incognito window must reach it', () => {
+    expect(rule('.dialog-field')).not.toContain('prefers-color-scheme');
+    expect(rule('.dialog-field:focus')).not.toContain('prefers-color-scheme');
+  });
+
+  it('keeps the pinned tab editor fields as they were', () => {
+    const field = rule('.editor .editor-field');
+    expect(field).toContain('height: 32px');
+    expect(field).toContain('padding: 0 10px');
+    expect(field).toContain('border: 1px solid var(--menu-line)');
+    expect(field).toContain('border-radius: 8px');
+    expect(field).toContain('background: transparent');
+    expect(field).toContain('box-shadow: none');
+    const focus = rule('.editor .editor-field:focus');
+    expect(focus).toContain('outline: 2px solid var(--accent)');
+    expect(focus).toContain('box-shadow: none');
+  });
+});
+
 // A button does not inherit the page's font by itself.
 describe('extensions-menu.css', () => {
   it("draws the Website section's row buttons in the popup's font family", () => {
