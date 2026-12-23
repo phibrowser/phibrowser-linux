@@ -818,6 +818,22 @@ export interface TabPinMessage {
   readonly before_guid: string;
 }
 
+/**
+ * A tab row dropped in the bookmark section: `id` becomes a bookmark in the
+ * folder `parent` ('' for the top level), before that folder's row
+ * `before_guid` or, when that is '', after its last one; `first` with an empty
+ * `before_guid` puts it before all of them (a closed folder's rows are not
+ * listed). The page keeps no preview: the client's next slices show the row,
+ * with the tab as its own, and the tab list without it.
+ */
+export interface TabBookmarkMessage {
+  readonly type: 'tab_bookmark';
+  readonly id: number;
+  readonly parent: string;
+  readonly before_guid: string;
+  readonly first?: true;
+}
+
 /** Page -> client: show this Space; an unknown or current id is ignored by the client. */
 export interface SpaceSelectMessage {
   readonly type: 'space_select';
@@ -1363,6 +1379,7 @@ export type PageMessage =
   | TabReopenMessage
   | TabMoveMessage
   | TabPinMessage
+  | TabBookmarkMessage
   | NavBackMessage
   | ToggleSidebarMessage
   | ContentCoverMessage

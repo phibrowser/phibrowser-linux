@@ -652,6 +652,8 @@ TEST(ProtocolFixturesTest, PageToClientFixturesAreTheOnesTheClientKnows) {
                                    "bm_menu",
                                    "bm_rename",
                                    "bm_move",
+                                   "tab_bookmark",
+                                   "tab_bookmark_first",
                                    "bm_edit_end",
                                    "window_minimize",
                                    "window_maximize",
@@ -1173,6 +1175,18 @@ TEST(ProtocolFixturesTest, BookmarkActionFixturesAreRead) {
   EXPECT_EQ("B-1", action.guid);
   EXPECT_EQ("F-1", action.parent);
   EXPECT_EQ("B-2", action.before_guid);
+  action = ReadAction("tab_bookmark");
+  EXPECT_EQ(PageActionKind::kTabBookmark, action.kind);
+  EXPECT_EQ(101, action.id);
+  EXPECT_EQ("F-1", action.parent);
+  EXPECT_EQ("B-2", action.before_guid);
+  EXPECT_FALSE(action.first);
+  action = ReadAction("tab_bookmark_first");
+  EXPECT_EQ(PageActionKind::kTabBookmark, action.kind);
+  EXPECT_EQ(101, action.id);
+  EXPECT_EQ("F-1", action.parent);
+  EXPECT_EQ("", action.before_guid);
+  EXPECT_TRUE(action.first);
 }
 
 TEST(ProtocolFixturesTest, AnEmptyRenameTextIsReadAndTheOtherNeedsAreKept) {

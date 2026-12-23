@@ -24,6 +24,9 @@ import {
 /** A tab row the list lets the pointer drag (TabRow draws the attribute). */
 const DRAGGABLE_ROW = '.tab-row[draggable="true"]';
 
+/** The bookmark section and the divider under it, children of the tab list. */
+const BOOKMARKS = ':scope > .bookmarks, :scope > .bm-divider';
+
 /** A tab whose row can be dragged: an ungrouped one in no split. */
 export function dragsAlone(tab: Tab): boolean {
   return tab.group === undefined && tab.split === undefined;
@@ -60,7 +63,7 @@ function measure(list: Element): DropLayout {
   if (newTab) {
     add(newTab.getAttribute('data-edge') === 'top' ? 'new-tab-top' : 'new-tab-bottom', newTab);
   }
-  for (const element of list.querySelectorAll(':scope > .bookmarks, :scope > .bm-divider')) {
+  for (const element of list.querySelectorAll(BOOKMARKS)) {
     add('bookmarks', element);
   }
   for (const element of list.querySelector(':scope > .tab-rows')?.children ?? []) {
@@ -87,6 +90,14 @@ function measure(list: Element): DropLayout {
     units.push({ first: tabIdOf(element), ...span(element) });
   }
   return { units, targets };
+}
+
+/**
+ * The pointer is over the bookmark section or the divider under it, both in the
+ * tab list `list`: a tab dropped there is the section's (use-bookmark-drag.ts).
+ */
+export function isOverBookmarks(list: Element, event: MouseEvent): boolean {
+  return Array.from(list.querySelectorAll(BOOKMARKS)).some((part) => isOver(part, event));
 }
 
 /** The pointer is inside the list's part its scroll box (its parent) shows. */
@@ -182,6 +193,9 @@ export function useTabDrag(
     const onDrop = (event: DragEvent) => {
       const dragged = dragOf(event);
       if (!dragged || dragged.kind === 'bookmark') return;
+      // The section's own drop, whichever of the two listeners runs first: this
+      // one leaves the drag for it to end.
+      if (dragged.kind === 'tab' && isOverBookmarks(list, event)) return;
       event.preventDefault();
       if (!slot.current) {
         endSidebarDrag();

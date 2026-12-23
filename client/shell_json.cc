@@ -314,7 +314,7 @@ void ReadTopLevelMember(const std::string& key,
       key == "left" || key == "pinned" || key == "checked" || key == "ctrl" ||
       key == "shift" || key == "alt" || key == "meta" || key == "collapsed" ||
       key == "after" || key == "footer" || key == "dark" || key == "right" ||
-      key == "register_new" || key == "add_as_new") {
+      key == "first" || key == "register_new" || key == "add_as_new") {
     if (value.is_bool()) {
       top->bools[key] = value.GetBool();
     }
@@ -2037,6 +2037,7 @@ bool IsUserAct(PageActionKind kind) {
     case PageActionKind::kTabRemoveFromSplit:
     case PageActionKind::kTabMove:
     case PageActionKind::kTabPin:
+    case PageActionKind::kTabBookmark:
     case PageActionKind::kSpaceMove:
     case PageActionKind::kExtensionMove:
       return true;
@@ -2089,6 +2090,7 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
       {"tab_set_muted", PageActionKind::kTabSetMuted, true, true, false},
       {"tab_move", PageActionKind::kTabMove, true, false, false},
       {"tab_pin", PageActionKind::kTabPin, true, false, false},
+      {"tab_bookmark", PageActionKind::kTabBookmark, true, false, false},
       {"tab_reopen", PageActionKind::kTabReopen, false, false, false},
       {"window_minimize", PageActionKind::kWindowMinimize, false, false, false},
       {"window_maximize", PageActionKind::kWindowMaximize, false, false, false},
@@ -2211,7 +2213,13 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
   };
   const auto needs_before_guid = [](PageActionKind kind) {
     return kind == PageActionKind::kPinMove ||
-           kind == PageActionKind::kTabPin || kind == PageActionKind::kBmMove;
+           kind == PageActionKind::kTabPin || kind == PageActionKind::kBmMove ||
+           kind == PageActionKind::kTabBookmark;
+  };
+  // Of these, the kinds whose place is in a bookmark folder.
+  const auto needs_parent = [](PageActionKind kind) {
+    return kind == PageActionKind::kBmMove ||
+           kind == PageActionKind::kTabBookmark;
   };
   TopLevel top;
   if (!action || !ReadTopLevel(json, &top) || !top.version_valid ||
@@ -2250,6 +2258,8 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
         type.kind == PageActionKind::kExtensionAction ||
         type.kind == PageActionKind::kExtensionContext || move;
     const auto target = top.strings.find("target");
+    const auto found_first = top.bools.find("first");
+    const bool first = found_first != top.bools.end() && found_first->second;
     if ((names_extension &&
          (extension == top.strings.end() || extension->second.empty())) ||
         (move && (target == top.strings.end() || target->second.empty() ||
@@ -2269,8 +2279,10 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
         (type.kind == PageActionKind::kSpaceCard && !SpaceCard(top)) ||
         (needs_before(type.kind) && !top.before_valid) ||
         (needs_before_guid(type.kind) && !top.strings.count("before_guid")) ||
-        (type.kind == PageActionKind::kBmMove &&
-         !top.strings.count("parent")) ||
+        (needs_parent(type.kind) && !top.strings.count("parent")) ||
+        // One place: the first, or before a row.
+        (type.kind == PageActionKind::kTabBookmark && first &&
+         !top.strings.at("before_guid").empty()) ||
         (type.kind == PageActionKind::kSpaceMove &&
          !top.strings.count("before_space_id")) ||
         // A double click is decided on its keys: none may be missing.
@@ -2292,8 +2304,11 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
     if (needs_before_guid(type.kind)) {
       result.before_guid = top.strings.at("before_guid");
     }
-    if (type.kind == PageActionKind::kBmMove) {
+    if (needs_parent(type.kind)) {
       result.parent = top.strings.at("parent");
+    }
+    if (type.kind == PageActionKind::kTabBookmark) {
+      result.first = first;
     }
     if (type.kind == PageActionKind::kTabDoubleClick) {
       result.ctrl = top.bools.at("ctrl");

@@ -1837,5 +1837,168 @@ TEST(BookmarkActionsTest, AnIncognitoSpaceRestoresNothing) {
   EXPECT_EQ(f.store.split_bindings, (Saved{{"s1", "a"}}));
 }
 
+// A tab row dropped in the section (Mac moveNormalTab(tabId:toBookmark:index:),
+// BrowserState.swift:9137-9163).
+struct TabDrop : Fixture {
+  TabDrop() {
+    store.Tree("S") = {Folder("One", ""), Mark("A", "One", "https://a/"),
+                       Mark("B", "One", "https://b/"), Folder("Two", ""),
+                       Mark("C", "", "https://c/")};
+    store.Tree("T") = {Folder("Other", "")};
+    actions.SetProblemSink(
+        [this](const std::string& line) { problems.push_back(line); });
+  }
+  static std::vector<TabItem> Tabs() {
+    std::vector<TabItem> tabs = {
+        Tab(11, "https://t/", "", true, "T"),
+        Tab(12, "https://grouped/"),
+        Tab(13, "https://pane/"),
+        Tab(14, "https://c/", "C"),
+        Tab(15, ""),
+        Tab(16, "  "),
+        Tab(17, " https://u/ ", "", false, ""),
+    };
+    tabs[1].group_id = "g";
+    tabs[2].split_id = "s";
+    return tabs;
+  }
+  bool Drop(int32_t tab, const char* parent, const char* before) {
+    return actions.MoveTabToBookmarks(At(), Tabs(), tab, parent, before);
+  }
+  // The guids of `parent`'s rows, in order.
+  std::vector<std::string> In(const std::string& parent) {
+    std::vector<std::string> guids;
+    for (const BookmarkNode& node : store.Tree("S")) {
+      if (node.parent == parent) {
+        guids.push_back(node.guid);
+      }
+    }
+    return guids;
+  }
+  std::vector<std::string> problems;
+};
+
+using Lines = std::vector<std::string>;
+
+TEST(BookmarkActionsTest, ADroppedTabBecomesABookmarkAtItsPlaceAndItsTab) {
+  struct Case {
+    const char* parent;
+    const char* before;
+    const char* move;  // The store's second write, "" for none.
+    Lines rows;
+  };
+  const Case cases[] = {
+      {"", "", "", {"One", "Two", "C", "B1"}},
+      {"", "One", "move B1 [] before One", {"B1", "One", "Two", "C"}},
+      {"One", "B", "move B1 [One] before B", {"A", "B1", "B"}},
+      {"One", "", "", {"A", "B", "B1"}},
+      {"Two", "", "", {"B1"}},
+  };
+  for (const Case& drop : cases) {
+    SCOPED_TRACE(std::string("into [") + drop.parent + "] before [" +
+                 drop.before + "]");
+    TabDrop f;
+    EXPECT_TRUE(f.Drop(11, drop.parent, drop.before));
+    Lines writes = {std::string("create S [") + drop.parent +
+                    "] https://t/ | T"};
+    if (*drop.move) {
+      writes.emplace_back(drop.move);
+    }
+    EXPECT_EQ(f.store.calls, writes);
+    EXPECT_EQ(f.In(drop.parent), drop.rows);
+    // Only the mark: the tab is not selected, moved, reloaded or kept loaded.
+    EXPECT_EQ(f.backend.calls, (Lines{"favicon 7 11", "tag 7 11 B1"}));
+    EXPECT_TRUE(f.problems.empty());
+  }
+}
+
+TEST(BookmarkActionsTest, ADroppedTabsBookmarkHasItsIconAndATrimmedAddress) {
+  TabDrop f;
+  f.backend.favicons[11] = SolidFavicon(2, 2, 1);
+  EXPECT_TRUE(f.Drop(11, "", ""));
+  EXPECT_TRUE(f.Drop(17, "", ""));
+  EXPECT_EQ(f.store.calls, (Lines{"create S [] https://t/ | T +icon",
+                                  "create S [] https://u/ | "}));
+}
+
+// Mac makes one too: only Ctrl+D looks for the address first.
+TEST(BookmarkActionsTest, ADroppedTabOfABookmarkedPageMakesASecondBookmark) {
+  TabDrop f;
+  f.store.Tree("S").back().url = "https://t/";
+  EXPECT_TRUE(f.Drop(11, "", ""));
+  EXPECT_EQ(f.In(""), (Lines{"One", "Two", "C", "B1"}));
+}
+
+TEST(BookmarkActionsTest, ATabThatCannotBeABookmarkIsLeftAsItIs) {
+  struct Case {
+    const char* what;
+    int32_t tab;
+    const char* parent;
+    const char* before;
+  };
+  const Case cases[] = {
+      {"an unknown tab", 99, "", ""},
+      {"no address", 15, "", ""},
+      {"a blank address", 16, "", ""},
+      {"a record's own tab", 14, "", ""},
+      {"a tab in a group", 12, "", ""},
+      {"a split's pane", 13, "", ""},
+      {"an unknown folder", 11, "nope", ""},
+      {"a bookmark as the folder", 11, "C", ""},
+      {"another Space's folder", 11, "Other", ""},
+      {"before a row of another folder", 11, "", "A"},
+      {"before an unknown row", 11, "", "nope"},
+  };
+  for (const Case& drop : cases) {
+    SCOPED_TRACE(drop.what);
+    TabDrop f;
+    EXPECT_FALSE(f.Drop(drop.tab, drop.parent, drop.before));
+    EXPECT_TRUE(f.store.calls.empty());
+    EXPECT_EQ(f.backend.CountCalls("tag "), 0);
+  }
+  TabDrop closed;
+  closed.store.usable = false;
+  EXPECT_FALSE(closed.Drop(11, "", ""));
+  EXPECT_TRUE(closed.store.calls.empty());
+  FakeTabBackend backend;
+  BookmarkActions none(&backend, nullptr, nullptr);
+  EXPECT_FALSE(none.MoveTabToBookmarks(At(), TabDrop::Tabs(), 11, "", ""));
+  EXPECT_TRUE(backend.calls.empty());
+}
+
+TEST(BookmarkActionsTest, ADroppedTabWhoseBookmarkFailsLeavesNoBookmark) {
+  const auto check = [](TabDrop& f, const Lines& writes, int marks) {
+    const std::vector<BookmarkNode> before = f.store.Tree("S");
+    EXPECT_FALSE(f.Drop(11, "One", "B"));
+    EXPECT_EQ(f.store.calls, writes);
+    EXPECT_EQ(f.store.Tree("S"), before);
+    EXPECT_EQ(f.backend.CountCalls("tag "), marks);
+    ASSERT_EQ(f.problems.size(), 1u);
+    // Neither the page's name nor its address.
+    EXPECT_EQ(f.problems[0].find("https"), std::string::npos);
+    EXPECT_EQ(f.problems[0].find('T'), std::string::npos);
+  };
+  const std::string create = "create S [One] https://t/ | T";
+  const std::string move = "move B1 [One] before B";
+  {
+    SCOPED_TRACE("the bookmark is refused");
+    TabDrop f;
+    f.store.fail_bookmarks = true;
+    check(f, {create}, 0);
+  }
+  {
+    SCOPED_TRACE("its place is refused");
+    TabDrop f;
+    f.store.fail_move = true;
+    check(f, {create, move, "delete B1"}, 0);
+  }
+  {
+    SCOPED_TRACE("the mark is refused");
+    TabDrop f;
+    f.backend.actions_succeed = false;
+    check(f, {create, move, "delete B1"}, 1);
+  }
+}
+
 }  // namespace
 }  // namespace phi_client

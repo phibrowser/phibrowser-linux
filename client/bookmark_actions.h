@@ -196,6 +196,21 @@ class BookmarkActions {
             const std::string& guid,
             const std::string& parent,
             const std::string& before);
+  // A tab row dropped in the section (Mac
+  // moveNormalTab(tabId:toBookmark:index:), BrowserState.swift:9137-9163): the
+  // tab `tab` of `tabs` becomes a bookmark in `parent` ("" = the top level),
+  // before its child `before` or, when that is "", after its last one, and
+  // stays open as that bookmark's tab. A page that has a bookmark already gets
+  // a second one, as on Mac. The bookmark is made first and the tab marked
+  // last; a step the store or the tab strip refuses takes the bookmark back.
+  // Nothing is done for a tab without an address, one that is a record's own
+  // already, one of a group or a split (no such row is dragged), or a place
+  // that is not in the tree. True when the bookmark was made.
+  bool MoveTabToBookmarks(const Where& where,
+                          const std::vector<TabItem>& tabs,
+                          int32_t tab,
+                          const std::string& parent,
+                          const std::string& before);
   // The editor's Save from its "New Folder..." page (Mac EditPinnedTabView.
   // swift:932-941, BookmarkModel+Sidebar.swift:490-496): a folder named
   // `folder_name` (trimmed) at the top level of this Space, then Edit() with

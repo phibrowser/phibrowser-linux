@@ -282,6 +282,10 @@ class PinnedBookmarksUi {
   // show; the window gets a pinned slice either way.
   void OnDropBetweenGridAndList(phi_framework::ShellId shell,
                                 const PageAction& action);
+  // tab_bookmark: a tab row dropped in the bookmark section. Nothing for a tab
+  // or a place the window does not show; no slice is then sent.
+  void OnTabDroppedOnBookmarks(phi_framework::ShellId shell,
+                               const PageAction& action);
   // Closes the open tabs of one cell's records, every pane of a pinned split
   // (Mac closeOpenPinnedTab, BrowserState.swift:1514-1523): the menu's Close
   // and a middle press. The records stay; nothing when none is open.

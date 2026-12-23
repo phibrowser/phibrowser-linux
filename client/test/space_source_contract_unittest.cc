@@ -2072,6 +2072,25 @@ TEST_P(SpaceSourceContractTest, AMovedBookmarkStandsBeforeTheRowNamed) {
   }
 }
 
+// A tab dropped before a folder's first row: made at the end, then moved; the
+// move finds the row the create has just answered.
+TEST_P(SpaceSourceContractTest, ANewBookmarkMovesBeforeAFoldersFirstRow) {
+  const std::string tree = "One(New A B) Two() C D";
+  {
+    auto source = Open();
+    BookmarkStore* marks = source->Bookmarks();
+    std::map<std::string, std::string> ids = SeedMoveTree(*marks);
+    const std::string made = marks->CreateBookmark(
+        "Default", "default-space", ids["One"], "https://n/", "New", nullptr);
+    ASSERT_FALSE(made.empty());
+    EXPECT_TRUE(marks->Move("Default", made, ids["One"], ids["A"]));
+    EXPECT_EQ(TreeOf(marks->Nodes("Default", "default-space")), tree);
+  }
+  auto again = Open();
+  EXPECT_EQ(TreeOf(again->Bookmarks()->Nodes("Default", "default-space")),
+            tree);
+}
+
 // What no drop asks for (Mac BookmarkSectionController.swift:131-158; an
 // unknown folder: DataCoreBookmarkStore.swift:319-320): false, and the tree
 // stays.

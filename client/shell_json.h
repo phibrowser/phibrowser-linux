@@ -253,6 +253,8 @@ enum class PageActionKind {
   kTabMove,
   // id, before_guid: a tab row dragged into the pinned grid.
   kTabPin,
+  // id, parent, before_guid, first: a tab row dropped in the bookmark section.
+  kTabBookmark,
   // space_id, before_space_id: a Space dragged to another place in the strip.
   kSpaceMove,
   // extension, target, after: a pinned extension's icon dragged to another
@@ -263,17 +265,21 @@ enum class PageActionKind {
 struct PageAction {
   PageActionKind kind = PageActionKind::kTabNew;
   int32_t id = 0;      // kTabSelect, kTabClose, kTabSetMuted, kTabMove,
-                       // kTabPin.
+                       // kTabPin, kTabBookmark.
   bool muted = false;  // kTabSetMuted.
   // kTabMove, kPinUnpin: the tab that `id`, or what `guid`'s cell becomes, is
   // to stand before, 0 for after the last tab of the list.
   int32_t before = 0;
   // kPinMove, kTabPin: the record whose cell `guid`'s, or the new one, is to
-  // stand before, "" for after the last cell. kBmMove: the row of `parent` that
-  // `guid` is to stand before, "" for after its last one.
+  // stand before, "" for after the last cell. kBmMove, kTabBookmark: the row of
+  // `parent` that `guid`, or the new bookmark, is to stand before, "" for after
+  // its last one.
   std::string before_guid;
-  // kBmMove: the folder `guid` goes into, "" for the top level.
+  // kBmMove, kTabBookmark: the folder `guid`, or the new bookmark, goes into,
+  // "" for the top level.
   std::string parent;
+  // kTabBookmark: before every row of `parent` (`before_guid` is then "").
+  bool first = false;
   // kTabDoubleClick: the modifier keys held (all four are always sent).
   bool ctrl = false;
   bool shift = false;

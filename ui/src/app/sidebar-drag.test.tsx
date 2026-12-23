@@ -382,9 +382,9 @@ describe('a pinned cell dragged over the tab list', () => {
 });
 
 /*
- * The bookmark section takes its own rows only, and only it takes them: a tab
- * row or a pinned cell dropped in it, and a bookmark dropped in the list or in
- * the grid, do nothing.
+ * The bookmark section takes its own rows and tab rows, and only it takes a
+ * bookmark: a pinned cell dropped in it, and a bookmark dropped in the list or
+ * in the grid, do nothing.
  */
 describe('a drag between the bookmark section and the others', () => {
   const bookmark = (guid: string) => ({
@@ -423,9 +423,22 @@ describe('a drag between the bookmark section and the others', () => {
   const ON_X: Point = [100, 340];
   const ON_TAB: Point = [100, 480];
 
-  it.each(['tab', 'pin'])('takes no %s', (kind) => {
+  it('takes a tab, as a bookmark and not as a tab of the list', () => {
+    const { row, mark, line, shown, bridge, send, start } = withBookmarks();
+    const data = start(row(2));
+    send('dragOver', row(1), [100, 440], data);
+    expect(line()).not.toBeNull();
+    expect(send('dragOver', mark('X'), ON_X, data)).toBe(false);
+    expect(line()).toBeNull();
+    expect(shown()).toBe(1);
+    send('drop', mark('X'), ON_X, data);
+    expect(bridge.sent).toEqual([{ type: 'tab_bookmark', id: 2, parent: '', before_guid: 'X' }]);
+    expect(shown()).toBe(0);
+  });
+
+  it('takes no pinned cell', () => {
     const { row, cell, mark, line, shown, bridge, send, start } = withBookmarks();
-    const data = start(kind === 'tab' ? row(2) : cell('B'));
+    const data = start(cell('B'));
     send('dragOver', row(1), [100, 440], data);
     expect(line()).not.toBeNull();
     expect(send('dragOver', mark('X'), ON_X, data)).toBe(false);

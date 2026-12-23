@@ -957,6 +957,7 @@ TEST(ShellJsonTest, SaysWhichPageActionsAreTheUsersAct) {
       PageActionKind::kTabRemoveFromSplit,
       PageActionKind::kTabMove,
       PageActionKind::kTabPin,
+      PageActionKind::kTabBookmark,
       PageActionKind::kSpaceMove,
       PageActionKind::kExtensionMove,
   };
@@ -1241,6 +1242,47 @@ TEST_F(PageActionTest, TabPinCarriesTheTabAndTheRecordItGoesBefore) {
   ExpectRejected(R"({"v":1,"type":"tab_pin","id":101})");
   ExpectRejected(R"({"v":1,"type":"tab_pin","id":101,"before_guid":3})");
   ExpectRejected(R"({"v":1,"type":"tab_pin","id":101,"before":102})");
+}
+
+// A tab row dropped in the bookmark section: the folder and the row of it that
+// the new bookmark is to stand before, or `first` for before all of them.
+TEST_F(PageActionTest, TabBookmarkCarriesTheTabAndItsPlace) {
+  ASSERT_TRUE(Parse(
+      R"({"v":1,"type":"tab_bookmark","id":101,"parent":"F-1","before_guid":"B-2"})"));
+  EXPECT_EQ(PageActionKind::kTabBookmark, action_.kind);
+  EXPECT_EQ(101, action_.id);
+  EXPECT_EQ("F-1", action_.parent);
+  EXPECT_EQ("B-2", action_.before_guid);
+  EXPECT_FALSE(action_.first);
+  ASSERT_TRUE(Parse(
+      R"({"v":1,"type":"tab_bookmark","id":101,"parent":"","before_guid":""})"));
+  EXPECT_EQ("", action_.parent);
+  EXPECT_EQ("", action_.before_guid);
+  EXPECT_FALSE(action_.first);
+  ASSERT_TRUE(Parse(
+      R"({"v":1,"type":"tab_bookmark","id":101,"parent":"F-1","before_guid":"","first":true})"));
+  EXPECT_EQ("F-1", action_.parent);
+  EXPECT_TRUE(action_.first);
+  ASSERT_TRUE(Parse(
+      R"({"v":1,"type":"tab_bookmark","id":101,"parent":"F-1","before_guid":"B-2","first":false})"));
+  EXPECT_EQ("B-2", action_.before_guid);
+  EXPECT_FALSE(action_.first);
+}
+
+TEST_F(PageActionTest, TabBookmarkNeedsTheTabAndOnePlace) {
+  for (const char* members :
+       {R"("parent":"F-1","before_guid":"B-2")",
+        R"("id":"101","parent":"F-1","before_guid":"B-2")",
+        R"("id":101,"before_guid":"B-2")",
+        R"("id":101,"parent":3,"before_guid":"B-2")",
+        R"("id":101,"parent":"F-1")",
+        R"("id":101,"parent":"F-1","before_guid":3)",
+        R"("id":101,"parent":"F-1","first":true)",
+        // Two places.
+        R"("id":101,"parent":"F-1","before_guid":"B-2","first":true)"}) {
+    ExpectRejected(std::string(R"({"v":1,"type":"tab_bookmark",)") + members +
+                   "}");
+  }
 }
 
 TEST_F(PageActionTest, PinUnpinCarriesTheRecordAndTheTabItGoesBefore) {

@@ -46,7 +46,7 @@ const into = (parent: string) => ({ kind: 'into', parent, before: '', moves: tru
 
 type Case = readonly [y: number, slot: ReturnType<typeof line> | ReturnType<typeof into> | null];
 
-function check(source: string, cases: readonly Case[], layout = LAYOUT) {
+function check(source: string | null, cases: readonly Case[], layout = LAYOUT) {
   for (const [y, slot] of cases) {
     expect([y, bookmarkSlot(layout, y, source)]).toEqual([y, slot]);
   }
@@ -143,6 +143,30 @@ describe('where a dragged bookmark row lands', () => {
       [170, line('F', 'H', 180, 2, false)],
       [337, into('C')],
     ]);
+  });
+
+  it('has no own place and no own subtree for what comes from outside', () => {
+    check(null, [
+      [10, line('', 'A', 36, 1, true)],
+      [50, line('', 'A', 36, 1, true)],
+      [60, line('', 'F', 72, 1, true)],
+      [75, line('', 'F', 72, 1, true)],
+      [95, line('F', 'F1', 108, 2, true)],
+      [120, line('F', 'F1', 108, 2, true)],
+      [157, into('G')],
+      [240, line('H', '', 252, 3, true)],
+      [270, line('E', '', 288, 3, true)],
+      [337, into('C')],
+      [350, line('', 'D', 360, 1, true)],
+      [362, line('', 'D', 360, 1, true)],
+      [390, line('', '', 396, 1, true)],
+      [400, line('', '', 396, 1, true)],
+      [415, null],
+      [430, null],
+      [-5, null],
+    ]);
+    // A folded section lists no row.
+    check(null, [[10, null]], { ...LAYOUT, rows: [] });
   });
 
   it('lands nowhere when the dragged row is not listed', () => {

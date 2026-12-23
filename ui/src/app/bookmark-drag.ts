@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
 /*
- * Where a row dragged in the bookmark section lands. The rows are the tree in
+ * Where a row dragged over the bookmark section lands. The rows are the tree in
  * its order, the rows of a closed folder left out, so a row's parent, its next
  * sibling and its subtree follow from the order and the levels.
  */
@@ -102,7 +102,9 @@ const holds = (span: Span | null, y: number) => span !== null && span.top <= y &
 
 /**
  * Where the row `source` lands with the pointer at `y`, or null where it
- * cannot. The header is the first place of the top level
+ * cannot. With `source` null what is dragged comes from outside the section (a
+ * tab row): it has no place or subtree of its own, so every slot moves it. The
+ * header is the first place of the top level
  * (SidebarTabListViewController.swift:4781-4784), the upper half of the divider
  * its end; the lower half is the tab list's (:3386-3390). Nothing goes into
  * itself or its own subtree (BookmarkSectionController.swift:131-158). The
@@ -112,10 +114,10 @@ const holds = (span: Span | null, y: number) => span !== null && span.top <= y &
 export function bookmarkSlot(
   layout: BookmarkLayout,
   y: number,
-  source: string,
+  source: string | null,
 ): BookmarkSlot | null {
   const { header, rows, divider } = layout;
-  const from = rows.findIndex((row) => row.guid === source);
+  const from = source === null ? null : rows.findIndex((row) => row.guid === source);
   const first = rows[0];
   const last = rows[rows.length - 1];
   if (from === -1 || !first || !last) return null;
@@ -127,10 +129,11 @@ export function bookmarkSlot(
     slot = line('', '', last.bottom, 1);
   } else {
     const over = rows.findIndex((row) => holds(row, y));
-    if (over > from && over < subtreeEnd(rows, from)) return null;
+    if (from !== null && over > from && over < subtreeEnd(rows, from)) return null;
     slot = slotOver(rows, over, y);
   }
-  if (!slot || slot.parent === source) return null;
+  if (from === null || !slot) return slot;
+  if (slot.parent === source) return null;
   const own =
     slot.kind === 'line' &&
     slot.parent === parentOf(rows, from) &&

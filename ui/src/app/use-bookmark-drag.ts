@@ -7,12 +7,11 @@ import { bookmarkSlot, type BookmarkLayout, type BookmarkSlot } from './bookmark
 import {
   dragOf,
   endSidebarDrag,
-  isOver,
   onSidebarDragEnd,
   sidebarDrag,
   startSidebarDrag,
 } from './sidebar-drag';
-import { insideList, span } from './use-tab-drag';
+import { insideList, isOverBookmarks, span } from './use-tab-drag';
 
 /** The divider under the section, a sibling of it in the tab list. */
 function dividerOf(section: Element): Element | null {
@@ -37,13 +36,14 @@ function measure(section: Element): BookmarkLayout {
 }
 
 /**
- * The bookmark section as the source and the target of a bookmark row's drag
- * (HTML5 drag and drop); `rows` are the rows drawn, undefined for no section or
- * a folded one. Returns the ref for the section's element, where to draw the
- * drop line in it (null for none) with the level it is indented to, and the
+ * The bookmark section as the source and the target of a bookmark row's drag and
+ * as the target of a tab row's (HTML5 drag and drop); `rows` are the rows drawn,
+ * undefined for no section or a folded one. Returns the ref for the section's
+ * element, where to draw the drop line in it (null for none) with the level it is indented to, and the
  * closed folder the drop would go into. Only the section's own drop acts, by one
- * `bm_move`; the rows move with the client's next slice. No folder opens while
- * the pointer rests on it (Mac SidebarTabListViewController.swift:4292-4301).
+ * `bm_move` or, for a tab, one `tab_bookmark`; the rows change with the client's
+ * next slice. No folder opens while the pointer rests on it (Mac
+ * SidebarTabListViewController.swift:4292-4301).
  */
 export function useBookmarkDrag(
   client: ClientStore,
@@ -104,16 +104,16 @@ export function useBookmarkDrag(
     };
     const onOver = (event: DragEvent) => {
       const dragged = dragOf(event);
-      if (dragged?.kind !== 'bookmark' || !event.dataTransfer) return;
-      const divider = dividerOf(section);
-      if (!isOver(section, event) && !(divider && isOver(divider, event))) {
-        show(null); // Over the tab rows, which take no bookmark.
+      if (!dragged || dragged.kind === 'pin' || !event.dataTransfer) return;
+      if (!isOverBookmarks(list, event)) {
+        show(null); // Over the tab rows, which are the list's.
         return;
       }
       // Accepted also where nothing lands: use-tab-drag.ts says why.
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
-      show(bookmarkSlot(measure(section), event.clientY, dragged.guid));
+      const source = dragged.kind === 'bookmark' ? dragged.guid : null;
+      show(bookmarkSlot(measure(section), event.clientY, source));
     };
     // Fired between the list's own children too.
     const onLeave = (event: DragEvent) => {
@@ -121,14 +121,29 @@ export function useBookmarkDrag(
     };
     const onDrop = (event: DragEvent) => {
       const dragged = dragOf(event);
-      if (dragged?.kind !== 'bookmark') return;
+      if (!dragged || dragged.kind === 'pin') return;
+      // A tab dropped among the tab rows is the list's (use-tab-drag.ts).
+      if (dragged.kind === 'tab' && !isOverBookmarks(list, event)) return;
       event.preventDefault();
       if (!slot.current?.moves) {
         endSidebarDrag();
         return;
       }
-      const { parent, before } = slot.current;
-      client.send({ type: 'bm_move', guid: dragged.guid, parent, before_guid: before });
+      const { kind, parent, before } = slot.current;
+      if (dragged.kind === 'bookmark') {
+        client.send({ type: 'bm_move', guid: dragged.guid, parent, before_guid: before });
+      } else {
+        // Mac: a tab dropped on a closed folder is its first row, where a
+        // bookmark is its last (BookmarkSectionController.swift:183,
+        // BookmarkModel.swift:909-918).
+        client.send({
+          type: 'tab_bookmark',
+          id: dragged.id,
+          parent,
+          before_guid: before,
+          ...(kind === 'into' && { first: true }),
+        });
+      }
       endSidebarDrag('bookmarks');
     };
     const onEnd = () => {

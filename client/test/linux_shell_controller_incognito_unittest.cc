@@ -383,6 +383,22 @@ TEST_F(IncognitoWindowTest, ABookmarkMoveFromItDoesNothing) {
   EXPECT_EQ(source_.bookmarks.calls.size(), calls);
 }
 
+// A tab becomes no bookmark there (Mac SidebarTabListViewController.swift:
+// 1911-1917): the window drops the request, and it has no section either.
+TEST_F(IncognitoWindowTest, ATabDroppedOnBookmarksFromItDoesNothing) {
+  BookmarkNode mark;
+  mark.guid = "a";
+  mark.url = "https://a/";
+  source_.bookmarks.Tree("default-space") = {mark};
+  Start();
+  const ShellId incognito = Incognito(300);
+  const size_t calls = source_.bookmarks.calls.size();
+  Page(incognito,
+       R"({"v":1,"type":"tab_bookmark","id":1,"parent":"","before_guid":"a"})");
+  EXPECT_EQ(source_.bookmarks.calls.size(), calls);
+  EXPECT_EQ(tabs_.CountCalls("tag "), 0);
+}
+
 TEST_F(IncognitoWindowTest, ItsTabMenuHasNoPinBookmarkOrSpaceRows) {
   Start();
   const ShellId incognito = Incognito(300);

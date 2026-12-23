@@ -156,6 +156,13 @@ class BookmarkTest : public testing::Test {
     }
     return count;
   }
+  // The framework tells what the strip of `window` holds now.
+  void ReportTabs(int64_t window) {
+    const TabsSnapshot now = tabs_.windows[window];
+    controller_.OnWindowChanged(ViewOf(window, now).view,
+                                phi_framework::WindowChangeReason::kTabs);
+    host_.RunTasks();
+  }
   std::string LastPage(ShellId shell, const std::string& needle) {
     for (size_t i = host_.posts.size(); i-- > 0;) {
       if (host_.posts[i].shell == shell &&
@@ -461,6 +468,223 @@ TEST_F(BookmarkTest, AMoveTheStoreRefusesLeavesTheSection) {
   Page(shell, BmMove("b", "", "a"));
   EXPECT_EQ(source_.bookmarks.calls,
             (std::vector<std::string>{"move b [] before a"}));
+  EXPECT_EQ(PostsWith(shell, "\"bookmarks\""), told);
+}
+
+std::string TabBookmark(int tab,
+                        const std::string& parent,
+                        const std::string& before,
+                        bool first = false) {
+  return R"({"v":1,"type":"tab_bookmark","id":)" + std::to_string(tab) +
+         R"(,"parent":")" + parent + R"(","before_guid":")" + before + "\"" +
+         (first ? R"(,"first":true)" : "") + "}";
+}
+
+// A tab row dropped in the section (Mac BrowserState.swift:9137-9163): with the
+// framework's report of the tab's mark, which comes in a task of its own, the
+// new row has the tab as its own and the tab list of its Browser is without it.
+// The Space's other windows get a row that is not open there.
+TEST_F(BookmarkTest, ADroppedTabIsARowAndNoLongerATabRow) {
+  source_.bookmarks.Tree("default-space") = {
+      Mark("a", "", "https://a/"), Folder("f", ""),
+      Mark("b", "f", "https://b/"), Mark("c", "", "https://c/")};
+  source_.bookmarks.Tree("s2") = {Mark("z", "", "https://z/")};
+  source_.bookmarks.expanded = {"f"};
+  const ShellId first = Start();
+  const ShellId second = SecondWindow(101);
+  const ShellId other = SecondWindow(102);
+  Visit(other, "s2", 200);
+  source_.bookmarks.calls.clear();
+  tabs_.calls.clear();
+  const size_t told = PostsWith(other, "\"bookmarks\"");
+  Page(first, TabBookmark(3, "", "a"));
+  EXPECT_EQ(
+      source_.bookmarks.calls,
+      (std::vector<std::string>{"create default-space [] https://t3/ | T3",
+                                "move B1 [] before a"}));
+  EXPECT_EQ(tabs_.CountCalls("tag "), 1);
+  EXPECT_EQ(tabs_.CountCalls("tag 100 3 B1"), 1);
+  ReportTabs(100);
+  const std::vector<std::string> rows = {"B1", "a", "f", "b", "c"};
+  const std::string state = LastPage(first, "\"bookmarks\"");
+  EXPECT_EQ(RowsOf(state), rows);
+  EXPECT_NE(state.find("\"tab\":3,"), std::string::npos) << state;
+  const std::string list = LastPage(first, "\"tabs\"");
+  EXPECT_NE(list.find("\"id\":2,"), std::string::npos) << list;
+  EXPECT_EQ(list.find("\"id\":3,"), std::string::npos) << list;
+  const std::string there = LastPage(second, "\"bookmarks\"");
+  EXPECT_EQ(RowsOf(there), rows);
+  EXPECT_EQ(there.find("\"tab\":3,"), std::string::npos) << there;
+  EXPECT_EQ(PostsWith(other, "\"bookmarks\""), told);
+}
+
+TEST_F(BookmarkTest, ADroppedTabGoesWhereTheSectionShowedIt) {
+  source_.bookmarks.Tree("default-space") = {Folder("f", ""),
+                                             Mark("b", "f", "https://b/"),
+                                             Mark("c", "", "https://c/")};
+  source_.bookmarks.expanded = {"f"};
+  const ShellId shell = Start();
+  const auto rows = [&] { return RowsOf(LastPage(shell, "\"bookmarks\"")); };
+  Page(shell, TabBookmark(2, "f", "b"));
+  EXPECT_EQ(rows(), (std::vector<std::string>{"f", "B1", "b", "c"}));
+  Page(shell, TabBookmark(3, "f", ""));
+  EXPECT_EQ(rows(), (std::vector<std::string>{"f", "B1", "b", "B2", "c"}));
+  Page(shell, TabBookmark(1, "", ""));
+  EXPECT_EQ(rows(),
+            (std::vector<std::string>{"f", "B1", "b", "B2", "c", "B3"}));
+}
+
+// Dropped on a closed folder a tab is its first row (Mac
+// BookmarkSectionController.swift:183; a bookmark goes last), and the folder
+// stays closed.
+TEST_F(BookmarkTest, ADroppedTabIsTheFirstRowOfAClosedFolder) {
+  source_.bookmarks.Tree("default-space") = {
+      Folder("k", ""), Mark("k1", "k", "https://k1/"),
+      Mark("k2", "k", "https://k2/"), Folder("empty", ""),
+      Mark("d", "", "https://d/")};
+  const ShellId shell = Start();
+  Page(shell, TabBookmark(3, "k", "", true));
+  EXPECT_EQ(
+      source_.bookmarks.calls,
+      (std::vector<std::string>{"create default-space [k] https://t3/ | T3",
+                                "move B1 [k] before k1"}));
+  ReportTabs(100);
+  EXPECT_EQ(RowsOf(LastPage(shell, "\"bookmarks\"")),
+            (std::vector<std::string>{"k", "empty", "d"}));
+  EXPECT_EQ(LastPage(shell, "\"tabs\"").find("\"id\":3,"), std::string::npos);
+  source_.bookmarks.calls.clear();
+  Page(shell, TabBookmark(2, "empty", "", true));
+  EXPECT_EQ(source_.bookmarks.calls,
+            (std::vector<std::string>{
+                "create default-space [empty] https://two/ | T2"}));
+  // Without `first` the place is the folder's end, open or closed.
+  source_.bookmarks.calls.clear();
+  Page(shell, TabBookmark(1, "k", ""));
+  EXPECT_EQ(
+      source_.bookmarks.calls,
+      (std::vector<std::string>{"create default-space [k] https://t1/ | T1"}));
+}
+
+TEST_F(BookmarkTest, TheActiveTabStaysActiveAsTheRow) {
+  source_.bookmarks.Tree("default-space") = {Mark("a", "", "https://a/")};
+  const ShellId shell = Start();
+  tabs_.calls.clear();
+  Page(shell, TabBookmark(1, "", ""));
+  ReportTabs(100);
+  const std::string state = LastPage(shell, "\"bookmarks\"");
+  EXPECT_EQ(RowsOf(state), (std::vector<std::string>{"a", "B1"}));
+  EXPECT_NE(state.find("\"active\":true"), std::string::npos) << state;
+  EXPECT_EQ(tabs_.CountCalls("activate"), 0);
+}
+
+// The page sees the result only: nothing is sent while the bookmark is made,
+// placed and its tab marked, then one slice.
+TEST_F(BookmarkTest, ADroppedTabIsToldOnceWhenItIsDone) {
+  source_.bookmarks.Tree("default-space") = {Mark("a", "", "https://a/")};
+  const ShellId shell = Start();
+  const size_t told = PostsWith(shell, "\"bookmarks\"");
+  const size_t posts = host_.posts.size();
+  int marked = 0;
+  tabs_.on_call = [&](const std::string& call) {
+    if (call == "tag 100 3 B1") {
+      ++marked;
+      EXPECT_EQ(source_.bookmarks.calls.size(), 2u);
+      EXPECT_EQ(host_.posts.size(), posts);
+    }
+  };
+  Page(shell, TabBookmark(3, "", "a"));
+  EXPECT_EQ(marked, 1);
+  EXPECT_EQ(PostsWith(shell, "\"bookmarks\""), told + 1);
+}
+
+TEST_F(BookmarkTest, ADroppedTabThatNamesNoTabOrPlaceDoesNothing) {
+  source_.bookmarks.Tree("default-space") = {
+      Folder("open", ""),     Mark("a", "open", "https://a/"),
+      Folder("shut", ""),     Mark("hidden", "shut", "https://h/"),
+      Folder("deep", "shut"), Mark("b", "", "https://b/")};
+  source_.bookmarks.Tree("s2") = {Folder("z", "")};
+  source_.bookmarks.expanded = {"open"};
+  PinRecord pin;
+  pin.guid = "P1";
+  pin.url = "https://p/";
+  source_.pins.records = {pin};
+  TabsSnapshot& strip = tabs_.windows[100] = ThreeTabs();
+  for (const auto& [id, url] :
+       std::vector<std::pair<int32_t, std::string>>{{4, "https://a/"},
+                                                    {5, "https://p/"},
+                                                    {6, "https://g/"},
+                                                    {7, "https://s/"},
+                                                    {8, ""}}) {
+    TabItem tab;
+    tab.id = id;
+    tab.url = url;
+    strip.items.push_back(tab);
+  }
+  strip.items[3].tag = "a";
+  strip.items[4].tag = "P1";
+  strip.items[5].group_id = "g1";
+  strip.items[6].split_id = "s1";
+  const ShellId shell = Start();
+  source_.bookmarks.calls.clear();
+  const size_t told = PostsWith(shell, "\"bookmarks\"");
+  const std::string drops[] = {
+      TabBookmark(99, "", ""),           // No tab.
+      TabBookmark(4, "", ""),            // A bookmark's tab.
+      TabBookmark(5, "", ""),            // A pinned tab.
+      TabBookmark(6, "", ""),            // In a group.
+      TabBookmark(7, "", ""),            // A split's pane.
+      TabBookmark(8, "", ""),            // No address.
+      TabBookmark(3, "nope", ""),        // No folder.
+      TabBookmark(3, "b", ""),           // A bookmark.
+      TabBookmark(3, "deep", ""),        // Not listed: in a closed folder.
+      TabBookmark(3, "z", "", true),     // Another Space's.
+      TabBookmark(3, "", "a"),           // A row of another folder.
+      TabBookmark(3, "shut", "hidden"),  // Not listed.
+      TabBookmark(3, "", "nope"),        // No row.
+  };
+  for (const std::string& drop : drops) {
+    SCOPED_TRACE(drop);
+    Page(shell, drop);
+    EXPECT_TRUE(source_.bookmarks.calls.empty());
+    EXPECT_EQ(tabs_.CountCalls("tag 100"), 0);
+    source_.bookmarks.calls.clear();
+  }
+  EXPECT_EQ(PostsWith(shell, "\"bookmarks\""), told);
+}
+
+TEST_F(BookmarkTest, ASectionThatIsNotShownTakesNoTab) {
+  const ShellId shell = Start();
+  Page(shell, TabBookmark(3, "", ""));
+  EXPECT_TRUE(source_.bookmarks.calls.empty());
+  EXPECT_EQ(tabs_.CountCalls("tag "), 0);
+}
+
+// Its rows are not listed: nothing there is a place for a drop.
+TEST_F(BookmarkTest, AFoldedSectionTakesNoTab) {
+  source_.bookmarks.Tree("default-space") = {Mark("a", "", "https://a/")};
+  source_.bookmarks.collapsed = {"default-space"};
+  const ShellId shell = Start();
+  Page(shell, TabBookmark(3, "", ""));
+  Page(shell, TabBookmark(3, "", "", true));
+  EXPECT_TRUE(source_.bookmarks.calls.empty());
+  EXPECT_EQ(tabs_.CountCalls("tag "), 0);
+}
+
+// The store refused: the tab stays in the list and nothing is sent.
+TEST_F(BookmarkTest, ADroppedTabTheStoreRefusesStaysATab) {
+  source_.bookmarks.Tree("default-space") = {Mark("a", "", "https://a/")};
+  const ShellId shell = Start();
+  const size_t told = PostsWith(shell, "\"bookmarks\"");
+  source_.bookmarks.fail_bookmarks = true;
+  Page(shell, TabBookmark(3, "", "a"));
+  EXPECT_EQ(
+      source_.bookmarks.calls,
+      (std::vector<std::string>{"create default-space [] https://t3/ | T3"}));
+  source_.bookmarks.fail_bookmarks = false;
+  source_.bookmarks.fail_move = true;
+  Page(shell, TabBookmark(3, "", "a"));
+  EXPECT_EQ(source_.bookmarks.Tree("default-space").size(), 1u);
+  EXPECT_EQ(tabs_.CountCalls("tag "), 0);
   EXPECT_EQ(PostsWith(shell, "\"bookmarks\""), told);
 }
 

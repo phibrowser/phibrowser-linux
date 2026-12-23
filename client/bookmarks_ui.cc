@@ -9,6 +9,7 @@
 
 #include "client/pinned_bookmarks_ui.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -18,6 +19,7 @@
 #include <vector>
 #include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
 #include "client/bookmark_actions.h"
+#include "client/bookmark_store.h"
 #include "client/bookmark_tabs.h"
 #include "client/i18n.h"
 #include "client/menu_specs.h"
@@ -88,6 +90,10 @@ void PinnedBookmarksUi::OnBookmarkAction(phi_framework::ShellId shell,
     }
     return;
   }
+  if (action.kind == PageActionKind::kTabBookmark) {
+    OnTabDroppedOnBookmarks(shell, action);
+    return;
+  }
   // Only a row of the section the page was last told of.
   if (!FindRow(state->bookmarks, action.guid) ||
       (action.kind == PageActionKind::kBmMove &&
@@ -118,6 +124,34 @@ void PinnedBookmarksUi::OnBookmarkAction(phi_framework::ShellId shell,
       break;
     default:
       break;
+  }
+}
+
+void PinnedBookmarksUi::OnTabDroppedOnBookmarks(phi_framework::ShellId shell,
+                                                const PageAction& action) {
+  const PinnedActions::Where where = WhereOf(shell);
+  const BookmarkSection& section = Find(shell)->bookmarks;
+  const std::vector<TabItem> normal = host_.NormalTabs(shell);
+  // Only a tab and a place the page was last told of: a folded section lists no
+  // row, not even a top level to drop at.
+  if (where.instance == 0 || !section.shown || !section.expanded ||
+      std::ranges::find(normal, action.id, &TabItem::id) == normal.end() ||
+      !IsPlaceOf(section, action.parent, action.before_guid)) {
+    return;
+  }
+  std::string before = action.before_guid;
+  if (action.first) {
+    // The folder may be a closed one, whose rows only the store has.
+    const std::vector<BookmarkNode> nodes = bookmarks_->Nodes(where);
+    const auto child =
+        std::ranges::find(nodes, action.parent, &BookmarkNode::parent);
+    if (child != nodes.end()) {
+      before = child->guid;
+    }
+  }
+  if (bookmarks_->MoveTabToBookmarks(where, host_.RawTabs(shell), action.id,
+                                     action.parent, before)) {
+    host_.RefreshAllTabs();
   }
 }
 

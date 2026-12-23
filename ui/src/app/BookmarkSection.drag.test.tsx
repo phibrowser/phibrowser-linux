@@ -66,16 +66,18 @@ const D = mark('D');
 const ROWS = [A, F, F1, S, C, D];
 const SECTION_TOP = 100;
 
-function setup(items: readonly BookmarkRowState[] = ROWS) {
+/** `together`: the section is there as the list is first drawn, not later. */
+function setup(items: readonly BookmarkRowState[] = ROWS, together = false) {
   const utils = makeClient();
-  const { container } = render(<TabList client={utils.client} />);
   const show = (rows: readonly BookmarkRowState[]) => {
     utils.emit({
       bookmarks: { shown: true, title: 'Work', expanded: true, items: rows },
       tabs: { items: [makeTab(1), makeTab(2)] },
     });
   };
-  show(items);
+  if (together) show(items);
+  const { container } = render(<TabList client={utils.client} />);
+  if (!together) show(items);
   const list = container.querySelector<HTMLElement>('.tab-list')!;
   const layout = () => {
     let top = SECTION_TOP;
@@ -411,5 +413,149 @@ describe('a folder and a drag', () => {
     expect(bridge.sent.filter((message) => message.type === 'bm_click')).toEqual([
       { type: 'bm_click', guid: 'D' },
     ]);
+  });
+});
+
+/*
+ * The section and the tab list both listen on the list's element, the one first
+ * whose effect ran first: the section's when both are drawn at once, the list's
+ * when the section comes later. A drop is one of theirs in either order.
+ */
+describe.each([
+  ['the section listens first', true],
+  ['the list listens first', false],
+])('a tab row dragged over the section (%s)', (_order, together) => {
+  const listLine = (list: Element) => list.querySelector('.tab-drop-line');
+
+  it('is accepted, with the line or the folder a bookmark would show', () => {
+    const { list, row, tab, line, targets } = setup(ROWS, together);
+    const { data } = start(tab(2));
+    for (const type of ['dragEnter', 'dragOver'] as const) {
+      data.dropEffect = 'none';
+      expect(drag(type, row('F1'), 212, data)).toBe(false);
+      expect(data.dropEffect).toBe('move');
+      expect(line()).toEqual(['107px', '2']);
+      expect(listLine(list)).toBeNull();
+    }
+    drag('dragOver', row('C'), 293, data);
+    expect(line()).toBeNull();
+    expect(targets()).toEqual(['C']);
+    drag('dragOver', list.querySelector('.bm-divider')!, 358, data);
+    expect(line()).toEqual(['251px', '1']);
+    expect(targets()).toEqual([]);
+    expect(listLine(list)).toBeNull();
+  });
+
+  it.each([
+    ['between two top-level rows', 'A', 160, { parent: '', before_guid: 'F' }],
+    ['before a row of an open folder', 'F1', 212, { parent: 'F', before_guid: 'F1' }],
+    ['at the end of an open folder', 'F1', 230, { parent: 'F', before_guid: '' }],
+    ['first in a closed folder', 'C', 293, { parent: 'C', before_guid: '', first: true }],
+    ['at the end of the top level', 'D', 345, { parent: '', before_guid: '' }],
+  ])('drops as one bookmark: %s', (_what, over, y, place) => {
+    const { bridge, list, row, tab, line, targets } = setup(ROWS, together);
+    const { data } = start(tab(2));
+    drag('dragOver', row(over), y, data);
+    bridge.sent.length = 0;
+    expect(drag('drop', row(over), y, data)).toBe(false);
+    fireEvent.dragEnd(tab(2), { dataTransfer: data });
+    expect(bridge.sent).toEqual([{ type: 'tab_bookmark', id: 2, ...place }]);
+    expect(line()).toBeNull();
+    expect(targets()).toEqual([]);
+    expect(sidebarDrag()).toBeNull();
+    // No preview: the row and the tab list are the client's.
+    expect(tab(2)).not.toBeNull();
+    expect(list.querySelectorAll('.bm-row')).toHaveLength(ROWS.length);
+  });
+
+  it('drops at the end of the top level on the upper half of the divider only', () => {
+    const { bridge, list, tab, line } = setup(ROWS, together);
+    const divider = list.querySelector('.bm-divider')!;
+    for (const [y, sent] of [
+      [358, [{ type: 'tab_bookmark', id: 2, parent: '', before_guid: '' }]],
+      [375, []],
+    ] as const) {
+      const { data } = start(tab(2));
+      drag('dragOver', divider, y, data);
+      expect(line() !== null).toBe(sent.length > 0);
+      bridge.sent.length = 0;
+      drag('drop', divider, y, data);
+      expect(bridge.sent).toEqual(sent);
+      expect(line()).toBeNull();
+      expect(sidebarDrag()).toBeNull();
+    }
+  });
+
+  it("is the list's again below the section", () => {
+    const { bridge, list, row, tab, line } = setup(ROWS, together);
+    const { data } = start(tab(1));
+    drag('dragOver', row('A'), 140, data);
+    drag('dragOver', tab(2), 440, data);
+    expect(line()).toBeNull();
+    expect(listLine(list)).not.toBeNull();
+    bridge.sent.length = 0;
+    drag('drop', tab(2), 440, data);
+    expect(bridge.sent).toEqual([{ type: 'tab_move', id: 1, before: 0 }]);
+    expect(sidebarDrag()).toBeNull();
+  });
+
+  it('shows and sends nothing over a folded section', () => {
+    const { bridge, emit, list, layout, tab, line, targets } = setup(ROWS, together);
+    emit({ bookmarks: { shown: true, title: 'Work', expanded: false, items: [] } });
+    layout();
+    const header = list.querySelector('.bm-header')!;
+    const { data } = start(tab(2));
+    for (const y of [104, 130]) {
+      expect(drag('dragOver', header, y, data)).toBe(false);
+      expect(line()).toBeNull();
+      expect(targets()).toEqual([]);
+    }
+    bridge.sent.length = 0;
+    drag('drop', header, 130, data);
+    expect(bridge.sent).toEqual([]);
+    expect(sidebarDrag()).toBeNull();
+  });
+
+  it.each(['leaving the list', 'an end without a drop', 'its tab closing'])(
+    'shows nothing more after %s',
+    (what) => {
+      const { bridge, emit, list, row, tab, line, targets } = setup(ROWS, together);
+      for (const [over, y] of [
+        ['A', 140],
+        ['C', 293],
+      ] as const) {
+        const { data } = start(tab(2));
+        drag('dragOver', row(over), y, data);
+        expect([line() !== null, targets().length]).toEqual(over === 'A' ? [true, 0] : [false, 1]);
+        bridge.sent.length = 0;
+        if (what === 'leaving the list') {
+          drag('dragLeave', list, 700, data);
+        } else if (what === 'an end without a drop') {
+          fireEvent.dragEnd(tab(2), { dataTransfer: data });
+        } else {
+          emit({ tabs: { items: [makeTab(1)] } });
+        }
+        expect(line()).toBeNull();
+        expect(targets()).toEqual([]);
+        expect(bridge.sent).toEqual([]);
+        emit({ tabs: { items: [makeTab(1), makeTab(2)] } });
+        endSidebarDrag();
+      }
+    },
+  );
+
+  it('sets no timer and asks for no animation frame', () => {
+    vi.useFakeTimers();
+    const frame = vi.spyOn(window, 'requestAnimationFrame');
+    const { row, tab } = setup(ROWS, together);
+    const { data } = start(tab(2));
+    drag('dragEnter', row('C'), 293, data);
+    drag('dragOver', row('C'), 293, data);
+    vi.advanceTimersByTime(5000);
+    expect(row('C').getAttribute('aria-expanded')).toBe('false');
+    drag('drop', row('C'), 293, data);
+    fireEvent.dragEnd(tab(2), { dataTransfer: data });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(frame).not.toHaveBeenCalled();
   });
 });

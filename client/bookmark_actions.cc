@@ -882,6 +882,46 @@ bool BookmarkActions::Move(const Where& where,
   return true;
 }
 
+bool BookmarkActions::MoveTabToBookmarks(const Where& where,
+                                         const std::vector<TabItem>& tabs,
+                                         int32_t tab,
+                                         const std::string& parent,
+                                         const std::string& before) {
+  const TabItem* item = FindTab(tabs, tab);
+  if (!store_ || !store_->Usable() || !item || TrimSpaces(item->url).empty() ||
+      !item->tag.empty() || !item->group_id.empty() ||
+      !item->split_id.empty()) {
+    return false;
+  }
+  const std::vector<BookmarkNode> nodes = Nodes(where);
+  const BookmarkNode* folder = FindNode(nodes, parent);
+  const BookmarkNode* next = FindNode(nodes, before);
+  if ((!parent.empty() && !(folder && folder->folder)) ||
+      (!before.empty() && !(next && next->parent == parent))) {
+    return false;
+  }
+  const auto refused = [this](const char* what) {
+    if (problem_) {
+      problem_(std::string(what) + "; the dropped tab stays a tab");
+    }
+    return false;
+  };
+  const std::string guid = AddTab(where, tabs, tab, parent);
+  if (guid.empty()) {
+    return refused("the store refused to make a bookmark");
+  }
+  if (!before.empty() &&
+      !store_->Move(where.profile_id, guid, parent, before)) {
+    store_->Delete(guid);
+    return refused("the store refused to place a new bookmark");
+  }
+  if (!backend_->SetTabTag(where.instance, tab, guid)) {
+    store_->Delete(guid);
+    return refused("a tab could not be marked as a new bookmark's");
+  }
+  return true;
+}
+
 bool BookmarkActions::EditIntoNewFolder(const Where& where,
                                         const std::vector<TabItem>& tabs,
                                         const std::string& guid,
