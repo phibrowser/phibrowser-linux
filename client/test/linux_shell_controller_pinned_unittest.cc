@@ -391,6 +391,82 @@ TEST_F(PinnedTest, ADraggedTabIsPinnedInItsPlaceAndADraggedCellUnpinned) {
   EXPECT_EQ(tabs_.CountCalls("before 100 2 3"), 1);
 }
 
+// The item of `guid` in the pinned slice `state`, up to the next one.
+std::string ItemIn(const std::string& state, const std::string& guid) {
+  const size_t at = state.find("\"guid\":\"" + guid + "\"");
+  return at == std::string::npos
+             ? std::string()
+             : state.substr(at, state.find("\"guid\":", at + 1) - at);
+}
+
+// A row of a tab group dropped in the grid leaves the group before it is
+// marked (Mac BrowserState.swift:8704-8717, :8828-8833). Until the framework
+// reports it, in a task of its own, the window's list has the tab in its group
+// and without a mark, which is not taken for a stale one; then the cell has the
+// tab, and the group, which it was the last tab of, is gone.
+TEST_F(PinnedTest, ADraggedGroupMemberLeavesItsGroupAndIsTheCells) {
+  source_.pins.records = {Rec("A", "https://a/"), Rec("B", "https://b/")};
+  TabsSnapshot& strip = tabs_.windows[100] = ThreeTabs();
+  TabGroup group;
+  group.id = "g1";
+  strip.groups = {group};
+  strip.items[1].group_id = "g1";
+  const ShellId shell = Start();
+  tabs_.calls.clear();
+  const size_t told = PostsWith(shell, "\"pinned\":{");
+  const size_t posts = host_.posts.size();
+  Page(shell, R"({"v":1,"type":"tab_pin","id":2,"before_guid":"B"})");
+  ASSERT_EQ(source_.pins.records.size(), 3u);
+  const std::string made = source_.pins.records[1].guid;
+  std::vector<std::string> steps;
+  for (const std::string& call : tabs_.calls) {
+    if (call.starts_with("group_remove") || call.starts_with("tag")) {
+      steps.push_back(call);
+    }
+  }
+  EXPECT_EQ(steps, (std::vector<std::string>{"group_remove 100 2",
+                                             "tag 100 2 " + made}));
+  // The one refresh's, and the one that answers the drop, as for an ungrouped
+  // tab: both have the new cell in its place.
+  EXPECT_EQ(PostsWith(shell, "\"pinned\":{"), told + 2);
+  for (size_t i = posts; i < host_.posts.size(); ++i) {
+    if (host_.posts[i].json.find("\"pinned\":{") != std::string::npos) {
+      EXPECT_EQ(OrderIn(host_.posts[i].json), "A " + made + " B");
+    }
+  }
+  EXPECT_NE(ItemIn(LastPage(shell, "\"pinned\""), made).find("\"tab\":0,"),
+            std::string::npos);
+  const std::string stale = LastPage(shell, "\"tabs\"");
+  EXPECT_NE(stale.find("\"id\":2,"), std::string::npos) << stale;
+  EXPECT_NE(stale.find("g1"), std::string::npos) << stale;
+  strip.items[1].group_id.clear();
+  strip.groups.clear();
+  const ViewOf left(100, strip);
+  controller_.OnWindowChanged(left.view,
+                              phi_framework::WindowChangeReason::kTabs);
+  host_.RunTasks();
+  EXPECT_NE(ItemIn(LastPage(shell, "\"pinned\""), made).find("\"tab\":2,"),
+            std::string::npos);
+  const std::string list = LastPage(shell, "\"tabs\"");
+  EXPECT_EQ(list.find("\"id\":2,"), std::string::npos) << list;
+  EXPECT_EQ(list.find("g1"), std::string::npos) << list;
+  EXPECT_EQ(tabs_.CountCalls("tag "), 1);
+}
+
+TEST_F(PinnedTest, ADraggedGroupMemberThatCannotLeaveIsNotPinned) {
+  source_.pins.records = {Rec("A", "https://a/")};
+  tabs_.windows[100] = ThreeTabs();
+  tabs_.windows[100].items[1].group_id = "g1";
+  const ShellId shell = Start();
+  tabs_.removals_from_group_succeed = false;
+  const size_t told = PostsWith(shell, "\"pinned\":{");
+  Page(shell, R"({"v":1,"type":"tab_pin","id":2,"before_guid":""})");
+  EXPECT_EQ(source_.pins.records.size(), 1u);
+  EXPECT_EQ(tabs_.CountCalls("tag "), 0);
+  // One slice all the same: the page shows the empty slot until it comes.
+  EXPECT_EQ(PostsWith(shell, "\"pinned\":{"), told + 1);
+}
+
 BookmarkNode Mark(const char* guid, const char* parent = "") {
   BookmarkNode n;
   n.guid = guid;
@@ -403,14 +479,6 @@ BookmarkNode Mark(const char* guid, const char* parent = "") {
 std::string BmPin(const char* guid, const char* before) {
   return std::string(R"({"v":1,"type":"bm_pin","guid":")") + guid +
          R"(","before_guid":")" + before + R"("})";
-}
-
-// The item of `guid` in the pinned slice `state`, up to the next one.
-std::string ItemIn(const std::string& state, const std::string& guid) {
-  const size_t at = state.find("\"guid\":\"" + guid + "\"");
-  return at == std::string::npos
-             ? std::string()
-             : state.substr(at, state.find("\"guid\":", at + 1) - at);
 }
 
 // A bookmark row dropped in the grid: its open tab becomes the new cell's

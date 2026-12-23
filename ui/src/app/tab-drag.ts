@@ -115,7 +115,8 @@ function slotOver(over: DropTarget, y: number, count: number): number | null {
  * (Mac SidebarTabListViewController.swift:2093-2114). A slot that leaves the
  * tab where it is (just before or after it) is none, so it shows no line
  * (SidebarGroupDropResolver.swift:170-200). With `source` null what is dragged
- * comes from outside the list (a pinned cell, a bookmark): no slot is its own.
+ * is no unit of the list (a pinned cell, a bookmark, a tab group's member, which
+ * leaves its group at any slot): no slot is its own.
  */
 export function dropSlot(layout: DropLayout, y: number, source: number | null): DropSlot | null {
   const { units, targets } = layout;

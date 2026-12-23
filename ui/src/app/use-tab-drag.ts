@@ -29,9 +29,9 @@ const DRAGGABLE_ROW = '.tab-row[draggable="true"]';
 /** The bookmark section and the divider under it, children of the tab list. */
 const BOOKMARKS = ':scope > .bookmarks, :scope > .bm-divider';
 
-/** A tab whose row can be dragged: an ungrouped one in no split. */
+/** A tab whose row can be dragged: one in no split, a tab group's too. */
 export function dragsAlone(tab: Tab): boolean {
-  return tab.group === undefined && tab.split === undefined;
+  return tab.split === undefined;
 }
 
 /** An element's vertical extent with its margins, in the viewport. */
@@ -173,7 +173,8 @@ export function useTabDrag(
         event.preventDefault();
         return;
       }
-      startSidebarDrag(event.dataTransfer, { kind: 'tab', id: tabIdOf(row) });
+      const member = row.closest('.tab-group') !== null;
+      startSidebarDrag(event.dataTransfer, { kind: 'tab', id: tabIdOf(row), member });
     };
     // Of the bookmark rows only a single page becomes a tab: no folder (Mac
     // :2351-2358) and, for now, no split bookmark; the grid takes the same ones.
@@ -196,7 +197,10 @@ export function useTabDrag(
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
       setOver(true);
-      const source = dragged.kind === 'tab' ? dragged.id : null;
+      // A group's row is no unit of the list: every slot outside a group takes
+      // it, also the two next to its own group, where it only leaves the group
+      // (Mac SidebarGroupDropResolver.swift:170-201).
+      const source = dragged.kind === 'tab' && !dragged.member ? dragged.id : null;
       show(dropSlot(measure(list, dragged.kind), event.clientY, source));
     };
     // Fired between the list's own children too: only a point outside it

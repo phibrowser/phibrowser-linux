@@ -2110,9 +2110,12 @@ struct TabDrop : Fixture {
         Tab(15, ""),
         Tab(16, "  "),
         Tab(17, " https://u/ ", "", false, ""),
+        Tab(18, "https://pane/in/g"),
     };
     tabs[1].group_id = "g";
     tabs[2].split_id = "s";
+    tabs[7].split_id = "s2";
+    tabs[7].group_id = "g";
     return tabs;
   }
   bool Drop(int32_t tab, const char* parent, const char* before) {
@@ -2165,6 +2168,55 @@ TEST(BookmarkActionsTest, ADroppedTabBecomesABookmarkAtItsPlaceAndItsTab) {
   }
 }
 
+// The framework wants a marked tab in no group: the tab leaves its group
+// before it is marked (Mac prepareNormalTabForBookmark,
+// BrowserState.swift:9185-9211).
+TEST(BookmarkActionsTest, ADroppedGroupedTabLeavesItsGroupBeforeItIsMarked) {
+  const Lines calls = {"favicon 7 12", "group_remove 7 12", "tag 7 12 B1"};
+  TabDrop last;
+  EXPECT_TRUE(last.Drop(12, "", ""));
+  EXPECT_EQ(last.store.calls,
+            (Lines{"create S [] https://grouped/ | title https://grouped/"}));
+  EXPECT_EQ(last.backend.calls, calls);
+  EXPECT_TRUE(last.problems.empty());
+  TabDrop placed;
+  EXPECT_TRUE(placed.Drop(12, "", "One"));
+  EXPECT_EQ(placed.store.calls,
+            (Lines{"create S [] https://grouped/ | title https://grouped/",
+                   "move B1 [] before One"}));
+  EXPECT_EQ(placed.backend.calls, calls);
+}
+
+TEST(BookmarkActionsTest, ADroppedGroupedTabThatIsRefusedLeavesNoBookmark) {
+  const auto check = [](TabDrop& f, const Lines& calls) {
+    const std::vector<BookmarkNode> before = f.store.Tree("S");
+    EXPECT_FALSE(f.Drop(12, "", ""));
+    EXPECT_EQ(f.store.calls,
+              (Lines{"create S [] https://grouped/ | title https://grouped/",
+                     "delete B1"}));
+    EXPECT_EQ(f.store.Tree("S"), before);
+    EXPECT_EQ(f.backend.calls, calls);
+    ASSERT_EQ(f.problems.size(), 1u);
+    EXPECT_EQ(f.problems[0].find("https"), std::string::npos);
+    EXPECT_EQ(f.problems[0].find("grouped"), std::string::npos);
+  };
+  {
+    SCOPED_TRACE("the tab cannot leave its group");
+    TabDrop f;
+    f.backend.removals_from_group_succeed = false;
+    check(f, {"favicon 7 12", "group_remove 7 12"});
+  }
+  {
+    // It stays out of its group: that may be gone with its last tab.
+    SCOPED_TRACE("the mark is refused");
+    TabDrop f;
+    f.backend.on_call = [&f](const std::string& call) {
+      f.backend.actions_succeed = !call.starts_with("tag ");
+    };
+    check(f, {"favicon 7 12", "group_remove 7 12", "tag 7 12 B1"});
+  }
+}
+
 TEST(BookmarkActionsTest, ADroppedTabsBookmarkHasItsIconAndATrimmedAddress) {
   TabDrop f;
   f.backend.favicons[11] = SolidFavicon(2, 2, 1);
@@ -2194,8 +2246,8 @@ TEST(BookmarkActionsTest, ATabThatCannotBeABookmarkIsLeftAsItIs) {
       {"no address", 15, "", ""},
       {"a blank address", 16, "", ""},
       {"a record's own tab", 14, "", ""},
-      {"a tab in a group", 12, "", ""},
       {"a split's pane", 13, "", ""},
+      {"a split's pane in a group", 18, "", ""},
       {"an unknown folder", 11, "nope", ""},
       {"a bookmark as the folder", 11, "C", ""},
       {"another Space's folder", 11, "Other", ""},
@@ -2207,7 +2259,7 @@ TEST(BookmarkActionsTest, ATabThatCannotBeABookmarkIsLeftAsItIs) {
     TabDrop f;
     EXPECT_FALSE(f.Drop(drop.tab, drop.parent, drop.before));
     EXPECT_TRUE(f.store.calls.empty());
-    EXPECT_EQ(f.backend.CountCalls("tag "), 0);
+    EXPECT_TRUE(f.backend.calls.empty());
   }
   TabDrop closed;
   closed.store.usable = false;

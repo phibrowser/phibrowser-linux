@@ -123,7 +123,7 @@ describe('where a dragged tab lands', () => {
     ['the New Tab row at the top, dragging the first tab', TOP, 110, 101],
     // Not a place for this drag: a group header's lower half and a member
     // would join the group (Mac SidebarGroupDropResolver.swift:263-281,
-    // :307-325; no tab joins or leaves a group by a drag here), the
+    // :307-325; no tab joins a group by a drag here), the
     // bookmark section would make a bookmark.
     ["a group header's lower half", MIXED, 100, 105],
     ['a group member, upper half', MIXED, 110, 105],

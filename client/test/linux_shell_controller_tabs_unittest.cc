@@ -889,14 +889,65 @@ TEST_F(TabsControllerTest, AMoveToTheEndGoesAfterTheLastListedTab) {
   EXPECT_EQ(expected, backend_.calls);
 }
 
+// A group's tab dropped at a slot outside every group stands there out of its
+// group (Mac SidebarTabListViewController.swift:3027-3080): an anchored move
+// that names no group takes it out, also where its place does not change.
+TEST_F(TabsControllerTest, AMoveOfAGroupedTabTakesItOutOfItsGroup) {
+  const ShellId shell = OpenWithTwoTabs(TabsToMove());
+  const std::string w = std::to_string(kWindow);
+  Send(shell, Move(105, 101));
+  Send(shell, Move(105, 104));  // Right before its own group.
+  Send(shell, Move(105, 106));  // Right after it, where it stands.
+  Send(shell, Move(105, 0));
+  const std::vector<std::string> expected = {
+      "before " + w + " 105 101", "before " + w + " 105 104",
+      "before " + w + " 105 106", "after " + w + " 105 108 "};
+  EXPECT_EQ(expected, backend_.calls);
+}
+
+// The slot before its own group is where a group's first tab stands
+// (Mac SidebarGroupDropResolver.swift:195-199, :274-276): no other tab names
+// the place, so it only leaves the group.
+TEST_F(TabsControllerTest, AGroupsFirstTabBeforeItsGroupOnlyLeavesIt) {
+  const ShellId shell = OpenWithTwoTabs(TabsToMove());
+  Send(shell, Move(104, 104));
+  const std::vector<std::string> expected = {"group_remove " +
+                                             std::to_string(kWindow) + " 104"};
+  EXPECT_EQ(expected, backend_.calls);
+}
+
+TEST_F(TabsControllerTest, TheOnlyTabGroupedMovedToTheEndLeavesItsGroup) {
+  TabsSnapshot one = TwoTabs();
+  one.items.pop_back();
+  one.items[0].group_id = "g1";
+  const ShellId shell = OpenWithTwoTabs(one);
+  Send(shell, Move(101, 0));
+  const std::vector<std::string> expected = {"group_remove " +
+                                             std::to_string(kWindow) + " 101"};
+  EXPECT_EQ(expected, backend_.calls);
+}
+
+// A pane of a split that stands in a group: neither is broken.
+TEST_F(TabsControllerTest, AMoveOfAPaneInAGroupDoesNothing) {
+  TabsSnapshot snapshot = TabsToMove();
+  snapshot.items[5].group_id = "g2";
+  snapshot.items[6].group_id = "g2";
+  const ShellId shell = OpenWithTwoTabs(snapshot);
+  Send(shell, Move(106, 106));
+  Send(shell, Move(106, 101));
+  Send(shell, Move(107, 0));
+  EXPECT_TRUE(backend_.calls.empty());
+}
+
 TEST_F(TabsControllerTest, AMoveTheListDoesNotAllowDoesNothing) {
   const ShellId shell = OpenWithTwoTabs(TabsToMove());
   Send(shell, Move(999, 103));  // Not listed.
   Send(shell, Move(101, 999));  // The anchor is not listed.
   Send(shell, Move(101, 101));  // Before itself.
-  Send(shell, Move(104, 101));  // A group's tab: no group is left by a drag.
   Send(shell, Move(106, 101));  // A split's pane: no split is broken.
   Send(shell, Move(101, 105));  // Inside a group: no group is joined.
+  Send(shell, Move(104, 105));  // Inside its own group.
+  Send(shell, Move(105, 105));  // Before itself, not its group's first tab.
   EXPECT_TRUE(backend_.calls.empty());
 }
 

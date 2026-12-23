@@ -891,14 +891,19 @@ bool BookmarkActions::MoveTabToBookmarks(const Where& where,
                                          const std::string& before) {
   const TabItem* item = FindTab(tabs, tab);
   if (!Usable() || !item || TrimSpaces(item->url).empty() ||
-      !item->tag.empty() || !item->group_id.empty() ||
-      !item->split_id.empty() || !HasPlace(where, parent, before)) {
+      !item->tag.empty() || !item->split_id.empty() ||
+      !HasPlace(where, parent, before)) {
     return false;
   }
+  const bool grouped = !item->group_id.empty();
   return MakeAt(
       where, parent, before, [&] { return AddTab(where, tabs, tab, parent); },
       [&](const std::string& guid) {
-        return backend_->SetTabTag(where.instance, tab, guid);
+        // Mac prepareNormalTabForBookmark (BrowserState.swift:9185-9211): a
+        // marked tab is in no group.
+        return (!grouped ||
+                backend_->RemoveTabFromGroup(where.instance, tab)) &&
+               backend_->SetTabTag(where.instance, tab, guid);
       },
       "the dropped tab stays a tab");
 }

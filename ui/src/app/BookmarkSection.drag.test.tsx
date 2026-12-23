@@ -462,6 +462,30 @@ describe.each([
     expect(list.querySelectorAll('.bm-row')).toHaveLength(ROWS.length);
   });
 
+  it.each([
+    ['between two rows', 'A', 160, { parent: '', before_guid: 'F' }],
+    ['first in a closed folder', 'C', 293, { parent: 'C', before_guid: '', first: true }],
+  ])("drops a tab group's row as one bookmark: %s", (_what, over, y, place) => {
+    const { bridge, emit, layout, list, row, tab, line, targets } = setup(ROWS, together);
+    emit({
+      tabs: {
+        items: [makeTab(1), makeTab(2, { group: 'g' })],
+        groups: [{ id: 'g', title: '', color: 'blue', collapsed: false }],
+      },
+    });
+    layout();
+    const { data } = start(tab(2));
+    expect(drag('dragOver', row(over), y, data)).toBe(false);
+    expect([line() !== null, targets()]).toEqual(over === 'A' ? [true, []] : [false, ['C']]);
+    expect(listLine(list)).toBeNull();
+    bridge.sent.length = 0;
+    drag('drop', row(over), y, data);
+    fireEvent.dragEnd(tab(2), { dataTransfer: data });
+    expect(bridge.sent).toEqual([{ type: 'tab_bookmark', id: 2, ...place }]);
+    expect([line(), targets()]).toEqual([null, []]);
+    expect(sidebarDrag()).toBeNull();
+  });
+
   it('drops at the end of the top level on the upper half of the divider only', () => {
     const { bridge, list, tab, line } = setup(ROWS, together);
     const divider = list.querySelector('.bm-divider')!;

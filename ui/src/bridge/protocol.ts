@@ -799,7 +799,9 @@ export interface TabReopenMessage {
 }
 /**
  * A tab row dragged to another place in the list: `id` is to stand before
- * the tab `before`, or after the last tab of the list when `before` is 0.
+ * the tab `before`, or after the last tab of the list when `before` is 0. A
+ * tab of a group leaves it; for the group's first tab, `before` its own id is
+ * the slot right before that group.
  * The page does not reorder its rows: the client's next tabs slice does.
  */
 export interface TabMoveMessage {

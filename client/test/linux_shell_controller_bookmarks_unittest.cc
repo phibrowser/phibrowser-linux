@@ -518,6 +518,74 @@ TEST_F(BookmarkTest, ADroppedTabIsARowAndNoLongerATabRow) {
   EXPECT_EQ(PostsWith(other, "\"bookmarks\""), told);
 }
 
+// The strip of three tabs with `grouped` in the group "g1".
+TabsSnapshot ThreeTabsGrouped(const std::set<int32_t>& grouped) {
+  TabsSnapshot strip = ThreeTabs();
+  for (TabItem& tab : strip.items) {
+    if (grouped.contains(tab.id)) {
+      tab.group_id = "g1";
+    }
+  }
+  TabGroup group;
+  group.id = "g1";
+  group.title = "Trip";
+  strip.groups = {group};
+  return strip;
+}
+
+// A row of a tab group dropped in the section leaves the group first (Mac
+// BrowserState.swift:9185-9202). Nothing reaches the page in between.
+TEST_F(BookmarkTest, ADroppedGroupMemberLeavesItsGroupAndIsToldOnce) {
+  source_.bookmarks.Tree("default-space") = {Mark("a", "", "https://a/")};
+  tabs_.windows[100] = ThreeTabsGrouped({2, 3});
+  const ShellId shell = Start();
+  tabs_.calls.clear();
+  const size_t told = PostsWith(shell, "\"bookmarks\"");
+  const size_t posts = host_.posts.size();
+  std::vector<std::string> steps;
+  tabs_.on_call = [&](const std::string& call) {
+    if (call.starts_with("group_remove") || call.starts_with("tag")) {
+      steps.push_back(call);
+      EXPECT_EQ(source_.bookmarks.calls.back(), "move B1 [] before a");
+      EXPECT_EQ(host_.posts.size(), posts);
+    }
+  };
+  Page(shell, TabBookmark(3, "", "a"));
+  EXPECT_EQ(steps,
+            (std::vector<std::string>{"group_remove 100 3", "tag 100 3 B1"}));
+  EXPECT_EQ(PostsWith(shell, "\"bookmarks\""), told + 1);
+}
+
+// The framework reports the change in a task of its own. Until then the list
+// this window knows has the tab in its group and without a mark, so the mark
+// is not taken for a stale one; after it the row has the tab, and the group,
+// which it was the last tab of, is gone.
+TEST_F(BookmarkTest, ADroppedOnlyGroupMemberTakesTheGroupWithItOnceReported) {
+  source_.bookmarks.Tree("default-space") = {Mark("a", "", "https://a/")};
+  tabs_.windows[100] = ThreeTabsGrouped({3});
+  const ShellId shell = Start();
+  Page(shell, TabBookmark(3, "", "a"));
+  EXPECT_EQ(tabs_.CountCalls("group_remove 100 3"), 1);
+  const std::string early = LastPage(shell, "\"bookmarks\"");
+  EXPECT_EQ(RowsOf(early), (std::vector<std::string>{"B1", "a"}));
+  EXPECT_EQ(early.find("\"tab\":3,"), std::string::npos) << early;
+  const std::string stale = LastPage(shell, "\"tabs\"");
+  EXPECT_NE(stale.find("\"id\":3,"), std::string::npos) << stale;
+  EXPECT_NE(stale.find("\"id\":\"g1\""), std::string::npos) << stale;
+  EXPECT_EQ(tabs_.CountCalls("tag "), 1);
+  for (TabItem& item : tabs_.windows[100].items) {
+    item.group_id.clear();
+  }
+  tabs_.windows[100].groups.clear();
+  ReportTabs(100);
+  const std::string rows = LastPage(shell, "\"bookmarks\"");
+  EXPECT_NE(rows.find("\"tab\":3,"), std::string::npos) << rows;
+  const std::string list = LastPage(shell, "\"tabs\"");
+  EXPECT_EQ(list.find("\"id\":3,"), std::string::npos) << list;
+  EXPECT_EQ(list.find("g1"), std::string::npos) << list;
+  EXPECT_EQ(tabs_.CountCalls("tag "), 1);
+}
+
 TEST_F(BookmarkTest, ADroppedTabGoesWhereTheSectionShowedIt) {
   source_.bookmarks.Tree("default-space") = {Folder("f", ""),
                                              Mark("b", "f", "https://b/"),
@@ -623,6 +691,7 @@ TEST_F(BookmarkTest, ADroppedTabThatNamesNoTabOrPlaceDoesNothing) {
   strip.items[3].tag = "a";
   strip.items[4].tag = "P1";
   strip.items[5].group_id = "g1";
+  strip.items[5].split_id = "s2";
   strip.items[6].split_id = "s1";
   const ShellId shell = Start();
   source_.bookmarks.calls.clear();
@@ -631,7 +700,7 @@ TEST_F(BookmarkTest, ADroppedTabThatNamesNoTabOrPlaceDoesNothing) {
       TabBookmark(99, "", ""),           // No tab.
       TabBookmark(4, "", ""),            // A bookmark's tab.
       TabBookmark(5, "", ""),            // A pinned tab.
-      TabBookmark(6, "", ""),            // In a group.
+      TabBookmark(6, "", ""),            // A split's pane in a group.
       TabBookmark(7, "", ""),            // A split's pane.
       TabBookmark(8, "", ""),            // No address.
       TabBookmark(3, "nope", ""),        // No folder.

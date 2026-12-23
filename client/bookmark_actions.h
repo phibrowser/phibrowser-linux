@@ -203,9 +203,11 @@ class BookmarkActions {
   // stays open as that bookmark's tab. A page that has a bookmark already gets
   // a second one, as on Mac. The bookmark is made first and the tab marked
   // last; a step the store or the tab strip refuses takes the bookmark back.
+  // A tab in a group leaves it right before the mark (:9185-9202) and stays out
+  // of it when the mark is refused: the group may be gone with its last tab.
   // Nothing is done for a tab without an address, one that is a record's own
-  // already, one of a group or a split (no such row is dragged), or a place
-  // that is not in the tree. True when the bookmark was made.
+  // already, one of a split (no such row is dragged), or a place that is not in
+  // the tree. True when the bookmark was made.
   bool MoveTabToBookmarks(const Where& where,
                           const std::vector<TabItem>& tabs,
                           int32_t tab,

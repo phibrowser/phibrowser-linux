@@ -270,6 +270,67 @@ describe('a tab row dragged over the pinned grid', () => {
   });
 });
 
+describe("a tab group's row dragged over the pinned grid", () => {
+  const GROUP = {
+    tabs: {
+      items: [makeTab(1), makeTab(2, { group: 'g' }), makeTab(3, { group: 'g' })],
+      groups: [{ id: 'g', title: '', color: 'blue' as const, collapsed: false }],
+    },
+  };
+
+  it('pins the tab at the slot by one message and keeps the slot until the next slice', () => {
+    const { region, row, grid, line, bridge, emit, send, start, end } = setup('ABCD', GROUP);
+    const data = start(row(3));
+    expect(send('dragOver', region, cellAt(1), data)).toBe(false);
+    expect(grid()).toBe('A_BCD');
+    expect(line()).toBeNull();
+    send('drop', region, cellAt(1), data);
+    end(row(3), data);
+    expect(bridge.sent).toEqual([{ type: 'tab_pin', id: 3, before_guid: 'B' }]);
+    expect(grid()).toBe('A_BCD');
+    emit({ pinned: { items: cells('ANBCD') } });
+    expect(grid()).toBe('ANBCD');
+  });
+
+  it('opens the zone of an empty grid and is its only cell there', () => {
+    const utils = makeClient();
+    const { container } = render(
+      <div className="sidebar">
+        <PinnedGrid client={utils.client} />
+        <div className="tabs">
+          <TabList client={utils.client} />
+        </div>
+      </div>,
+    );
+    utils.emit({ pinned: { items: [] }, ...GROUP });
+    const sidebar = container.querySelector('.sidebar')!;
+    const tabs = container.querySelector('.tabs')!;
+    box(sidebar, 0, 0, 240, 800);
+    box(tabs, 0, 100, 240, 600);
+    const row = container.querySelector('[data-tab-id="3"]')!;
+    const data = new Transfer();
+    fireEvent.mouseDown(row, { button: 0 });
+    fireEvent.dragStart(row, { dataTransfer: data });
+    const send = (type: 'dragOver' | 'drop', target: Element) => {
+      const event = createEvent[type](target, { dataTransfer: data });
+      Object.defineProperty(event, 'clientX', { value: 100 });
+      Object.defineProperty(event, 'clientY', { value: 50 });
+      return fireEvent(target, event);
+    };
+    expect(container.querySelector('.pin-zone')).toBeNull();
+    send('dragOver', sidebar);
+    const zone = container.querySelector('.pin-zone')!;
+    expect(zone).not.toBeNull();
+    utils.bridge.sent.length = 0;
+    expect(send('dragOver', zone)).toBe(false);
+    send('drop', zone);
+    expect(utils.bridge.sent).toEqual([{ type: 'tab_pin', id: 3, before_guid: '' }]);
+    expect(container.querySelector('.pin-zone')).not.toBeNull();
+    utils.emit({ pinned: { items: cells('A') } });
+    expect(container.querySelector('.pin-zone')).toBeNull();
+  });
+});
+
 describe('a pinned cell dragged over the tab list', () => {
   it('shows the line where a tab row would land and unpins there by one message', () => {
     const { list, cell, line, bridge, send, start } = setup();

@@ -8725,30 +8725,41 @@ bool IsPinOrBookmarkRequest(PageActionKind kind) {
 // A tab row dropped in the list (tab_move): `tab` goes before `before`, or,
 // when `before` is 0, after the last listed tab outside it (Mac: before the
 // next tab, else after the previous one, BrowserState.swift:8175-8193).
-// Only an ungrouped tab in no split moves this way, and never into a group:
-// a drag joins, leaves and breaks no group and no split (the page offers no
-// such drag).
+// Only a tab in no split moves this way, and never into a group: a drag joins
+// no group and breaks no split (the page offers no such drag). A tab in a group
+// leaves it, whether its place changes or not (Mac
+// SidebarTabListViewController.swift:3027-3080): the moves name no group. Where
+// its own place is the one named, only leaving is left to do: `before` is `tab`
+// for the slot right before the group whose first tab it is
+// (SidebarGroupDropResolver.swift:274-276), and 0 when no other tab is listed.
 void MoveDraggedTab(TabBackend* backend,
                     int64_t window,
                     const std::vector<TabItem>& items,
                     int32_t tab,
                     int32_t before) {
   const auto moving = std::ranges::find(items, tab, &TabItem::id);
-  if (moving == items.end() || !moving->group_id.empty() ||
-      !moving->split_id.empty()) {
+  if (moving == items.end() || !moving->split_id.empty()) {
     return;
   }
+  const bool grouped = !moving->group_id.empty();
   if (before == 0) {
     const auto last = std::ranges::find_if(
         items.rbegin(), items.rend(),
         [tab](const TabItem& item) { return item.id != tab; });
     if (last != items.rend()) {
       backend->MoveTabAfter(window, tab, last->id, "");
+    } else if (grouped) {
+      backend->RemoveTabFromGroup(window, tab);
     }
     return;
   }
-  if (before != tab && TakesDropBefore(items, before)) {
+  if (!TakesDropBefore(items, before)) {
+    return;
+  }
+  if (before != tab) {
     backend->MoveTabBefore(window, tab, before);
+  } else if (grouped) {
+    backend->RemoveTabFromGroup(window, tab);
   }
 }
 

@@ -8,7 +8,7 @@
  * lands is tab-drag.test.ts; this is the list's handling of the events.
  */
 
-import { createEvent, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ShellState, Tab } from '../bridge';
 import { endSidebarDrag } from './sidebar-drag';
@@ -103,10 +103,10 @@ afterEach(() => {
 });
 
 describe('dragging a tab row', () => {
-  it('lets only ungrouped tabs in no split be dragged, never their favicon image', () => {
+  it('lets every tab in no split be dragged, never its favicon image', () => {
     const tabs = [
       makeTab(1, { favicon: 3 }),
-      makeTab(2, { group: 'g' }),
+      makeTab(2, { group: 'g', favicon: 4 }),
       makeTab(3, { split: 's' }),
       makeTab(4, { split: 's' }),
       // A split the page cannot draw as one row: its pane is a row of its own.
@@ -123,12 +123,13 @@ describe('dragging a tab row', () => {
     // The tab row, the group's row, the split row, the lone pane's row.
     expect(rows.map((r) => r.getAttribute('draggable') === 'true')).toEqual([
       true,
-      false,
+      true,
       false,
       false,
     ]);
-    const favicon = rows[0]!.querySelector('img')!;
-    expect(favicon.getAttribute('draggable')).toBe('false');
+    for (const row of rows.slice(0, 2)) {
+      expect(row.querySelector('img')!.getAttribute('draggable')).toBe('false');
+    }
   });
 
   it('carries only its own empty marker and allows a move', () => {
@@ -406,6 +407,78 @@ describe('dropping a tab at the edges of the list', () => {
     bridge.sent.length = 0;
     drag('drop', row(2), 75, data);
     expect(bridge.sent).toEqual([]);
+  });
+
+  /*
+   * A member's own row dragged (Mac SidebarGroupDropResolver.swift:170-201: a
+   * slot is its own only when the group is the same too, so no slot outside the
+   * group is). The boxes: 1 at 0, the header at 36, 2 at 72, 3 at 108, 4 at 144,
+   * the New Tab row at 180.
+   */
+  describe("a group member's row", () => {
+    const GROUPS = {
+      groups: [{ id: 'g', title: '', color: 'blue' as const, collapsed: false }],
+    };
+
+    it.each([
+      ['the first, above the row over the group', 2, 10, '-1px', 1],
+      ['the first, right before its own group', 2, 40, '35px', 2],
+      ['the first, right after its own group', 2, 150, '143px', 4],
+      ['the first, at the end', 2, 190, '179px', 0],
+      ['the last, under the row over the group', 3, 30, '35px', 2],
+      ['the last, right before its own group', 3, 40, '35px', 2],
+      ['the last, right after its own group', 3, 150, '143px', 4],
+      ['the last, below the last row', 3, 175, '179px', 0],
+    ])('lands at every slot outside a group: %s', (_what, id, y, top, before) => {
+      const { list, row, line, bridge } = setup(GROUPED, GROUPS);
+      const { data, started } = start(row(id));
+      expect(started).toBe(true);
+      expect(data.types).toEqual([TAB_DRAG_TYPE]);
+      expect(drag('dragOver', list, y, data)).toBe(false);
+      expect(line()?.style.top).toBe(top);
+      bridge.sent.length = 0;
+      drag('drop', list, y, data);
+      fireEvent.dragEnd(row(id), { dataTransfer: data });
+      expect(bridge.sent).toEqual([{ type: 'tab_move', id, before }]);
+      expect(line()).toBeNull();
+    });
+
+    it.each([
+      ["its header's lower half", 60],
+      ['the first member, upper half', 80],
+      ['the first member, lower half', 100],
+      ['the last member, upper half', 115],
+      ['the last member, lower half', 140],
+    ])('shows no line and does nothing over %s', (_what, y) => {
+      for (const id of [2, 3]) {
+        const { list, row, line, bridge } = setup(GROUPED, GROUPS);
+        const { data } = start(row(id));
+        drag('dragOver', list, 10, data);
+        expect(line()).not.toBeNull();
+        expect(drag('dragOver', list, y, data)).toBe(false);
+        expect(line()).toBeNull();
+        bridge.sent.length = 0;
+        drag('drop', list, y, data);
+        expect(bridge.sent).toEqual([]);
+        cleanup();
+      }
+    });
+
+    it('leaves a list of its group alone by the header and the New Tab row', () => {
+      const { list, row, line, bridge } = setup([makeTab(2, { group: 'g' })], GROUPS);
+      // The header at 0, the row at 36, the New Tab row at 72.
+      for (const [y, before] of [
+        [10, 2],
+        [80, 0],
+      ] as const) {
+        const { data } = start(row(2));
+        drag('dragOver', list, y, data);
+        expect(line()).not.toBeNull();
+        bridge.sent.length = 0;
+        drag('drop', list, y, data);
+        expect(bridge.sent).toEqual([{ type: 'tab_move', id: 2, before }]);
+      }
+    });
   });
 
   const SPLIT = { splits: [{ id: 's', layout: 'vertical' as const, tabs: [2, 3] }] };

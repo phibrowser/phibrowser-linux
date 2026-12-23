@@ -244,7 +244,7 @@ class FakeTabBackend : public TabBackend {
   bool RemoveTabFromGroup(int64_t window, int32_t tab) override {
     Record("group_remove " + std::to_string(window) + " " +
            std::to_string(tab));
-    return actions_succeed;
+    return actions_succeed && removals_from_group_succeed;
   }
   bool SetTabKeepLoaded(int64_t window, int32_t tab, bool keep) override {
     return Act(keep ? "keep" : "unkeep", window, tab);
@@ -474,6 +474,7 @@ class FakeTabBackend : public TabBackend {
   bool moves_after_succeed = true;          // MoveTabAfter.
   bool joins_succeed = true;                // AddTabToSplit.
   bool removals_from_split_succeed = true;  // RemoveTabFromSplit.
+  bool removals_from_group_succeed = true;  // RemoveTabFromGroup.
   bool moves_in_split_succeed = true;       // MoveTabInSplit.
   bool splits_succeed = true;               // CreateSplit.
   int32_t next_opened = 9000;

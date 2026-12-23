@@ -15,7 +15,9 @@ import { PIN_DRAG_TYPE } from './pin-drag';
 import { TAB_DRAG_TYPE } from './tab-drag';
 
 export type SidebarDrag =
-  | { readonly kind: 'tab'; readonly id: number }
+  /** `member`: its row stands in a tab group, so no slot of the list is its
+   *  own: each one outside the group takes it out. */
+  | { readonly kind: 'tab'; readonly id: number; readonly member?: boolean }
   | { readonly kind: 'pin'; readonly guid: string }
   | { readonly kind: 'bookmark'; readonly guid: string };
 
