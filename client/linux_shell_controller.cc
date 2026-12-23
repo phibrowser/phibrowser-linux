@@ -76,6 +76,7 @@
 #include "client/space_menu.h"
 #include "client/space_model.h"
 #include "client/tab_backend.h"
+#include "client/tab_move.h"
 #include "client/tab_state.h"
 #include "client/trim.h"
 #include "client/url_routing_table.h"
@@ -6987,6 +6988,12 @@ void LinuxShellController::RunKey(const KeyCommand& key,
     SwitchTab(shell, window_id, placeholder, key.command == Command::kNextTab);
     return;
   }
+  if (key.command == Command::kMoveTabLeft ||
+      key.command == Command::kMoveTabRight) {
+    MoveTab(shell, window_id, placeholder,
+            key.command == Command::kMoveTabRight);
+    return;
+  }
   if (key.command == Command::kCopyUrl) {
     // Mac PHI_COPY_URL copies the page command target's address
     // (CommandDispatcher.swift:306-310, BrowserState.swift:4897-4903): the
@@ -7426,6 +7433,20 @@ void LinuxShellController::SwitchTab(phi_framework::ShellId shell,
       tabs[forward ? (active + 1) % count : (active + count - 1) % count].id;
   // `tabs` may change under the call (it may re-enter): not used after.
   tab_backend_->ActivateTab(window_id, id);
+}
+
+void LinuxShellController::MoveTab(phi_framework::ShellId shell,
+                                   int64_t window_id,
+                                   bool placeholder,
+                                   bool forward) {
+  const Window* window = FindWindow(shell);
+  if (!tab_backend_ || !window || placeholder || window_id == 0 ||
+      window_id != window->presented) {
+    return;
+  }
+  // A copy: the window's list may change under the move, which can re-enter.
+  const TabsSnapshot tabs = window->tabs.state();
+  MoveActiveTab(*tab_backend_, window_id, tabs, forward);
 }
 
 void LinuxShellController::OnShellPageReady(phi_framework::ShellId shell) {

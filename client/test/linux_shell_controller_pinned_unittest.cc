@@ -1248,6 +1248,34 @@ TEST_F(PinnedTest, CtrlTabCyclesThroughBoundTabsToo) {
   EXPECT_EQ(tabs_.calls, (std::vector<std::string>{"activate 100 2"}));
 }
 
+// Move Tab Left and Right act on the whole strip too, as Chromium's do: the
+// tab changes place with the hidden tab of a pin.
+TEST_F(PinnedTest, TheMoveTabKeysMoveTheActiveTabInTheStrip) {
+  source_.pins.records = {Rec("A", "https://a/")};
+  tabs_.windows[100] = ThreeTabs();
+  Retag(tabs_, 100, 2, "A");
+  const ShellId shell = Start();
+  const auto press = [&](int32_t vk, int64_t window = 100) {
+    tabs_.calls.clear();
+    bool handled = false;
+    controller_.OnShellKey(
+        shell, window, vk,
+        phi_framework::kShellKeyCtrl | phi_framework::kShellKeyShift, &handled);
+    EXPECT_TRUE(handled);
+    host_.RunTasks();
+    return tabs_.calls;
+  };
+  EXPECT_EQ(press(kVkPageDown), (std::vector<std::string>{"after 100 1 2 "}));
+  // The first tab: there is nothing on its left.
+  EXPECT_EQ(press(kVkPageUp), std::vector<std::string>{});
+  // The key came with no Browser.
+  EXPECT_EQ(press(kVkPageDown, 0), std::vector<std::string>{});
+  // Placeholder mode: no tab is shown, the key is taken all the same.
+  controller_.OnPlaceholderModeChanged(100, true);
+  host_.RunTasks();
+  EXPECT_EQ(press(kVkPageDown), std::vector<std::string>{});
+}
+
 // --- The cell's own icon -----------------------------------------------------
 
 class SinkText : public phi_framework::PhiStringSink {

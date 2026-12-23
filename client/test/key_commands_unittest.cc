@@ -83,6 +83,9 @@ constexpr Row kTable[] = {
     // Windows' chord, phi_preferences.cc:78-80; 0xDC is
     // VK_OEM_5, the backslash key.
     {0xDC, kC | kShellKeyShift, Command::kSplitWithNewTab, 0},
+    // Chromium's Move Tab Right and Left, accelerator_table.cc:254-256.
+    {0x22, kC | kShellKeyShift, Command::kMoveTabRight, 0},
+    {0x21, kC | kShellKeyShift, Command::kMoveTabLeft, 0},
 };
 
 TEST(KeyCommandsTest, EveryChordOfTheTableMapsToItsCommand) {
@@ -244,8 +247,6 @@ TEST(KeyCommandsTest, NearMissesMapToNothing) {
       {'T', 0, Command::kQuit, 0},                  // plain letters
       {'W', 0, Command::kQuit, 0},
       {'T', kShellKeyAlt, Command::kQuit, 0},
-      {0x21, kC | kShellKeyShift, Command::kQuit, 0},  // move-tab chords
-      {0x22, kC | kShellKeyShift, Command::kQuit, 0},
       {0x21, 0, Command::kQuit, 0},  // plain PageUp / PageDown / Tab
       {0x22, 0, Command::kQuit, 0},
       {0x09, 0, Command::kQuit, 0},

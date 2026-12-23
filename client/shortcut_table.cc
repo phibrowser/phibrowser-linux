@@ -224,8 +224,7 @@ constexpr ClientRow kClientRows[] = {
     // client switches itself. Chromium reserves both and its Ctrl+Tab
     // commands, and the Windows client reserves the commands that took
     // those chords over (phi_keyboard_accelerators.cc:184-189), so a web
-    // page cannot swallow them. Ctrl+Shift+PageUp/Down stay unmapped
-    // (Chromium's move-tab).
+    // page cannot swallow them.
     {kCommandIdNextTab,
      Command::kNextTab,
      0,
@@ -238,6 +237,21 @@ constexpr ClientRow kClientRows[] = {
      true,
      false,
      {{kVkTab, kCtrl | kShellKeyShift}, {kVkPageUp, kCtrl}}},
+    // IDC_MOVE_TAB_NEXT / PREVIOUS, disabled in this build as the two above:
+    // the client moves the tab itself. Chromium's Linux keys, which it does
+    // not reserve: the page gets them first.
+    {kCommandIdMoveTabRight,
+     Command::kMoveTabRight,
+     0,
+     false,
+     false,
+     {{kVkPageDown, kCtrl | kShellKeyShift}, kNoKey}},
+    {kCommandIdMoveTabLeft,
+     Command::kMoveTabLeft,
+     0,
+     false,
+     false,
+     {{kVkPageUp, kCtrl | kShellKeyShift}, kNoKey}},
     // Mac's Ctrl+Shift+= (Shortcuts.swift:741) is Chromium's zoom here,
     // so Windows' chord (phi_preferences.cc:78-80); not on Windows' reserved
     // list, so a page may take it first.

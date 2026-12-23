@@ -249,6 +249,8 @@ constexpr Baseline kToday[] = {
     {kTab, kC, Command::kNextTab, 0, true},
     {kPageUp, kC, Command::kPreviousTab, 0, true},
     {kTab, kC | kS, Command::kPreviousTab, 0, true},
+    {kPageDown, kC | kS, Command::kMoveTabRight, 0, false},
+    {kPageUp, kC | kS, Command::kMoveTabLeft, 0, false},
 };
 
 using ChordSet = std::set<std::pair<int32_t, uint32_t>>;
@@ -657,31 +659,17 @@ TEST(ShortcutTableTest, OnlyTheAllowedChromiumIdsTakeAnOverride) {
   // Select tab 1 and the last tab; the Ctrl+Tab commands, which Mac releases
   // for good (Shortcuts+Custom.swift:166-181); Save Page; the fixed F12
   // toggle; Shift+Esc's own number, which is Task Manager's.
-  // Chromium's commands that stay as they are: Find Next and Previous, Move
-  // Tab Left and Right, Close Find or Stop, Focus Next Pane, and the ones
-  // whose effect nothing in Phi shows (the bookmark commands, Search the Web,
-  // Pin Tab and the group commands but Create New Tab Group).
-  for (const int id : {kIdcSelectTab0,
-                       kIdcSelectLastTab,
-                       kIdcCycleToNextTab,
-                       kIdcCycleToPrevTab,
-                       kIdcDevToolsToggle,
-                       kIdcTaskManagerShortcut,
-                       kIdcFindNext,
-                       kIdcMoveTabLeft,
-                       kIdcMoveTabRight,
-                       kIdcCloseFindOrStop,
-                       kIdcFocusNextPane,
-                       kIdcBookmarkAllTabs,
-                       kIdcShowBookmarkManager,
-                       kIdcToggleBookmarkBar,
-                       kIdcSearchTheWeb,
-                       kIdcPinTab,
-                       kIdcAddNewTabToGroup,
-                       kIdcGroupTab,
-                       kIdcCloseTabGroup,
-                       kIdcFocusNextTabGroup,
-                       kIdcFocusPreviousTabGroup}) {
+  // Chromium's commands that stay as they are: Find Next and Previous, Close
+  // Find or Stop, Focus Next Pane, and the ones whose effect nothing in Phi
+  // shows (the bookmark commands, Search the Web, Pin Tab and the group
+  // commands but Create New Tab Group).
+  for (const int id :
+       {kIdcSelectTab0, kIdcSelectLastTab, kIdcCycleToNextTab,
+        kIdcCycleToPrevTab, kIdcDevToolsToggle, kIdcTaskManagerShortcut,
+        kIdcFindNext, kIdcCloseFindOrStop, kIdcFocusNextPane,
+        kIdcBookmarkAllTabs, kIdcShowBookmarkManager, kIdcToggleBookmarkBar,
+        kIdcSearchTheWeb, kIdcPinTab, kIdcAddNewTabToGroup, kIdcGroupTab,
+        kIdcCloseTabGroup, kIdcFocusNextTabGroup, kIdcFocusPreviousTabGroup}) {
     table.SetOverrides({{id, Custom(kF9, kC)}});
     EXPECT_TRUE(table.overrides().empty()) << id;
     EXPECT_FALSE(Maps(table, kF9, kC)) << id;
@@ -689,6 +677,35 @@ TEST(ShortcutTableTest, OnlyTheAllowedChromiumIdsTakeAnOverride) {
     EXPECT_TRUE(table.overrides().empty()) << id;
   }
   ExpectToday(table);
+}
+
+// Move Tab Left and Right: Chromium disables both in this build, so they are
+// commands of the client's own, on Chromium's keys and page-first as there.
+TEST(ShortcutTableTest, MoveTabLeftAndRightAreTheClientsOnChromiumsKeys) {
+  struct Move {
+    int id;
+    int32_t key;
+    Command command;
+  };
+  for (const Move& move :
+       {Move{kIdcMoveTabLeft, kPageUp, Command::kMoveTabLeft},
+        Move{kIdcMoveTabRight, kPageDown, Command::kMoveTabRight}}) {
+    ShortcutTable table(LinuxRows());
+    EXPECT_EQ(AsSet(table.KeysOf(move.id)), (ChordSet{{move.key, kC | kS}}));
+    EXPECT_EQ(move.command, Map(table, move.key, kC | kS).command);
+    EXPECT_EQ(0u, Declared(table).count({move.key, kC | kS}));
+    for (const ReadOnlyBinding& binding : table.ReadOnlyBindings()) {
+      EXPECT_NE(move.id, binding.id);
+    }
+    // Moved: the page gets the old key first, then nothing runs.
+    table.SetOverrides({{move.id, Custom(kF9, kC)}});
+    EXPECT_NE(nullptr, table.OverrideOf(move.id));
+    EXPECT_EQ(move.command, Map(table, kF9, kC).command);
+    EXPECT_EQ(Command::kInert, Map(table, move.key, kC | kS).command);
+    EXPECT_EQ(0u, Declared(table).count({move.key, kC | kS}));
+    table.SetOverrides({{move.id, Disabled()}});
+    EXPECT_EQ(Command::kInert, Map(table, move.key, kC | kS).command);
+  }
 }
 
 // The commands that take no override still own Chromium's keys, for the

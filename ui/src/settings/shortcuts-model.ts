@@ -308,6 +308,18 @@ const COMMANDS: Readonly<Record<number, CommandText>> = {
     keywords: [],
     macName: 'IDC_SELECT_PREVIOUS_TAB',
   },
+  34033: {
+    title: 'settings.shortcuts.command.moveTabLeft',
+    description: 'settings.shortcuts.description.moveTabLeft',
+    keywords: [],
+    macName: 'IDC_MOVE_TAB_PREVIOUS',
+  },
+  34032: {
+    title: 'settings.shortcuts.command.moveTabRight',
+    description: 'settings.shortcuts.description.moveTabRight',
+    keywords: [],
+    macName: 'IDC_MOVE_TAB_NEXT',
+  },
   52500: {
     title: 'settings.shortcuts.command.searchTabs',
     description: 'settings.shortcuts.description.tabSearch',
@@ -363,8 +375,6 @@ const OWNER_TITLES: Readonly<Record<number, Key>> = {
   35007: 'settings.shortcuts.command.basicPrint',
   40023: 'settings.shortcuts.command.inspectWithDeveloperTools',
   40005: 'settings.shortcuts.command.openDeveloperConsole',
-  34032: 'settings.shortcuts.command.moveTabRight',
-  34033: 'settings.shortcuts.command.moveTabLeft',
   34057: 'settings.shortcuts.command.newSplitTab',
 };
 

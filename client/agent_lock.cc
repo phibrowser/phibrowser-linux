@@ -125,6 +125,8 @@ bool AgentLockAllows(Command command) {
     case Command::kForward:
     case Command::kNextTab:
     case Command::kPreviousTab:
+    case Command::kMoveTabLeft:
+    case Command::kMoveTabRight:
     case Command::kInert:
     case Command::kDownloads:
     case Command::kToggleDevTools:

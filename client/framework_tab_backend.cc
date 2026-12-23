@@ -180,6 +180,14 @@ bool FrameworkTabBackend::MoveTabBefore(int64_t window,
   return framework_ && framework_->MoveTabBefore(window, tab, anchor, "");
 }
 
+bool FrameworkTabBackend::MoveTabBeforeInGroup(int64_t window,
+                                               int32_t tab,
+                                               int32_t anchor,
+                                               const std::string& group) {
+  return framework_ &&
+         framework_->MoveTabBefore(window, tab, anchor, group.c_str());
+}
+
 bool FrameworkTabBackend::PlaceNewTabBefore(int64_t window,
                                             int32_t tab,
                                             int32_t anchor) {

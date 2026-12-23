@@ -243,8 +243,8 @@ TEST_F(KeyHandlingTest, UnknownChordsStayUnhandled) {
   ShellId shell = OpenWithInstance();
   const std::pair<int32_t, uint32_t> keys[] = {
       // Ctrl+S is Toggle Sidebar; Ctrl+Shift+S is not.
-      {'W', kC | kA},  {'L', kC | kA},  {'A', 0},       {0x21, kC | kS},
-      {0x22, kC | kS}, {0x09, kC | kA}, {'S', kC | kS}, {0x1B, 0},
+      {'W', kC | kA},  {'L', kC | kA}, {'A', 0},
+      {0x09, kC | kA}, {'S', kC | kS}, {0x1B, 0},
   };
   for (const auto& key : keys) {
     EXPECT_FALSE(ShellKey(shell, 100, key.first, key.second));

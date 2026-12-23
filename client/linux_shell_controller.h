@@ -1585,6 +1585,13 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
                  int64_t window,
                  bool placeholder,
                  bool forward);
+  // Moves the active tab of the presented window one place towards the end of
+  // its strip or the start (MoveActiveTab); nothing unless `window` is
+  // presented, not in placeholder mode.
+  void MoveTab(phi_framework::ShellId shell,
+               int64_t window,
+               bool placeholder,
+               bool forward);
   // Switches the window to the Space: presents its instance, or
   // asks for a Browser first. Ignored for an unknown Space, the current
   // one, or a dead shell.

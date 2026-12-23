@@ -32,6 +32,8 @@ enum class Command {
   kQuit,
   kNextTab,           // Strip order, wrapping (Chromium's IDC_SELECT_NEXT_TAB).
   kPreviousTab,       // Likewise backwards.
+  kMoveTabLeft,       // The active tab one place up (IDC_MOVE_TAB_PREVIOUS).
+  kMoveTabRight,      // One place down (IDC_MOVE_TAB_NEXT).
   kToggleFullscreen,  // F11: the Phi window's fullscreen.
   kInert,             // The chord is taken and nothing runs.
   kDownloads,         // Ctrl+J: toggles the downloads popup.

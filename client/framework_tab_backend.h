@@ -72,6 +72,10 @@ class FrameworkTabBackend final : public TabBackend {
                                           int32_t before_tab) override;
   bool MoveTabToEnd(int64_t window, int32_t tab) override;
   bool MoveTabBefore(int64_t window, int32_t tab, int32_t anchor) override;
+  bool MoveTabBeforeInGroup(int64_t window,
+                            int32_t tab,
+                            int32_t anchor,
+                            const std::string& group) override;
   bool PlaceNewTabBefore(int64_t window, int32_t tab, int32_t anchor) override;
   bool MoveTabAfter(int64_t window,
                     int32_t tab,

@@ -114,7 +114,7 @@ describe('titles and descriptions', () => {
 
   it('has the texts of the file, bookmark and tab commands that joined later', () => {
     // Mac ShortcutsViewModel.swift:538-748, ShortcutDescriptions.swift:32-158.
-    const ids = [40000, 35004, 35007, 35012, 34056, 34101];
+    const ids = [40000, 35004, 35007, 35012, 34056, 34101, 34033, 34032];
     expect(ids.map((id) => [titleOf(row(id, null)), descriptionOf(row(id, null))])).toEqual([
       ['Open File\u2026', 'Choose a file to open in Phi.'],
       ['Save Page', 'Save the current page to a file.'],
@@ -122,6 +122,8 @@ describe('titles and descriptions', () => {
       ['Mute Site', 'Mute or unmute audio from the current site.'],
       ['Move Tab to New Window', 'Move the current tab to a new window.'],
       ['Create New Tab Group', 'Create a new tab group.'],
+      ['Move Tab Left', 'Move the current tab one position to the left.'],
+      ['Move Tab Right', 'Move the current tab one position to the right.'],
     ]);
   });
 

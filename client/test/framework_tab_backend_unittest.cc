@@ -72,6 +72,7 @@ TEST(FrameworkTabBackendTest, WithoutAFrameworkEveryCallFails) {
   EXPECT_FALSE(backend.AddTabToSplit(1, "s", 2, 1));
   EXPECT_FALSE(backend.RemoveTabFromSplit(1, 2));
   EXPECT_FALSE(backend.MoveTabInSplit(1, 2, 0));
+  EXPECT_FALSE(backend.MoveTabBeforeInGroup(1, 2, 3, "g"));
   EXPECT_EQ(std::vector<int32_t>({0, 0}),
             backend.OpenBackgroundTabs(
                 1, {{"http://a/", "A"}, {"http://b/", ""}}, 0));

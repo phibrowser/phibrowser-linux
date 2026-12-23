@@ -132,6 +132,12 @@ class TabBackend {
   // refusal. PinnedActions puts an unpinned tab or split at the new-tab
   // position with it (Mac placeAtNewTabPosition, BrowserState.swift:5559-5563).
   virtual bool MoveTabBefore(int64_t window, int32_t tab, int32_t anchor) = 0;
+  // MoveTabBefore with the group `group` named ("" for none), as MoveTabAfter
+  // names it: a move inside a tab group, or into one, ends in that group.
+  virtual bool MoveTabBeforeInGroup(int64_t window,
+                                    int32_t tab,
+                                    int32_t anchor,
+                                    const std::string& group) = 0;
   // The initial placement of a tab the client just opened, before `anchor`
   // (PlaceNewTabBefore, phi_framework_api.h:1884-1896, the Mac's
   // placeNewTabWithWindowId:tabId:beforeTabId:): not a user move, so the

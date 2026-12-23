@@ -52,6 +52,8 @@ constexpr CommandRow kCommands[] = {
     {Command::kQuit, true},
     {Command::kNextTab, false},
     {Command::kPreviousTab, false},
+    {Command::kMoveTabLeft, false},
+    {Command::kMoveTabRight, false},
     {Command::kToggleFullscreen, true},
     {Command::kInert, false},
     {Command::kDownloads, false},

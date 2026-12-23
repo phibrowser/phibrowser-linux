@@ -160,9 +160,10 @@ const std::vector<GroupSpec>& Groups() {
         kCommandIdTaskManager}},
       {"tab",
        {kCommandIdSplitWithNewTab, kCommandIdNextTab, kCommandIdPreviousTab,
-        kCommandIdDuplicateTab, kCommandIdMuteSite, kCommandIdTabSearch,
-        kCommandIdCloseOtherTabs, kCommandIdCloseTabsToRight,
-        kCommandIdMoveTabToNewWindow, kCommandIdCreateNewTabGroup}},
+        kCommandIdMoveTabLeft, kCommandIdMoveTabRight, kCommandIdDuplicateTab,
+        kCommandIdMuteSite, kCommandIdTabSearch, kCommandIdCloseOtherTabs,
+        kCommandIdCloseTabsToRight, kCommandIdMoveTabToNewWindow,
+        kCommandIdCreateNewTabGroup}},
       {"spaces", {kCommandIdNextSpace, kCommandIdPreviousSpace}},
   };
   return kGroups;

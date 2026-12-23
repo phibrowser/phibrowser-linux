@@ -108,8 +108,8 @@ TEST(ShortcutPaneTest, TheGroupsAndRowsFollowMacsOrderWithoutAnyOverride) {
   EXPECT_EQ(IdsOf(*GroupOf(groups, "window")),
             (std::vector<int>{40022, 40012, 40006}));
   EXPECT_EQ(IdsOf(*GroupOf(groups, "tab")),
-            (std::vector<int>{90030, 34016, 34017, 34027, 35012, 52500, 35023,
-                              35022, 34056, 34101}));
+            (std::vector<int>{90030, 34016, 34017, 34033, 34032, 34027, 35012,
+                              52500, 35023, 35022, 34056, 34101}));
   EXPECT_EQ(IdsOf(*GroupOf(groups, "spaces")),
             (std::vector<int>{90005, 90006}));
 }
@@ -762,7 +762,8 @@ TEST(ShortcutPaneTest, ARowLeavesTheReadOnlyListAndAStayedCommandKeepsItsLine) {
       BuildShortcutGroups(table, {});
   const std::vector<SettingsReservedShortcut> lines =
       BuildReservedShortcuts(table, {});
-  for (const int id : {33007, 33003, 40005, 40023, 34101, 40000, 35007}) {
+  for (const int id :
+       {33007, 33003, 40005, 40023, 34101, 40000, 35007, 34032, 34033}) {
     EXPECT_EQ(nullptr, LineOf(lines, id)) << id;
     const SettingsShortcutRow* row = RowOf(groups, id);
     ASSERT_NE(nullptr, row) << id;
@@ -772,7 +773,7 @@ TEST(ShortcutPaneTest, ARowLeavesTheReadOnlyListAndAStayedCommandKeepsItsLine) {
   ASSERT_NE(nullptr, force_reload);
   EXPECT_EQ(std::optional<SettingsKeycap>(Cap('R', true, true, false, "R")),
             force_reload->key);
-  for (const int id : {37001, 34032, 34033, 35001, 34104}) {
+  for (const int id : {37001, 35001, 34104}) {
     EXPECT_NE(nullptr, LineOf(lines, id)) << id;
     EXPECT_EQ(nullptr, RowOf(groups, id)) << id;
   }

@@ -657,6 +657,8 @@
   "settings.shortcuts.description.nextTab": "Select the next tab.",
   "settings.shortcuts.command.selectPreviousTab": "Select Previous Tab",
   "settings.shortcuts.description.previousTab": "Select the previous tab.",
+  "settings.shortcuts.description.moveTabLeft": "Move the current tab one position to the left.",
+  "settings.shortcuts.description.moveTabRight": "Move the current tab one position to the right.",
   "settings.shortcuts.command.searchTabs": "Tab Search",
   "settings.shortcuts.description.tabSearch": "Search open tabs.",
   "settings.shortcuts.command.selectNextSpace": "Next Space",
