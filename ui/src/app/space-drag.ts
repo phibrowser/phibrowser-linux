@@ -45,21 +45,6 @@ export function pipAt(view: StripView, count: number, x: number): number | null 
 }
 
 /**
- * The first and the last index that shows whole: only such a pip can be
- * dragged (Mac SpacesStripView.swift:366-372). Half a pixel is a rounded width
- * or scroll position, no cut.
- */
-export function wholePips(view: Omit<StripView, 'left'>): {
-  readonly first: number;
-  readonly last: number;
-} {
-  return {
-    first: Math.max(0, Math.ceil((view.scrollLeft - 0.5) / STEP)),
-    last: Math.floor((view.scrollLeft + view.width + 0.5 - ITEM) / STEP),
-  };
-}
-
-/**
  * `items` with the Space `id` at `index` (at most the last place before the
  * agent Spaces) and those between shifted by one (Mac
  * SpacesStripView.swift:295-301); `items` itself when that changes nothing.

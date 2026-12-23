@@ -7,7 +7,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { ComponentProps } from 'react';
 import { useRealPointerMove } from './real-pointer-move';
 import { SpaceStrip } from './SpaceStrip';
-import { centerScrollLeft } from './strip-scroll';
 import { makeClient } from './test-helpers';
 import { stubEmojiCanvas } from './test-emoji-canvas';
 import type { PageMessage, ShellState, SpaceCardMessage, SpaceItem } from '../bridge';
@@ -588,14 +587,6 @@ describe('while the create form is open', () => {
 });
 
 describe('many Spaces', () => {
-  it('centres the current item in the part that scrolls, and keeps to the ends', () => {
-    // 28 per item: 24 wide and 4 apart; a 140 wide window shows 5.
-    expect(centerScrollLeft(10, 100, 140)).toBe(10 * 28 + 12 - 70);
-    expect(centerScrollLeft(0, 100, 140)).toBe(0);
-    expect(centerScrollLeft(99, 100, 140)).toBe(100 * 28 - 4 - 140);
-    expect(centerScrollLeft(3, 4, 140)).toBe(0);
-  });
-
   it('puts the current item in view when the Space changes', () => {
     const many = Array.from({ length: 50 }, (_, n) => space(`s${String(n)}`));
     const { emit } = setup();
@@ -604,7 +595,6 @@ describe('many Spaces', () => {
     const el = document.querySelector('.space-viewport')!;
     let left = 0;
     Object.defineProperty(el, 'clientWidth', { configurable: true, value: 140 });
-    Object.defineProperty(el, 'scrollWidth', { configurable: true, value: 50 * 28 - 4 });
     Object.defineProperty(el, 'scrollLeft', {
       configurable: true,
       get: () => left,
@@ -613,7 +603,8 @@ describe('many Spaces', () => {
       },
     });
     emit(state('s30', many));
-    expect(left).toBe(30 * 28 + 12 - 70);
+    // Four of 24 and both peeks in 140: it is the last whole one.
+    expect(left).toBe(27 * 28 - 16);
   });
 
   it('slides by whole items with the wheel, and only for the vertical wheel', () => {
@@ -623,7 +614,6 @@ describe('many Spaces', () => {
     const el = document.querySelector('.space-viewport')!;
     let left = 0;
     Object.defineProperty(el, 'clientWidth', { configurable: true, value: 140 });
-    Object.defineProperty(el, 'scrollWidth', { configurable: true, value: 50 * 28 - 4 });
     Object.defineProperty(el, 'scrollLeft', {
       configurable: true,
       get: () => left,
@@ -632,18 +622,17 @@ describe('many Spaces', () => {
       },
     });
     fireEvent.wheel(el, { deltaY: 28 });
-    expect(left).toBe(28);
+    expect(left).toBe(28 - 16);
     fireEvent.wheel(el, { deltaY: 56 });
-    expect(left).toBe(28 * 3);
+    expect(left).toBe(28 * 3 - 16);
     fireEvent.wheel(el, { deltaY: -28 });
-    expect(left).toBe(28 * 2);
+    expect(left).toBe(28 * 2 - 16);
     fireEvent.wheel(el, { deltaY: -10000 });
     expect(left).toBe(0);
     fireEvent.wheel(el, { deltaY: 10000 });
-    expect(left).toBe(50 * 28 - 4 - 140);
-    left = 56;
-    fireEvent.wheel(el, { deltaX: 40, deltaY: 0 });
-    expect(left).toBe(56);
+    expect(left).toBe(46 * 28 - 16);
+    fireEvent.wheel(el, { deltaX: -40, deltaY: 0 });
+    expect(left).toBe(46 * 28 - 16);
   });
 });
 

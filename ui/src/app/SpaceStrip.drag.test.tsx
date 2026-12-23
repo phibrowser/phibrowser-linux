@@ -1,7 +1,7 @@
 // Copyright 2026 Phinomenon Inc.
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
-// Dragging a Space's pip along the strip.
+// Dragging a Space's pip along the strip, and the window of the row that shows.
 import { act, createEvent, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SpaceItem } from '../bridge';
@@ -41,9 +41,10 @@ const state = (ids: string, current = ids.charAt(0)) => ({
   spaces: { items: spaces(ids), current, profiles: [] },
 });
 
-/** The strip's left edge in the page and the room for its pips: seven. */
+/** The strip's left edge in the page and the room for its pips: seven, or six and a peek at each side. */
 const LEFT = 8;
 const WIDTH = 196;
+let width = WIDTH;
 /** The page's x of the middle of the pip at `index`, and of the gap after it. */
 const over = (index: number) => LEFT + index * 28 + 12;
 const gapAfter = (index: number) => LEFT + index * 28 + 26;
@@ -54,11 +55,11 @@ const animate = vi.fn<(frames: Keyframe[], options: KeyframeAnimationOptions) =>
 
 const DRAFT = { icon: 'phi:phi-icon-mail', theme: '' };
 
-function setup(ids = 'ABCD') {
+function setup(ids = 'ABCD', current?: string) {
   const utils = makeClient();
   const props = { client: utils.client, onAdd: vi.fn(), realMove: { current: true } };
   const view = render(<SpaceStrip {...props} draft={null} />);
-  utils.emit(state(ids));
+  utils.emit(state(ids, current));
   utils.bridge.sent.length = 0;
   const strip = () => view.container.querySelector<HTMLElement>('.space-strip')!;
   const viewport = () => view.container.querySelector<HTMLElement>('.space-viewport')!;
@@ -119,6 +120,34 @@ const runFrames = () => {
 };
 const draggable = (elements: Iterable<Element>) =>
   Array.from(elements, (element) => element.getAttribute('draggable'));
+/** The Spaces that can be dragged: those that show whole. */
+const whole = (pips: readonly HTMLElement[]) =>
+  pips
+    .filter((pip) => pip.draggable)
+    .map((pip) => pip.dataset['spaceId'])
+    .join('');
+
+/** What the row was scrolled to since the last call, each write. */
+const setScroll = vi.fn<(to: number) => void>();
+const scrolls = () => {
+  const all = setScroll.mock.calls.map(([to]) => to);
+  setScroll.mockClear();
+  return all;
+};
+/** How the whole row slid since the last call. */
+const slides = () => {
+  const all = animate.mock.calls.filter((_, index) =>
+    (animate.mock.contexts[index] as Element).matches('.space-track'),
+  );
+  animate.mockClear();
+  return all;
+};
+const slide = (by: number, duration: number, easing: string) => [
+  [{ transform: `translateX(${String(by)}px)` }, { transform: 'none' }],
+  { duration, easing, composite: 'add' },
+];
+const switched = (by: number) => slide(by, 100, 'ease-in-out');
+const wheeled = (by: number) => slide(by, 150, 'ease-out');
 
 beforeEach(() => {
   frames = new Map();
@@ -131,7 +160,20 @@ beforeEach(() => {
   vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((frame) => {
     frames.delete(frame);
   });
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(WIDTH);
+  width = WIDTH;
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width);
+  const offsets = new WeakMap<Element, number>();
+  setScroll.mockClear();
+  vi.spyOn(Element.prototype, 'scrollLeft', 'get').mockImplementation(function (this: Element) {
+    return offsets.get(this) ?? 0;
+  });
+  vi.spyOn(Element.prototype, 'scrollLeft', 'set').mockImplementation(function (
+    this: Element,
+    to: number,
+  ) {
+    offsets.set(this, to);
+    setScroll(to);
+  });
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
     this: HTMLElement,
   ) {
@@ -175,15 +217,9 @@ describe('which pips can be dragged', () => {
 
   it('are those that show whole, as the row scrolls', () => {
     const { pips, viewport } = setup('ABCDEFGHIJ');
-    const whole = () =>
-      pips()
-        .filter((pip) => pip.draggable)
-        .map((pip) => pip.dataset['spaceId'])
-        .join('');
-    expect(whole()).toBe('ABCDEFG');
-    viewport().scrollLeft = 40;
-    fireEvent.scroll(viewport());
-    expect(whole()).toBe('CDEFGH');
+    expect(whole(pips())).toBe('ABCDEF');
+    fireEvent.wheel(viewport(), { deltaY: 56 });
+    expect(whole(pips())).toBe('CDEFGH');
   });
 });
 
@@ -216,8 +252,9 @@ describe('the start of a drag', () => {
     expect(data.setDragImage.mock.calls).toEqual([[icon, 7, 13]]);
   });
 
-  // The press centres the pip where the row scrolls, and the browser takes what
-  // is then under the point of the press for the source.
+  // A list or a new width can move the row between the press and the first
+  // motion, and the browser takes what is then under the point of the press
+  // for the source.
   it('drags the pip that was pressed, whatever is at that point by then', () => {
     const { press, begin, pip, send, order, viewport } = setup();
     const data = new Transfer();
@@ -323,8 +360,7 @@ describe('a drag over the strip', () => {
 
   it('finds the pips of a scrolled row, one that peeks too', () => {
     const { start, send, order, viewport } = setup('ABCDEFGHIJ');
-    viewport().scrollLeft = 40;
-    fireEvent.scroll(viewport());
+    fireEvent.wheel(viewport(), { deltaY: 56 });
     const data = start('D');
     // The second pip shows its last 12.
     send('dragOver', LEFT + 5, data);
@@ -571,59 +607,58 @@ describe('a list that comes during a drag', () => {
 });
 
 describe('the row during a drag', () => {
-  /** Ten Spaces, three more than show; what the row was scrolled to, each time. */
-  function long(current = 'A') {
-    const all = setup('ABCDEFGHIJ');
-    const element = all.viewport();
-    Object.defineProperty(element, 'scrollWidth', { value: 276 });
-    let at = 0;
-    const scrolls: number[] = [];
-    Object.defineProperty(element, 'scrollLeft', {
-      get: () => at,
-      set: (to: number) => {
-        at = to;
-        scrolls.push(to);
-      },
-    });
-    all.emit(state('ABCDEFGHIJ', current));
-    scrolls.length = 0;
-    return { ...all, scrolls };
-  }
+  const TEN = 'ABCDEFGHIJ';
 
   it('is not moved by the wheel until the drag is over', () => {
-    const { start, end, viewport, scrolls } = long();
+    const { start, end, viewport } = setup(TEN);
     const data = start('A');
     fireEvent.wheel(viewport(), { deltaY: 56 });
-    expect(scrolls).toEqual([]);
+    expect(scrolls()).toEqual([]);
     end('A', data);
-    scrolls.length = 0;
     // Nor is the wheel's turn kept for later.
     fireEvent.wheel(viewport(), { deltaY: 28 });
-    expect(scrolls).toEqual([28]);
+    expect(scrolls()).toEqual([12]);
   });
 
-  it('centres on the current Space once, after a drag that ends without a drop', () => {
-    const { start, end, send, emit, scrolls } = long();
-    const data = start('A');
-    send('dragOver', over(3), data);
-    emit(state('ABCDEFGHIJ', 'F'));
-    emit(state('ABCDEFGHIJK', 'F'));
-    expect(scrolls).toEqual([]);
-    end('A', data);
-    // The sixth in the middle: 5 * 28 + 12 - 98.
-    expect(scrolls).toEqual([54]);
+  // Mac SpacesStripRowView.swift:338, :853, :991-1010, :1066-1073.
+  it.each(['a drop', 'an end without one'])('stays where it is, and after %s too', (how) => {
+    const { start, end, send, emit, viewport } = setup(TEN);
+    const data = start('B');
+    send('dragOver', over(2), data);
+    emit(state(TEN, 'H'));
+    fireEvent.wheel(viewport(), { deltaY: 84 });
+    emit(state(`${TEN}K`, 'H'));
+    if (how === 'a drop') send('drop', over(2), data);
+    end('B', data);
+    emit(state(how === 'a drop' ? 'ACBDEFGHIJK' : `${TEN}K`, 'H'));
+    expect(scrolls()).toEqual([]);
+    expect(slides()).toEqual([]);
+    emit(state(how === 'a drop' ? 'ACBDEFGHIJK' : `${TEN}K`, 'J'));
+    expect(scrolls()).toEqual([96]);
+    expect(slides()).toEqual([switched(96)]);
   });
 
-  it('centres once after a drop, where the order shown has the current Space', () => {
-    const { start, end, send, emit, scrolls } = long('F');
+  it('leaves a pip dropped in the slot that peeks where it is', () => {
+    const { start, end, send, emit, order } = setup(TEN, 'F');
     const data = start('F');
-    // Scrolled by 54: the fifth is at 4 * 28 - 54.
-    send('dragOver', over(4) - 54, data);
-    expect(scrolls).toEqual([]);
-    send('drop', over(4) - 54, data);
+    send('dragOver', over(6), data);
+    expect(order()).toBe('ABCDEGFHIJ');
+    send('drop', over(6), data);
     end('F', data);
-    emit(state('ABCDFEGHIJ', 'F'));
-    expect(scrolls).toEqual([26]);
+    emit(state('ABCDEGFHIJ', 'F'));
+    expect(order()).toBe('ABCDEGFHIJ');
+    expect(scrolls()).toEqual([]);
+    expect(slides()).toEqual([]);
+  });
+
+  // Mac SpacesStripRowView.swift:414-430.
+  it('shows the slot of a Space being made when the form ends the drag', () => {
+    const { start, send, setDraft } = setup(TEN, 'F');
+    const data = start('B');
+    send('dragOver', over(2), data);
+    setDraft(DRAFT);
+    expect(scrolls()).toEqual([12]);
+    expect(slides()).toEqual([]);
   });
 
   it('shows no pip as hovered', () => {
@@ -766,19 +801,19 @@ describe('the motion', () => {
     expect(motions().map(([id, from]) => [id, from])).toEqual([['B', 'translate(6px, 0px)']]);
   });
 
-  it('flies it to where its slot is once the row is centred', () => {
-    const { press, begin, pip, send, viewport, emit } = setup('ABCDEFGHIJ');
-    emit(state('ABCDEFGHIJ', 'F'));
-    expect(viewport().scrollLeft).toBe(54);
+  it('flies it to where its slot is in a scrolled row', () => {
+    const { press, begin, pip, send, viewport } = setup('ABCDEFGHIJ', 'F');
+    fireEvent.wheel(viewport(), { deltaY: 56 });
+    animate.mockClear();
+    scrolls();
     const data = new Transfer();
-    press(pip('F'), { clientX: over(5) - 54, clientY: 52 });
+    press(pip('F'), { clientX: over(5) - 40, clientY: 52 });
     begin(pip('F'), data);
-    send('dragOver', over(4) - 54, data);
+    send('dragOver', over(4) - 40, data);
     motions();
-    send('drop', over(4) - 54, data);
-    expect(viewport().scrollLeft).toBe(26);
-    // The row moved right by 28 under the pointer.
-    expect(motions().map(([id, from]) => [id, from])).toEqual([['F', 'translate(-28px, 0px)']]);
+    send('drop', over(4) - 40 + 6, data);
+    expect(scrolls()).toEqual([]);
+    expect(motions().map(([id, from]) => [id, from])).toEqual([['F', 'translate(6px, 0px)']]);
   });
 
   it('is left out where elements cannot be animated', () => {
@@ -791,9 +826,198 @@ describe('the motion', () => {
   });
 });
 
+// Mac SpacesStripRowLayout.swift:43-61 and SpacesStripRowView.swift:395-477.
+describe('the part of a long row that shows', () => {
+  const TEN = 'ABCDEFGHIJ';
+  const fades = (viewport: HTMLElement) =>
+    ['--fade-start', '--fade-end'].map((name) => viewport.style.getPropertyValue(name));
+
+  it('reaches the current Space at first, without motion', () => {
+    const { pips } = setup(TEN, 'H');
+    expect(scrolls()).toEqual([40]);
+    expect(slides()).toEqual([]);
+    expect(whole(pips())).toBe('CDEFGH');
+  });
+
+  it('is the start of the row when the current Space is in it', () => {
+    const { pips, viewport } = setup(TEN, 'F');
+    expect(viewport().scrollLeft).toBe(0);
+    expect(whole(pips())).toBe('ABCDEF');
+    expect(fades(viewport())).toEqual(['0px', '32px']);
+  });
+
+  it('stays for a Space that shows whole', () => {
+    const { emit } = setup(TEN);
+    emit(state(TEN, 'D'));
+    expect(scrolls()).toEqual([]);
+    expect(slides()).toEqual([]);
+  });
+
+  it('slides just far enough for one that does not', () => {
+    const { pips, viewport, emit } = setup(TEN);
+    emit(state(TEN, 'H'));
+    expect(scrolls()).toEqual([40]);
+    expect(slides()).toEqual([switched(40)]);
+    expect(fades(viewport())).toEqual(['16px', '16px']);
+    expect(whole(pips())).toBe('CDEFGH');
+    emit(state(TEN, 'B'));
+    expect(scrolls()).toEqual([12]);
+    expect(slides()).toEqual([switched(-28)]);
+    emit(state(TEN, 'J'));
+    expect(scrolls()).toEqual([96]);
+    expect(slides()).toEqual([switched(84)]);
+    expect(fades(viewport())).toEqual(['16px', '0px']);
+  });
+
+  it('slides with the wheel, up to the ends', () => {
+    const { viewport } = setup(TEN);
+    fireEvent.wheel(viewport(), { deltaY: 56 });
+    expect(scrolls()).toEqual([40]);
+    expect(slides()).toEqual([wheeled(40)]);
+    fireEvent.wheel(viewport(), { deltaY: 10000 });
+    expect(scrolls()).toEqual([96]);
+    fireEvent.wheel(viewport(), { deltaY: -10000 });
+    expect(scrolls()).toEqual([0]);
+    slides();
+    fireEvent.wheel(viewport(), { deltaX: 100, deltaY: 56 });
+    expect(scrolls()).toEqual([]);
+    expect(slides()).toEqual([]);
+  });
+
+  it('is the whole row, still under the wheel, while all pips fit', () => {
+    const { viewport } = setup('ABCD');
+    fireEvent.wheel(viewport(), { deltaY: 56 });
+    expect(scrolls()).toEqual([]);
+    expect(slides()).toEqual([]);
+    expect(fades(viewport())).toEqual(['0px', '0px']);
+  });
+
+  it('stays where the wheel left it until a Space out of it is chosen', () => {
+    const { viewport, emit } = setup(TEN);
+    fireEvent.wheel(viewport(), { deltaY: 56 });
+    scrolls();
+    slides();
+    emit(state(TEN, 'C'));
+    expect(scrolls()).toEqual([]);
+    emit(state(TEN, 'A'));
+    expect(scrolls()).toEqual([0]);
+    expect(slides()).toEqual([switched(-40)]);
+  });
+
+  it('follows a new width at once, stopping a slide', () => {
+    let resized: () => void = vi.fn();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+        observe = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    const cancel = vi.fn();
+    const getAnimations = vi.fn(() => [{ cancel }]);
+    Object.defineProperty(Element.prototype, 'getAnimations', {
+      value: getAnimations,
+      configurable: true,
+    });
+    try {
+      const { viewport, emit } = setup(TEN);
+      emit(state(TEN, 'H'));
+      scrolls();
+      slides();
+      cancel.mockClear();
+      act(resized);
+      expect(cancel).not.toHaveBeenCalled();
+      width = 140;
+      act(resized);
+      expect(scrolls()).toEqual([96]);
+      expect(slides()).toEqual([]);
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(getAnimations.mock.contexts.at(-1)).toBe(viewport().firstElementChild);
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'getAnimations');
+    }
+  });
+
+  it('follows a new list at once', () => {
+    const { emit } = setup(TEN, 'J');
+    scrolls();
+    emit(state('CDEFGHIJ', 'J'));
+    expect(scrolls()).toEqual([40]);
+    // The current Space with the list.
+    emit(state('CDEFGHIJK', 'C'));
+    expect(scrolls()).toEqual([0]);
+    emit(state('CDEFGHIJKL', 'C'));
+    expect(scrolls()).toEqual([]);
+    expect(slides()).toEqual([]);
+  });
+
+  it('shows the slot of a Space being made, at once', () => {
+    const { setDraft } = setup(TEN, 'H');
+    scrolls();
+    setDraft(DRAFT);
+    expect(scrolls()).toEqual([68]);
+    setDraft(null);
+    expect(scrolls()).toEqual([]);
+    expect(slides()).toEqual([]);
+  });
+
+  // Mac SpacesStripRowView.swift:975-979.
+  it('goes to the current Space before a picker hangs from it', () => {
+    const { viewport, bridge } = setup(TEN);
+    fireEvent.wheel(viewport(), { deltaY: 10000 });
+    scrolls();
+    slides();
+    bridge.sent.length = 0;
+    act(() => {
+      bridge.emit({ type: 'open_icon_picker' });
+    });
+    expect(scrolls()).toEqual([0]);
+    expect(slides()).toEqual([]);
+    expect(bridge.sent).toEqual([expect.objectContaining({ space_id: 'A', x: LEFT })]);
+  });
+});
+
+// Mac SpacesStripRowView.swift:801-816: only a whole pip switches at the press,
+// so the row never moves under a held button.
+describe('a press on a pip that only peeks', () => {
+  it('switches when it is let go there', () => {
+    const { press, pip, bridge } = setup('ABCDEFGHIJ');
+    press(pip('G'));
+    expect(bridge.sent).toEqual([]);
+    fireEvent.click(pip('G'), { detail: 1 });
+    expect(bridge.sent).toEqual([{ type: 'space_select', space_id: 'G' }]);
+    bridge.sent.length = 0;
+    press(pip('F'));
+    expect(bridge.sent).toEqual([{ type: 'space_select', space_id: 'F' }]);
+    fireEvent.click(pip('F'), { detail: 1 });
+    expect(bridge.sent).toHaveLength(1);
+  });
+
+  it('switches nothing with a key held', () => {
+    const { press, pip, bridge } = setup('ABCDEFGHIJ');
+    press(pip('G'), { ctrlKey: true });
+    fireEvent.click(pip('G'), { detail: 1, ctrlKey: true });
+    expect(bridge.sent).toEqual([]);
+  });
+
+  it('is the same for an agent Space', () => {
+    const { press, pip, bridge } = setup('ABCDEFgHIJ');
+    press(pip('g'));
+    expect(bridge.sent).toEqual([]);
+    fireEvent.click(pip('g'), { detail: 1 });
+    expect(bridge.sent).toEqual([{ type: 'space_select', space_id: 'g' }]);
+  });
+});
+
 it('runs no timer in a whole drag and asks for one animation frame', () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });
-  const { start, end, send } = setup();
+  const { start, end, send, emit, viewport } = setup('ABCDEFGHIJ');
+  emit(state('ABCDEFGHIJ', 'H'));
+  fireEvent.wheel(viewport(), { deltaY: -10000 });
+  expect(slides()).toHaveLength(2);
   const data = start('A');
   runFrames();
   send('dragOver', over(1), data);

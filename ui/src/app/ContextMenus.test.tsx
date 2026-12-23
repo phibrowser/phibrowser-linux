@@ -4,7 +4,7 @@
 // Context menus in the page: a right click asks the client for a menu with client-area
 // coordinates, the Space strip's "..." and the pickers of the menus' Change
 // Icon... and Edit Theme.
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { createClientStore, FakeBridge, type ShellState, type SpaceItem } from '../bridge';
@@ -185,29 +185,24 @@ describe('a right click', () => {
 });
 
 describe('the Space strip when the items do not fit', () => {
+  /** The strip with room for all three Spaces, or for one and a peek. */
   function fit(over: boolean) {
-    const viewport = document.querySelector('.space-viewport')!;
-    Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: 100 });
-    Object.defineProperty(viewport, 'scrollWidth', {
-      configurable: true,
-      value: over ? 400 : 100,
-    });
-    fireEvent.scroll(viewport);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(over ? 60 : 80);
+    return setup();
   }
 
   it('shows + while they fit and ... when they do not', () => {
-    setup();
     fit(false);
     expect(screen.getByRole('button', { name: 'New Space' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'More Spaces' })).toBeNull();
+    cleanup();
     fit(true);
     expect(screen.getByRole('button', { name: 'More Spaces' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'New Space' })).toBeNull();
   });
 
   it('sends where the ... button is when it is clicked', () => {
-    const { bridge } = setup();
-    fit(true);
+    const { bridge } = fit(true);
     const more = screen.getByRole('button', { name: 'More Spaces' });
     vi.spyOn(more, 'getBoundingClientRect').mockReturnValue({
       left: 230.2,

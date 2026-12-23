@@ -132,8 +132,8 @@ export function useSpaceDrag({
   useEffect(() => {
     const node = strip.current;
     if (!drawn || !node) return undefined;
-    // The pip the button went down on, and where on it. The press switches the
-    // Space and centres its pip, so by the dragstart the browser may find
+    // The pip the button went down on, and where on it. A list or a new width
+    // can move the row before the dragstart, and the browser may then find
     // another one at that point: the pressed one is dragged (Mac
     // SpacesStripView.swift:428-460, :476-484).
     let pressed: { readonly pip: Element; readonly grab: Point } | null = null;
@@ -280,8 +280,7 @@ export function useSpaceDrag({
 /**
  * Flies the dropped pip from where the drag image was into its slot, which a
  * page cannot do with the image itself (Mac SpacesStripRowView.swift:1051-1060).
- * To be called after what scrolls the row at the end of a drag, for the slot's
- * place.
+ * To be called after what places the row, for the slot's place.
  */
 export function useSpaceLanding(
   viewport: RefObject<HTMLElement | null>,

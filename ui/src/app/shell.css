@@ -236,7 +236,7 @@ body {
   padding: 4.8px 0;
   margin: -4.8px 0;
 
-  /* Many Spaces: the ends fade where more is hidden (:921, :1054-1080). */
+  /* Many Spaces: the ends fade where more is hidden, as wide as the strip says (Mac SpacesStripRowView.swift:583-600). */
   --fade-start: 0px;
   --fade-end: 0px;
 
@@ -249,18 +249,13 @@ body {
   );
 }
 
-.space-viewport[data-more-start='true'] {
-  --fade-start: 14px;
-}
-
-.space-viewport[data-more-end='true'] {
-  --fade-end: 14px;
-}
-
 .space-track {
   display: flex;
   width: max-content;
   gap: 4px;
+
+  /* Room to scroll on: at the row's end half of a pip still shows before the first whole one. */
+  padding-right: 100%;
 }
 
 .space-item {

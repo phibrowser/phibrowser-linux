@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { SpaceItem } from '../bridge';
-import { movableAfter, pipAt, spaceOrder, wholePips } from './space-drag';
+import { movableAfter, pipAt, spaceOrder } from './space-drag';
 
 /** A stored Space per capital, an Incognito one for "i", an agent's for "g". */
 const spaces = (ids: string): SpaceItem[] =>
@@ -51,24 +51,6 @@ describe('the pip under the pointer', () => {
     expect(pipAt(VIEW, 2, 59)).toBe(1);
     expect(pipAt(VIEW, 2, 70)).toBeNull();
     expect(pipAt(VIEW, 0, 10)).toBeNull();
-  });
-});
-
-describe('the pips wholly in the viewport', () => {
-  it.each([
-    [0, 0, 2],
-    [8, 1, 3],
-    [28, 1, 3],
-    // Between two pixels.
-    [28.3, 1, 3],
-    [35.7, 2, 4],
-  ])('scrolled by %d are %i to %i', (scrollLeft, first, last) => {
-    expect(wholePips({ ...VIEW, scrollLeft })).toEqual({ first, last });
-  });
-
-  it('are none in a strip without a width', () => {
-    const { first, last } = wholePips({ width: 0, scrollLeft: 0 });
-    expect(last).toBeLessThan(first);
   });
 });
 
