@@ -4,6 +4,8 @@
 #ifndef CLIENT_TEST_FAKE_BOOKMARK_STORE_H_
 #define CLIENT_TEST_FAKE_BOOKMARK_STORE_H_
 
+#include <algorithm>
+#include <cstddef>
 #include <map>
 #include <set>
 #include <string>
@@ -121,22 +123,30 @@ class FakeBookmarkStore : public BookmarkStore {
   }
   bool Move(const std::string& /*profile*/,
             const std::string& guid,
-            const std::string& parent) override {
-    calls.push_back("move " + guid + " [" + parent + "]");
-    BookmarkNode* found = Find(guid);
-    if (!succeed || fail_move || !found) {
+            const std::string& parent,
+            const std::string& before) override {
+    calls.push_back("move " + guid + " [" + parent + "] before " + before);
+    if (!succeed || fail_move) {
       return false;
     }
     for (auto& [key, tree] : trees) {
-      for (auto it = tree.begin(); it != tree.end(); ++it) {
-        if (it->guid == guid) {
-          BookmarkNode node = *it;
-          tree.erase(it);
-          node.parent = parent;
-          Add(key, node);
-          return true;
-        }
+      const auto row = std::ranges::find(tree, guid, &BookmarkNode::guid);
+      if (row == tree.end()) {
+        continue;
       }
+      // The row and its subtree stand together, the row first.
+      const auto end =
+          tree.begin() + static_cast<std::ptrdiff_t>(EndOfSubtree(
+                             tree, static_cast<size_t>(row - tree.begin())));
+      std::vector<BookmarkNode> moving(row, end);
+      tree.erase(row, end);
+      moving.front().parent = parent;
+      const auto at =
+          before.empty()
+              ? tree.begin() + static_cast<std::ptrdiff_t>(EndOf(tree, parent))
+              : std::ranges::find(tree, before, &BookmarkNode::guid);
+      tree.insert(at, moving.begin(), moving.end());
+      return true;
     }
     return false;
   }
@@ -233,25 +243,29 @@ class FakeBookmarkStore : public BookmarkStore {
   std::vector<std::string> calls;
 
  private:
-  void Add(const std::string& key, const BookmarkNode& node) {
-    // At the end of its parent's subtree, which keeps parents first.
-    std::vector<BookmarkNode>& tree = trees[key];
-    size_t at = tree.size();
-    if (!node.parent.empty()) {
-      size_t parent_at = tree.size();
-      for (size_t i = 0; i < tree.size(); ++i) {
-        if (tree[i].guid == node.parent) {
-          parent_at = i;
-        }
-      }
-      at = parent_at == tree.size() ? tree.size() : parent_at + 1;
-      std::set<std::string> inside = {node.parent};
-      while (at < tree.size() && inside.count(tree[at].parent)) {
-        inside.insert(tree[at].guid);
-        ++at;
-      }
+  // Past the last row inside the one at `at`.
+  static size_t EndOfSubtree(const std::vector<BookmarkNode>& tree, size_t at) {
+    std::set<std::string> inside = {tree[at].guid};
+    size_t end = at + 1;
+    while (end < tree.size() && inside.count(tree[end].parent)) {
+      inside.insert(tree[end].guid);
+      ++end;
     }
-    tree.insert(tree.begin() + static_cast<std::ptrdiff_t>(at), node);
+    return end;
+  }
+  // Where a last child of `parent` goes, which keeps parents first.
+  static size_t EndOf(const std::vector<BookmarkNode>& tree,
+                      const std::string& parent) {
+    const auto row = std::ranges::find(tree, parent, &BookmarkNode::guid);
+    return parent.empty() || row == tree.end()
+               ? tree.size()
+               : EndOfSubtree(tree, static_cast<size_t>(row - tree.begin()));
+  }
+  void Add(const std::string& key, const BookmarkNode& node) {
+    std::vector<BookmarkNode>& tree = trees[key];
+    tree.insert(
+        tree.begin() + static_cast<std::ptrdiff_t>(EndOf(tree, node.parent)),
+        node);
   }
   BookmarkNode* Find(const std::string& guid) {
     for (auto& [key, tree] : trees) {

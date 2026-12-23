@@ -651,6 +651,7 @@ TEST(ProtocolFixturesTest, PageToClientFixturesAreTheOnesTheClientKnows) {
                                    "bm_root_toggle",
                                    "bm_menu",
                                    "bm_rename",
+                                   "bm_move",
                                    "bm_edit_end",
                                    "window_minimize",
                                    "window_maximize",
@@ -1167,6 +1168,11 @@ TEST(ProtocolFixturesTest, BookmarkActionFixturesAreRead) {
   EXPECT_EQ(PageActionKind::kBmRename, action.kind);
   EXPECT_EQ("F-1", action.guid);
   EXPECT_EQ("Reading list", action.text);
+  action = ReadAction("bm_move");
+  EXPECT_EQ(PageActionKind::kBmMove, action.kind);
+  EXPECT_EQ("B-1", action.guid);
+  EXPECT_EQ("F-1", action.parent);
+  EXPECT_EQ("B-2", action.before_guid);
 }
 
 TEST(ProtocolFixturesTest, AnEmptyRenameTextIsReadAndTheOtherNeedsAreKept) {

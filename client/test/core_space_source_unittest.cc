@@ -69,19 +69,27 @@ class CoreSpaceSourceTest : public testing::Test {
   void RefuseReorders() const {
     // Rewriting a row with another sort order (what a reorder does) aborts;
     // a new row, or one rewritten as it is, is fine.
+    RunSql(
+        "CREATE TRIGGER no_reorder BEFORE INSERT ON space "
+        "WHEN EXISTS (SELECT 1 FROM space WHERE spaceId = "
+        "NEW.spaceId AND sortOrder != NEW.sortOrder) BEGIN "
+        "SELECT RAISE(ABORT, 'x'); END;");
+  }
+  // The store refuses every write of a bookmark row from now on, also of one
+  // that stays as it is.
+  void RefuseTabWrites() const {
+    RunSql(
+        "CREATE TRIGGER no_tab_write BEFORE INSERT ON tab BEGIN "
+        "SELECT RAISE(ABORT, 'x'); END;");
+  }
+  void RunSql(const char* sql) const {
     sqlite3* db = nullptr;
     ASSERT_EQ(sqlite3_open((root_ / "Phi" / "users" / "default-account-id" /
                             "localDB" / store::kStoreFilename)
                                .c_str(),
                            &db),
               SQLITE_OK);
-    ASSERT_EQ(sqlite3_exec(db,
-                           "CREATE TRIGGER no_reorder BEFORE INSERT ON space "
-                           "WHEN EXISTS (SELECT 1 FROM space WHERE spaceId = "
-                           "NEW.spaceId AND sortOrder != NEW.sortOrder) BEGIN "
-                           "SELECT RAISE(ABORT, 'x'); END;",
-                           nullptr, nullptr, nullptr),
-              SQLITE_OK);
+    ASSERT_EQ(sqlite3_exec(db, sql, nullptr, nullptr, nullptr), SQLITE_OK);
     sqlite3_close(db);
   }
 
@@ -514,6 +522,24 @@ TEST_F(CoreSpaceSourceTest, ASplitBookmarkIsOneRowInTheSharedShape) {
             R"([{"url":"https://c/"},{"title":"D","url":"https://d/"}])"));
     EXPECT_EQ(row->layout, std::optional<std::string>("vertical"));
   }
+}
+
+// The store writes and stamps a row also when a move leaves it in place, so
+// such a move does not reach it (Mac BookmarkSectionController.swift:199-212).
+TEST_F(CoreSpaceSourceTest, ABookmarkMoveToWhereItIsWritesNothing) {
+  Seed({});
+  auto source = OpenCoreSpaceSource(UserDataDir());
+  BookmarkStore* marks = source->Bookmarks();
+  const std::string a = marks->CreateBookmark("Default", "default-space", "",
+                                              "https://a/", "A", nullptr);
+  const std::string b = marks->CreateBookmark("Default", "default-space", "",
+                                              "https://b/", "B", nullptr);
+  RefuseTabWrites();
+  EXPECT_TRUE(marks->Move("Default", a, "", b));
+  EXPECT_TRUE(marks->Move("Default", a, "", a));
+  EXPECT_TRUE(marks->Move("Default", b, "", ""));
+  // A move that changes the order is a write, and refused.
+  EXPECT_FALSE(marks->Move("Default", b, "", a));
 }
 
 // A row another client wrote (Mac's has url and title only; the core reads

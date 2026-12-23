@@ -70,7 +70,8 @@ class BookmarksSource final : public BookmarkStore {
                       const std::string& layout) override;
   bool Move(const std::string& profile_id,
             const std::string& guid,
-            const std::string& parent) override;
+            const std::string& parent,
+            const std::string& before) override;
   bool Delete(const std::string& guid) override;
   bool SetLastSeen(const std::string& guid) override;
   bool RootCollapsed(const std::string& space_id) override;
@@ -87,9 +88,11 @@ class BookmarksSource final : public BookmarkStore {
   // write (which installs a new view): read it before writing.
   const model::BookmarkView* Find(const std::string& guid,
                                   model::OwnerKey* owner) const;
-  // Where a create in |owner|'s tree under |parent| lands: the folder when
-  // |parent| is a folder of that owner, else the owner's root (the old
-  // store's and Mac's fallback).
+  // Nodes() of |owner|'s tree.
+  std::vector<BookmarkNode> NodesOf(const model::OwnerKey& owner) const;
+  // Where a create or a move in |owner|'s tree under |parent| lands: the
+  // folder when |parent| is a folder of that owner, else the owner's root (the
+  // old store's and Mac's fallback for a create; a move checks it first).
   host_v1::BookmarkDestination DestinationIn(const model::OwnerKey& owner,
                                              const std::string& parent) const;
   // CreateBookmark and CreateSplitBookmark: |panes| and |layout| only for a

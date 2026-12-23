@@ -8646,6 +8646,7 @@ bool IsPinOrBookmarkRequest(PageActionKind kind) {
     case PageActionKind::kBmRootToggle:
     case PageActionKind::kBmMenu:
     case PageActionKind::kBmRename:
+    case PageActionKind::kBmMove:
       return true;
     default:
       return false;
@@ -8778,6 +8779,7 @@ void LinuxShellController::HandleAction(phi_framework::ShellId shell,
     case PageActionKind::kBmRootToggle:
     case PageActionKind::kBmMenu:
     case PageActionKind::kBmRename:
+    case PageActionKind::kBmMove:
       if (action.kind == PageActionKind::kBmClick) {
         // Mac BrowserState+Bookmark.swift:234 (openBookmark).
         group_overview_.Clear(shell);
@@ -9023,6 +9025,7 @@ void LinuxShellController::HandleAction(phi_framework::ShellId shell,
     case PageActionKind::kBmRootToggle:
     case PageActionKind::kBmMenu:
     case PageActionKind::kBmRename:
+    case PageActionKind::kBmMove:
     case PageActionKind::kWindowMinimize:
     case PageActionKind::kWindowMaximize:
     case PageActionKind::kWindowRestore:

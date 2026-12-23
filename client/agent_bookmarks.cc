@@ -230,7 +230,7 @@ AgentVerbResult Move(AgentBookmarkHost* host,
       (!parent.empty() && IsWithin(scope->nodes, parent, guid))) {
     return Refuse("unknown_folder");
   }
-  return AnswerWrite(host, store->Move(scope->profile_id, guid, parent),
+  return AnswerWrite(host, store->Move(scope->profile_id, guid, parent, ""),
                      AgentBookmarkSpaceJson(scope->space_id));
 }
 

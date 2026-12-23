@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
+#include "client/bookmark_store.h"
 #include "client/linux_shell_controller.h"
 #include "client/profile_list.h"
 #include "client/tab_state.h"
@@ -362,6 +363,23 @@ TEST_F(IncognitoWindowTest, CtrlDDoesNotBookmarkInIt) {
   const ShellId incognito = Incognito(300);
   const size_t calls = source_.bookmarks.calls.size();
   Key(incognito, 300, kVkD, kCtrl);
+  EXPECT_EQ(source_.bookmarks.calls.size(), calls);
+}
+
+// Mac SidebarTabListViewController.swift:1901-1910: it takes no bookmark drop.
+TEST_F(IncognitoWindowTest, ABookmarkMoveFromItDoesNothing) {
+  BookmarkNode mark;
+  mark.guid = "a";
+  mark.url = "https://a/";
+  BookmarkNode folder;
+  folder.guid = "f";
+  folder.folder = true;
+  source_.bookmarks.Tree("default-space") = {folder, mark};
+  Start();
+  const ShellId incognito = Incognito(300);
+  const size_t calls = source_.bookmarks.calls.size();
+  Page(incognito,
+       R"({"v":1,"type":"bm_move","guid":"a","parent":"f","before_guid":""})");
   EXPECT_EQ(source_.bookmarks.calls.size(), calls);
 }
 

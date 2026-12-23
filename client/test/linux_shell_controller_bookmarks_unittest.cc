@@ -336,6 +336,134 @@ TEST_F(BookmarkTest, APressOnAFolderOpensItsRowsInEveryPhiWindowOfTheSpace) {
             std::string::npos);
 }
 
+// The guids of the rows a `bookmarks` slice lists, in order.
+std::vector<std::string> RowsOf(const std::string& state) {
+  std::vector<std::string> rows;
+  const std::string key = "\"guid\":\"";
+  for (size_t at = state.find(key); at != std::string::npos;
+       at = state.find(key, at)) {
+    at += key.size();
+    rows.push_back(state.substr(at, state.find('"', at) - at));
+  }
+  return rows;
+}
+
+std::string BmMove(const std::string& guid,
+                   const std::string& parent,
+                   const std::string& before) {
+  return R"({"v":1,"type":"bm_move","guid":")" + guid + R"(","parent":")" +
+         parent + R"(","before_guid":")" + before + "\"}";
+}
+
+// A drag in the section: every Phi window that shows the Space gets the new
+// rows, another Space's window none.
+TEST_F(BookmarkTest, AMovedRowStandsAtItsPlaceInEveryPhiWindowOfTheSpace) {
+  source_.bookmarks.Tree("default-space") = {
+      Folder("f", ""), Mark("a", "f", "https://a/"),
+      Mark("b", "", "https://b/"), Mark("c", "", "https://c/")};
+  source_.bookmarks.Tree("s2") = {Mark("z", "", "https://z/")};
+  source_.bookmarks.expanded = {"f"};
+  const ShellId first = Start();
+  const ShellId second = SecondWindow(101);
+  const ShellId other = SecondWindow(102);
+  Visit(other, "s2", 200);
+  source_.bookmarks.calls.clear();
+  const size_t told = PostsWith(other, "\"bookmarks\"");
+  Page(first, BmMove("c", "f", "a"));
+  EXPECT_EQ(source_.bookmarks.calls,
+            (std::vector<std::string>{"move c [f] before a"}));
+  const std::vector<std::string> rows = {"f", "c", "a", "b"};
+  EXPECT_EQ(RowsOf(LastPage(first, "\"bookmarks\"")), rows);
+  EXPECT_EQ(RowsOf(LastPage(second, "\"bookmarks\"")), rows);
+  EXPECT_EQ(PostsWith(other, "\"bookmarks\""), told);
+}
+
+TEST_F(BookmarkTest, AMovedFolderStaysOpenWithItsRowsAndItsTabs) {
+  source_.bookmarks.Tree("default-space") = {Folder("f", ""),
+                                             Mark("a", "f", "https://a/"),
+                                             Mark("b", "", "https://b/")};
+  source_.bookmarks.expanded = {"f"};
+  tabs_.windows[100] = ThreeTabs();
+  Retag(tabs_, 100, 2, "a");
+  const ShellId shell = Start();
+  Page(shell, BmMove("f", "", ""));
+  std::string state = LastPage(shell, "\"bookmarks\"");
+  EXPECT_EQ(RowsOf(state), (std::vector<std::string>{"b", "f", "a"}));
+  EXPECT_NE(state.find("\"tab\":2"), std::string::npos) << state;
+  // The open bookmark itself.
+  Page(shell, BmMove("a", "", "b"));
+  state = LastPage(shell, "\"bookmarks\"");
+  EXPECT_EQ(RowsOf(state), (std::vector<std::string>{"a", "b", "f"}));
+  EXPECT_NE(state.find("\"tab\":2"), std::string::npos) << state;
+  EXPECT_EQ(tabs_.CountCalls("tag 100 2 "), 0);
+}
+
+// A closed folder's rows are not in the section: a drop into it names the
+// folder and no row, and does not open it (Mac
+// SidebarTabListViewController.swift:4285-4296).
+TEST_F(BookmarkTest, ARowGoesIntoAClosedFolderWhichStaysClosed) {
+  source_.bookmarks.Tree("default-space") = {Folder("f", ""),
+                                             Mark("a", "f", "https://a/"),
+                                             Mark("b", "", "https://b/")};
+  const ShellId shell = Start();
+  Page(shell, BmMove("b", "f", ""));
+  EXPECT_EQ(source_.bookmarks.calls,
+            (std::vector<std::string>{"move b [f] before "}));
+  EXPECT_EQ(RowsOf(LastPage(shell, "\"bookmarks\"")),
+            (std::vector<std::string>{"f"}));
+}
+
+TEST_F(BookmarkTest, AMoveThatNamesNoPlaceOfTheSectionDoesNothing) {
+  source_.bookmarks.Tree("default-space") = {
+      Folder("open", ""),
+      Mark("a", "open", "https://a/"),
+      Folder("inner", "open"),
+      Folder("shut", ""),
+      Mark("hidden", "shut", "https://h/"),
+      Folder("deep", "shut"),
+      Mark("b", "", "https://b/"),
+      Mark("c", "", "https://c/")};
+  source_.bookmarks.Tree("s2") = {Folder("z", "")};
+  source_.bookmarks.expanded = {"open"};
+  const ShellId shell = Start();
+  const size_t told = PostsWith(shell, "\"bookmarks\"");
+  const std::vector<std::string> moves[] = {
+      {"nope", "", ""},         // No row.
+      {"hidden", "", ""},       // Not listed: in a closed folder.
+      {"b", "nope", ""},        // No folder.
+      {"b", "z", ""},           // Another Space's.
+      {"b", "c", ""},           // A bookmark.
+      {"b", "deep", ""},        // Not listed.
+      {"b", "", "nope"},        // No row to stand before.
+      {"b", "", "a"},           // One of another folder.
+      {"b", "shut", "hidden"},  // Not listed.
+      {"open", "open", ""},     // Into itself.
+      {"open", "inner", ""},    // Into its own subtree.
+      {"b", "", "c"},           // Where it is.
+      {"c", "", ""},            // Where it is.
+  };
+  for (const std::vector<std::string>& move : moves) {
+    Page(shell, BmMove(move[0], move[1], move[2]));
+    EXPECT_TRUE(source_.bookmarks.calls.empty())
+        << move[0] << " into [" << move[1] << "] before [" << move[2] << "]";
+    source_.bookmarks.calls.clear();
+  }
+  EXPECT_EQ(PostsWith(shell, "\"bookmarks\""), told);
+}
+
+// The store refused: the rows stay and nothing is sent.
+TEST_F(BookmarkTest, AMoveTheStoreRefusesLeavesTheSection) {
+  source_.bookmarks.Tree("default-space") = {Mark("a", "", "https://a/"),
+                                             Mark("b", "", "https://b/")};
+  const ShellId shell = Start();
+  source_.bookmarks.fail_move = true;
+  const size_t told = PostsWith(shell, "\"bookmarks\"");
+  Page(shell, BmMove("b", "", "a"));
+  EXPECT_EQ(source_.bookmarks.calls,
+            (std::vector<std::string>{"move b [] before a"}));
+  EXPECT_EQ(PostsWith(shell, "\"bookmarks\""), told);
+}
+
 TEST_F(BookmarkTest, TheHeaderFoldsTheSectionOfThatSpaceOnly) {
   source_.bookmarks.Tree("default-space") = {Mark("a", "", "https://a/")};
   source_.bookmarks.Tree("s2") = {Mark("z", "", "https://z/")};

@@ -1976,17 +1976,142 @@ TEST_P(SpaceSourceContractTest,
       marks->CreateBookmark("Default", sp, one, "https://a/", "A", nullptr);
   marks->CreateBookmark("Default", sp, two, "https://b/", "B", nullptr);
   marks->CreateBookmark("Default", sp, "", "https://t/", "T", nullptr);
-  EXPECT_TRUE(marks->Move("Default", a, two));
+  EXPECT_TRUE(marks->Move("Default", a, two, ""));
   std::vector<BookmarkNode> nodes = marks->Nodes("Default", sp);
   ASSERT_EQ(TitlesOf(nodes),
             (std::vector<std::string>{"One", "Two", "B", "A", "T"}));
   EXPECT_EQ(nodes[3].parent, two);
-  EXPECT_TRUE(marks->Move("Default", a, ""));
+  EXPECT_TRUE(marks->Move("Default", a, "", ""));
   nodes = marks->Nodes("Default", sp);
   ASSERT_EQ(TitlesOf(nodes),
             (std::vector<std::string>{"One", "Two", "B", "T", "A"}));
   EXPECT_EQ(nodes[4].parent, "");
-  EXPECT_FALSE(marks->Move("Default", "nope", two));
+  EXPECT_FALSE(marks->Move("Default", "nope", two, ""));
+}
+
+// The top level's rows, a folder's own in parentheses after it: "One(A B) C".
+std::string TreeOf(const std::vector<BookmarkNode>& nodes,
+                   const std::string& parent = "") {
+  std::string text;
+  for (const BookmarkNode& node : nodes) {
+    if (node.parent == parent) {
+      text += (text.empty() ? "" : " ") + node.title;
+      if (node.folder) {
+        text += "(" + TreeOf(nodes, node.guid) + ")";
+      }
+    }
+  }
+  return text;
+}
+
+// The tree the moves below start from: "One(A B) Two() C D".
+std::map<std::string, std::string> SeedMoveTree(BookmarkStore& marks) {
+  const std::string sp = "default-space";
+  std::map<std::string, std::string> ids;
+  ids[""] = "";
+  ids["One"] = marks.CreateFolder("Default", sp, "", "One");
+  ids["Two"] = marks.CreateFolder("Default", sp, "", "Two");
+  for (const auto& [title, parent] :
+       std::vector<std::pair<std::string, std::string>>{
+           {"A", "One"}, {"B", "One"}, {"C", ""}, {"D", ""}}) {
+    ids[title] = marks.CreateBookmark("Default", sp, ids[parent],
+                                      "https://" + title + "/", title, nullptr);
+  }
+  return ids;
+}
+
+// A drag in the bookmark section (Mac BookmarkSectionController.swift:172-219,
+// BrowserState.swift:2947-2963): before the row named, "" for the end, a
+// folder with everything inside it; the order survives a reopen.
+TEST_P(SpaceSourceContractTest, AMovedBookmarkStandsBeforeTheRowNamed) {
+  struct Case {
+    const char* guid;
+    const char* parent;
+    const char* before;
+    const char* tree;
+  };
+  const Case cases[] = {
+      {"D", "", "C", "One(A B) Two() D C"},    // Up.
+      {"One", "", "D", "Two() C One(A B) D"},  // Down.
+      {"One", "", "", "Two() C D One(A B)"},
+      {"C", "One", "B", "One(A C B) Two() D"},
+      {"A", "", "Two", "One(B) A Two() C D"},
+      {"B", "One", "A", "One(B A) Two() C D"},
+      {"A", "One", "", "One(B A) Two() C D"},
+      {"C", "Two", "", "One(A B) Two(C) D"},
+      {"One", "Two", "", "Two(One(A B)) C D"},
+      // Where it is already: true, the same tree.
+      {"C", "", "D", "One(A B) Two() C D"},
+      {"D", "", "", "One(A B) Two() C D"},
+      {"C", "", "C", "One(A B) Two() C D"},
+      {"A", "One", "B", "One(A B) Two() C D"},
+      {"B", "One", "", "One(A B) Two() C D"},
+  };
+  for (const Case& move : cases) {
+    SCOPED_TRACE(std::string(move.guid) + " into [" + move.parent +
+                 "] before [" + move.before + "]");
+    std::map<std::string, std::string> ids;
+    {
+      auto source = Open();
+      BookmarkStore* marks = source->Bookmarks();
+      ids = SeedMoveTree(*marks);
+      ASSERT_EQ(TreeOf(marks->Nodes("Default", "default-space")),
+                "One(A B) Two() C D");
+      EXPECT_TRUE(marks->Move("Default", ids[move.guid], ids[move.parent],
+                              ids[move.before]));
+      EXPECT_EQ(TreeOf(marks->Nodes("Default", "default-space")), move.tree);
+    }
+    auto again = Open();
+    BookmarkStore* marks = again->Bookmarks();
+    EXPECT_EQ(TreeOf(marks->Nodes("Default", "default-space")), move.tree);
+    // An empty tree for the next case.
+    for (const char* title : {"One", "Two", "A", "B", "C", "D"}) {
+      marks->Delete(ids[title]);
+    }
+    ASSERT_TRUE(marks->Nodes("Default", "default-space").empty());
+  }
+}
+
+// What no drop asks for (Mac BookmarkSectionController.swift:131-158; an
+// unknown folder: DataCoreBookmarkStore.swift:319-320): false, and the tree
+// stays.
+TEST_P(SpaceSourceContractTest, AMoveToNoPlaceOfItsTreeIsRefused) {
+  auto source = Open();
+  BookmarkStore* marks = source->Bookmarks();
+  const std::string s2 = SeedSpace(*source, "s2", "Default");
+  const std::string elsewhere =
+      marks->CreateFolder("Default", s2, "", "Elsewhere");
+  ASSERT_FALSE(elsewhere.empty());
+  std::map<std::string, std::string> ids = SeedMoveTree(*marks);
+  ids["Inner"] =
+      marks->CreateFolder("Default", "default-space", ids["One"], "Inner");
+  const std::string tree = "One(A B Inner()) Two() C D";
+  ASSERT_EQ(TreeOf(marks->Nodes("Default", "default-space")), tree);
+  struct Case {
+    const char* what;
+    std::string guid;
+    std::string parent;
+    std::string before;
+  };
+  const Case cases[] = {
+      {"an unknown row", "nope", "", ""},
+      {"no row", "", "", ""},
+      {"an unknown folder", ids["C"], "nope", ""},
+      {"a bookmark as the folder", ids["C"], ids["D"], ""},
+      {"another Space's folder", ids["C"], elsewhere, ""},
+      {"into itself", ids["One"], ids["One"], ""},
+      {"into its own subtree", ids["One"], ids["Inner"], ""},
+      {"before an unknown row", ids["C"], "", "nope"},
+      {"before a row of another folder", ids["C"], "", ids["A"]},
+      {"before a row of the top level", ids["C"], ids["One"], ids["D"]},
+      {"before itself in another folder", ids["C"], ids["One"], ids["C"]},
+  };
+  for (const Case& move : cases) {
+    SCOPED_TRACE(move.what);
+    EXPECT_FALSE(marks->Move("Default", move.guid, move.parent, move.before));
+    EXPECT_EQ(TreeOf(marks->Nodes("Default", "default-space")), tree);
+    EXPECT_EQ(TreeOf(marks->Nodes("Default", s2)), "Elsewhere()");
+  }
 }
 
 // Change Profile, the bookmarks' part: a re-bound

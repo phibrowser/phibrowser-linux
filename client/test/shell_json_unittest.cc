@@ -1116,6 +1116,34 @@ TEST_F(PageActionTest, PinMoveCarriesTheRecordAndTheOneItGoesBefore) {
   EXPECT_EQ("", action_.before_guid);
 }
 
+// A bookmark or folder row dropped in the section: the folder it goes into and
+// the row it is to stand before, both "" for the end of the top level.
+TEST_F(PageActionTest, BmMoveCarriesTheRowItsFolderAndTheRowItGoesBefore) {
+  ASSERT_TRUE(Parse(
+      R"({"v":1,"type":"bm_move","guid":"c","parent":"one","before_guid":"b"})"));
+  EXPECT_EQ(PageActionKind::kBmMove, action_.kind);
+  EXPECT_EQ("c", action_.guid);
+  EXPECT_EQ("one", action_.parent);
+  EXPECT_EQ("b", action_.before_guid);
+  ASSERT_TRUE(Parse(
+      R"({"v":1,"type":"bm_move","guid":"c","parent":"","before_guid":""})"));
+  EXPECT_EQ("", action_.parent);
+  EXPECT_EQ("", action_.before_guid);
+}
+
+TEST_F(PageActionTest, BmMoveNeedsAllThreeTexts) {
+  for (const char* members : {R"("parent":"one","before_guid":"b")",
+                              R"("guid":"","parent":"one","before_guid":"b")",
+                              R"("guid":"c","before_guid":"b")",
+                              R"("guid":"c","parent":null,"before_guid":"b")",
+                              R"("guid":"c","parent":3,"before_guid":"b")",
+                              R"("guid":"c","parent":"one")",
+                              R"("guid":"c","parent":"one","before_guid":null)",
+                              R"("guid":"c","parent":"one","before_guid":3)"}) {
+    ExpectRejected(std::string(R"({"v":1,"type":"bm_move",)") + members + "}");
+  }
+}
+
 TEST_F(PageActionTest, TabPinCarriesTheTabAndTheRecordItGoesBefore) {
   ASSERT_TRUE(Parse(R"({"v":1,"type":"tab_pin","id":101,"before_guid":"C"})"));
   EXPECT_EQ(PageActionKind::kTabPin, action_.kind);

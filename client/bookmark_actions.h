@@ -186,6 +186,16 @@ class BookmarkActions {
             const std::string& url,
             const std::string& folder,
             const std::string& folder_at_open);
+  // A row dropped in the section (Mac BookmarkSectionController.swift:172-219,
+  // BrowserState.swift:2947-2963): `guid`, a folder with everything inside it,
+  // goes into `parent` ("" = the top level), before its child `before` or,
+  // when that is "", after its last one. The store is asked once, and only
+  // for a move that CheckBookmarkMove finds allowed and that changes the
+  // tree. True when the tree changed.
+  bool Move(const Where& where,
+            const std::string& guid,
+            const std::string& parent,
+            const std::string& before);
   // The editor's Save from its "New Folder..." page (Mac EditPinnedTabView.
   // swift:932-941, BookmarkModel+Sidebar.swift:490-496): a folder named
   // `folder_name` (trimmed) at the top level of this Space, then Edit() with

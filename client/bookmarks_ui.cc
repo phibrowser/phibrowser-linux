@@ -48,6 +48,18 @@ const BookmarkRow* FindRow(const BookmarkSection& section,
   return nullptr;
 }
 
+// Whether the section lists the place a row was dropped at: the folder
+// `parent` ("" = the top level) and in it the row `before` ("" = its end; the
+// rows of a closed folder are not listed, so a drop into one names no row).
+bool IsPlaceOf(const BookmarkSection& section,
+               const std::string& parent,
+               const std::string& before) {
+  const BookmarkRow* folder = FindRow(section, parent);
+  const BookmarkRow* next = FindRow(section, before);
+  return (parent.empty() || (folder && folder->node.folder)) &&
+         (before.empty() || (next && next->node.parent == parent));
+}
+
 DialogButton Button(const char* id,
                     std::string_view label,
                     bool is_default,
@@ -77,7 +89,9 @@ void PinnedBookmarksUi::OnBookmarkAction(phi_framework::ShellId shell,
     return;
   }
   // Only a row of the section the page was last told of.
-  if (!FindRow(state->bookmarks, action.guid)) {
+  if (!FindRow(state->bookmarks, action.guid) ||
+      (action.kind == PageActionKind::kBmMove &&
+       !IsPlaceOf(state->bookmarks, action.parent, action.before_guid))) {
     return;
   }
   // Copied: the calls re-enter.
@@ -93,6 +107,12 @@ void PinnedBookmarksUi::OnBookmarkAction(phi_framework::ShellId shell,
       break;
     case PageActionKind::kBmRename:
       if (bookmarks_->Rename(where, action.guid, action.text)) {
+        host_.RefreshAllTabs();
+      }
+      break;
+    case PageActionKind::kBmMove:
+      if (bookmarks_->Move(where, action.guid, action.parent,
+                           action.before_guid)) {
         host_.RefreshAllTabs();
       }
       break;

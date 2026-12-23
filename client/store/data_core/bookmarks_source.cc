@@ -133,14 +133,18 @@ bool BookmarksSource::Usable() const {
 // siblings in order.
 std::vector<BookmarkNode> BookmarksSource::Nodes(const std::string& profile_id,
                                                  const std::string& space_id) {
+  return NodesOf(SpaceOwnerOf(profile_id, space_id));
+}
+
+std::vector<BookmarkNode> BookmarksSource::NodesOf(
+    const model::OwnerKey& owner) const {
   std::vector<BookmarkNode> nodes;
   const std::shared_ptr<const model::BookmarksView> view =
       access_.model().bookmarks();
   if (!access_.usable() || !view) {
     return nodes;
   }
-  const std::vector<model::BookmarkView>& rows =
-      view->Of(SpaceOwnerOf(profile_id, space_id));
+  const std::vector<model::BookmarkView>& rows = view->Of(owner);
   nodes.reserve(rows.size());
   for (const model::BookmarkView& row : rows) {
     BookmarkNode node;
@@ -369,36 +373,41 @@ bool BookmarksSource::SetSplitLayout(const std::string& guid,
       });
 }
 
-// The old store (core_space_source.cc Move; phi_local_store.cc
-// MoveBookmark): to the end of a folder, anywhere it is; an unknown parent
-// or none is the row's own Space's root (Mac LocalStore+Bookmark.swift
-// moveBookmark: "use the row's Space, fall back to its root for a
-// missing/nil parentId, and do not retag"); an unknown row and a move into
-// itself are false. A move into its own subtree is the core's to refuse
-// (WOULD_CYCLE); the place it already has is Unchanged, true. The profile
-// only chose the old store's root: the row's owner names it here.
+// bookmark_store.h Move, one command. The profile only chose the old store's
+// root: the row's owner names it here.
 bool BookmarksSource::Move(const std::string& /*profile_id*/,
                            const std::string& guid,
-                           const std::string& parent) {
+                           const std::string& parent,
+                           const std::string& before) {
   model::OwnerKey owner;
-  if (!Find(guid, &owner) || parent == guid) {
+  if (!Find(guid, &owner)) {
     return false;
+  }
+  const std::vector<BookmarkNode> nodes = NodesOf(owner);
+  const BookmarkMoveCheck check =
+      CheckBookmarkMove(nodes, guid, parent, before);
+  if (check != BookmarkMoveCheck::kMoves) {
+    return check == BookmarkMoveCheck::kUnchanged;
   }
   host_v1::Command command;
   host_v1::MoveBookmarks& move =
       command.kind.emplace<host_v1::Command::kMoveBookmarks>();
   move.ids = {guid};
   move.source = SpaceOwnerFor(owner);
-  host_v1::BookmarkDestination& destination = move.destination.emplace();
-  model::OwnerKey folder_owner;
-  const model::BookmarkView* folder =
-      parent.empty() ? nullptr : Find(parent, &folder_owner);
-  if (folder && folder->folder) {
-    destination.owner = SpaceOwnerFor(folder_owner);
-    destination.parent.emplace<host_v1::BookmarkDestination::kFolder>(parent);
-  } else {
-    destination.owner = SpaceOwnerFor(owner);
-    destination.parent.emplace<host_v1::BookmarkDestination::kUseRoot>();
+  move.destination = DestinationIn(owner, parent);
+  if (!before.empty()) {
+    // The core counts the folder's rows as they stand now, the moving one
+    // among them (DC crates/phi-core/src/bookmark_movement.rs: "Destination
+    // index refers to the original sibling list, before removals"). Without
+    // an index it appends.
+    int64_t index = 0;
+    for (const BookmarkNode& node : nodes) {
+      if (node.guid == before) {
+        break;
+      }
+      index += node.parent == parent ? 1 : 0;
+    }
+    move.index = index;
   }
   return Write("Move", std::move(command),
                {host_v1::Outcome::kChanged, host_v1::Outcome::kUnchanged})

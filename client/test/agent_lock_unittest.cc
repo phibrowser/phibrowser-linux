@@ -161,6 +161,7 @@ constexpr ActionRow kActions[] = {
     {PageActionKind::kBmRootToggle, false},
     {PageActionKind::kBmMenu, false},
     {PageActionKind::kBmRename, false},
+    {PageActionKind::kBmMove, false},
     // An agent's notification card is the app's.
     {PageActionKind::kNotificationAccept, true},
     {PageActionKind::kNotificationReject, true},

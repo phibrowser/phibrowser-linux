@@ -612,6 +612,100 @@ TEST(BookmarkActionsTest, ReplaceSavedUrlWritesThePagesUrlOnlyWhenItDiffers) {
   EXPECT_TRUE(f.store.calls.empty());
 }
 
+// The tree a drag starts from: one(a b) two() c d.
+std::vector<BookmarkNode> DragTree() {
+  return {Folder("one", ""),
+          Mark("a", "one", "https://a/"),
+          Mark("b", "one", "https://b/"),
+          Folder("two", ""),
+          Mark("c", "", "https://c/"),
+          Mark("d", "", "https://d/")};
+}
+
+// A row dropped in the section (Mac BookmarkSectionController.swift:172-219,
+// BrowserState.swift:2947-2963): one write of the store.
+TEST(BookmarkActionsTest, MoveAsksTheStoreOnce) {
+  struct Case {
+    const char* guid;
+    const char* parent;
+    const char* before;
+    std::vector<std::string> order;
+  };
+  const Case cases[] = {
+      {"d", "", "c", {"one", "a", "b", "two", "d", "c"}},
+      {"one", "", "", {"two", "c", "d", "one", "a", "b"}},
+      {"c", "one", "b", {"one", "a", "c", "b", "two", "d"}},
+      {"a", "", "two", {"one", "b", "a", "two", "c", "d"}},
+      {"b", "one", "a", {"one", "b", "a", "two", "c", "d"}},
+      {"a", "one", "", {"one", "b", "a", "two", "c", "d"}},
+      {"c", "two", "", {"one", "a", "b", "two", "c", "d"}},
+  };
+  for (const Case& move : cases) {
+    SCOPED_TRACE(std::string(move.guid) + " into [" + move.parent +
+                 "] before [" + move.before + "]");
+    Fixture f;
+    f.store.Tree("S") = DragTree();
+    EXPECT_TRUE(f.actions.Move(At(), move.guid, move.parent, move.before));
+    EXPECT_EQ(
+        f.store.calls,
+        (std::vector<std::string>{std::string("move ") + move.guid + " [" +
+                                  move.parent + "] before " + move.before}));
+    std::vector<std::string> order;
+    for (const BookmarkNode& node : f.actions.Nodes(At())) {
+      order.push_back(node.guid);
+      if (node.guid == move.guid) {
+        EXPECT_EQ(node.parent, move.parent);
+      }
+    }
+    EXPECT_EQ(order, move.order);
+  }
+}
+
+// Where the row is already (Mac BookmarkSectionController.swift:199-212), and
+// what no drop may ask for (:131-158).
+TEST(BookmarkActionsTest, MoveToTheSameOrToNoPlaceDoesNotAskTheStore) {
+  Fixture f;
+  f.store.Tree("S") = DragTree();
+  f.store.Tree("S").insert(f.store.Tree("S").begin() + 3,
+                           Folder("inner", "one"));
+  f.store.Tree("T") = {Folder("t", "")};
+  const std::vector<std::string> moves[] = {
+      // Unchanged.
+      {"c", "", "d"},
+      {"d", "", ""},
+      {"c", "", "c"},
+      {"a", "one", "b"},
+      // Refused.
+      {"nope", "", ""},
+      {"c", "nope", ""},
+      {"c", "d", ""},
+      {"c", "t", ""},
+      {"one", "one", ""},
+      {"one", "inner", ""},
+      {"c", "", "a"},
+      {"c", "one", "d"},
+  };
+  for (const std::vector<std::string>& move : moves) {
+    EXPECT_FALSE(f.actions.Move(At(), move[0], move[1], move[2]))
+        << move[0] << " into [" << move[1] << "] before [" << move[2] << "]";
+  }
+  EXPECT_TRUE(f.store.calls.empty());
+}
+
+TEST(BookmarkActionsTest, AMoveTheStoreRefusesIsToldInOneLine) {
+  Fixture f;
+  std::vector<std::string> problems;
+  f.actions.SetProblemSink(
+      [&](const std::string& text) { problems.push_back(text); });
+  f.store.Tree("S") = DragTree();
+  f.store.fail_move = true;
+  EXPECT_FALSE(f.actions.Move(At(), "d", "", "c"));
+  EXPECT_EQ(f.store.calls, (std::vector<std::string>{"move d [] before c"}));
+  ASSERT_EQ(problems.size(), 1u);
+  EXPECT_EQ(problems[0].find("t-d"), std::string::npos);
+  EXPECT_EQ(problems[0].find("https://d/"), std::string::npos);
+}
+
 // The editor's folder choice is the Space's folders,
 // depth first, each level in its stored order, depth 1 at the top level
 // (Mac EditPinnedTabView.swift:985-999, :1042-1047).
@@ -645,13 +739,15 @@ TEST(BookmarkActionsTest, EditWritesNameAndAddressAndMovesOnlyToAnotherFolder) {
       (std::vector<std::string>{"update a Mail | https://127.0.0.1:8000/m"}));
   f.store.calls.clear();
   EXPECT_TRUE(f.actions.Edit(At(), {}, "a", "Mail", "https://m/", "g", "f"));
-  EXPECT_EQ(f.store.calls, (std::vector<std::string>{
-                               "update a Mail | https://m/", "move a [g]"}));
+  EXPECT_EQ(f.store.calls,
+            (std::vector<std::string>{"update a Mail | https://m/",
+                                      "move a [g] before "}));
   f.store.calls.clear();
   // The root entry takes it out of every folder.
   EXPECT_TRUE(f.actions.Edit(At(), {}, "a", "Mail", "https://m/", "", "g"));
-  EXPECT_EQ(f.store.calls, (std::vector<std::string>{
-                               "update a Mail | https://m/", "move a []"}));
+  EXPECT_EQ(f.store.calls,
+            (std::vector<std::string>{"update a Mail | https://m/",
+                                      "move a [] before "}));
   EXPECT_TRUE(f.backend.calls.empty());
 }
 
@@ -689,7 +785,7 @@ TEST(BookmarkActionsTest, EditWithAnAddressThatIsNoUrlStillMovesTheBookmark) {
                        Mark("a", "f", "https://a/")};
   EXPECT_FALSE(f.actions.Edit(At(), {Tab(5, "https://a/", "a")}, "a", "Mail",
                               "not a url", "g", "f"));
-  EXPECT_EQ(f.store.calls, (std::vector<std::string>{"move a [g]"}));
+  EXPECT_EQ(f.store.calls, (std::vector<std::string>{"move a [g] before "}));
   const BookmarkNode& node = f.store.Tree("S").back();
   EXPECT_EQ(node.guid, "a");
   EXPECT_EQ(node.title, "t-a");
@@ -709,8 +805,9 @@ TEST(BookmarkActionsTest, EditThatTheStoreRefusesStillMovesAndLoadsNothing) {
   f.store.fail_update = true;
   EXPECT_FALSE(f.actions.Edit(At(), {Tab(5, "https://a/", "a")}, "a", "Mail",
                               "https://m/", "f", ""));
-  EXPECT_EQ(f.store.calls, (std::vector<std::string>{
-                               "update a Mail | https://m/", "move a [f]"}));
+  EXPECT_EQ(f.store.calls,
+            (std::vector<std::string>{"update a Mail | https://m/",
+                                      "move a [f] before "}));
   EXPECT_TRUE(f.backend.calls.empty());
   EXPECT_EQ(problems.size(), 1u);
 }
@@ -750,7 +847,7 @@ TEST(BookmarkActionsTest, EditComparesTheChoiceWithTheFolderAtOpen) {
   f.store.calls.clear();
   EXPECT_TRUE(f.actions.Edit(At(), {}, "a", "A", "https://a/", "g", "f"));
   EXPECT_EQ(f.store.calls, (std::vector<std::string>{"update a A | https://a/",
-                                                     "move a [g]"}));
+                                                     "move a [g] before "}));
 }
 
 // Gone while the editor was open (another Phi window deleted it), or a
@@ -778,7 +875,7 @@ TEST(BookmarkActionsTest, EditIntoANewFolderMakesItAtTheTopAndMovesIntoIt) {
   ASSERT_GE(writes.size(), 3u);
   EXPECT_EQ(writes[0], "folder S [] Later");
   EXPECT_EQ(writes[1], "update a Mail | https://m/");
-  EXPECT_EQ(writes[2], "move a [F1]");
+  EXPECT_EQ(writes[2], "move a [F1] before ");
   const BookmarkNode* node = nullptr;
   for (const BookmarkNode& n : f.store.Tree("S")) {
     if (n.guid == "a") {
@@ -814,7 +911,7 @@ TEST(BookmarkActionsTest, EditIntoANewFolderWithAnAddressThatIsNoUrl) {
                                            ""));
   ASSERT_FALSE(f.store.calls.empty());
   EXPECT_EQ(f.store.calls.front(), "folder S [] Later");
-  EXPECT_EQ(f.store.calls.back(), "move a [F1]");
+  EXPECT_EQ(f.store.calls.back(), "move a [F1] before ");
   for (const std::string& call : f.store.calls) {
     EXPECT_EQ(call.find("update"), std::string::npos) << call;
   }

@@ -852,7 +852,7 @@ bool BookmarkActions::Edit(const Where& where,
   // Changed against the folder shown when the editor opened (Mac
   // originalParentGuid, BookmarkModel+Sidebar.swift:476, :516-517).
   if (folder != folder_at_open &&
-      !store_->Move(where.profile_id, guid, folder)) {
+      !store_->Move(where.profile_id, guid, folder, "")) {
     tell("the store refused to move the edited bookmark; it stays in place");
     moved = false;
   }
@@ -863,6 +863,23 @@ bool BookmarkActions::Edit(const Where& where,
     }
   }
   return written && moved;
+}
+
+bool BookmarkActions::Move(const Where& where,
+                           const std::string& guid,
+                           const std::string& parent,
+                           const std::string& before) {
+  if (!store_ || CheckBookmarkMove(Nodes(where), guid, parent, before) !=
+                     BookmarkMoveCheck::kMoves) {
+    return false;
+  }
+  if (!store_->Move(where.profile_id, guid, parent, before)) {
+    if (problem_) {
+      problem_("the store refused to move a bookmark; it stays in place");
+    }
+    return false;
+  }
+  return true;
 }
 
 bool BookmarkActions::EditIntoNewFolder(const Where& where,

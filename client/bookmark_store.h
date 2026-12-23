@@ -4,6 +4,7 @@
 #ifndef CLIENT_BOOKMARK_STORE_H_
 #define CLIENT_BOOKMARK_STORE_H_
 
+#include <algorithm>
 #include <map>
 #include <set>
 #include <string>
@@ -39,6 +40,56 @@ struct BookmarkNode {
 
   friend bool operator==(const BookmarkNode&, const BookmarkNode&) = default;
 };
+
+// What moving the row `guid` into `parent` ("" = the top level), before its
+// child `before` ("" = after its last one), does to the tree `nodes`.
+enum class BookmarkMoveCheck {
+  // No such row or place: `guid` or `before` is not where it is said to be,
+  // `parent` is no folder of this tree (Mac DataCoreBookmarkStore.swift:
+  // 319-320), or it is the row itself or inside it (Mac
+  // BookmarkSectionController.swift:131-158).
+  kRefused,
+  // The row stands there already (Mac BookmarkSectionController.swift:
+  // 199-212): nothing is to be written.
+  kUnchanged,
+  kMoves,
+};
+inline BookmarkMoveCheck CheckBookmarkMove(
+    const std::vector<BookmarkNode>& nodes,
+    const std::string& guid,
+    const std::string& parent,
+    const std::string& before) {
+  const auto find = [&nodes](const std::string& one) {
+    return std::ranges::find(nodes, one, &BookmarkNode::guid);
+  };
+  const auto row = find(guid);
+  if (row == nodes.end()) {
+    return BookmarkMoveCheck::kRefused;
+  }
+  // From the folder up to the top level.
+  for (std::string up = parent; !up.empty();) {
+    const auto folder = find(up);
+    if (folder == nodes.end() || !folder->folder || up == guid) {
+      return BookmarkMoveCheck::kRefused;
+    }
+    up = folder->parent;
+  }
+  if (!before.empty()) {
+    const auto anchor = find(before);
+    if (anchor == nodes.end() || anchor->parent != parent) {
+      return BookmarkMoveCheck::kRefused;
+    }
+  }
+  if (row->parent != parent) {
+    return BookmarkMoveCheck::kMoves;
+  }
+  const auto next = std::find_if(
+      row + 1, nodes.end(),
+      [&parent](const BookmarkNode& node) { return node.parent == parent; });
+  const bool there =
+      before == guid || before == (next == nodes.end() ? "" : next->guid);
+  return there ? BookmarkMoveCheck::kUnchanged : BookmarkMoveCheck::kMoves;
+}
 
 // Where the bookmark trees live: the account's local store (phi-client-core
 // LocalStore, bookmark and folder rows) and the sidebar's expanded states in
@@ -88,10 +139,15 @@ class BookmarkStore {
   // swift:296-302). False for a bookmark without a second pane.
   virtual bool SetSplitLayout(const std::string& guid,
                               const std::string& layout) = 0;
-  // To the end of `parent` ("" = the top level of the row's own Space).
+  // Into `parent` ("" = the top level of the row's own Space), before its child
+  // `before`, or after its last one when that is ""; a folder goes with
+  // everything inside it. A move to where the row already is is true and
+  // writes nothing. False, and nothing is written, for what
+  // CheckBookmarkMove refuses.
   virtual bool Move(const std::string& profile_id,
                     const std::string& guid,
-                    const std::string& parent) = 0;
+                    const std::string& parent,
+                    const std::string& before) = 0;
   // A folder goes with everything inside it.
   virtual bool Delete(const std::string& guid) = 0;
   // A click stamps the row (Mac BS+Bm:230-293).

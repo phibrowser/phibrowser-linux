@@ -2064,6 +2064,8 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
        true, false, false, true},
       {"bm_rename", PageActionKind::kBmRename, false, false, true, false, false,
        false, false, false, true},
+      {"bm_move", PageActionKind::kBmMove, false, false, false, false, false,
+       false, false, false, true},
       {"bm_edit_end", PageActionKind::kBmEditEnd, false, false, false},
       {"group_overview_close", PageActionKind::kGroupOverviewClose, false,
        false, false},
@@ -2107,13 +2109,15 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
        false, true},
       {"space_card_hide", PageActionKind::kSpaceCardHide, false, false, false},
   };
-  // The kinds that name a place: before a tab, before a pinned record.
+  // The kinds that name a place: before a tab, before a pinned record or a
+  // bookmark row.
   const auto needs_before = [](PageActionKind kind) {
     return kind == PageActionKind::kTabMove ||
            kind == PageActionKind::kPinUnpin;
   };
   const auto needs_before_guid = [](PageActionKind kind) {
-    return kind == PageActionKind::kPinMove || kind == PageActionKind::kTabPin;
+    return kind == PageActionKind::kPinMove ||
+           kind == PageActionKind::kTabPin || kind == PageActionKind::kBmMove;
   };
   TopLevel top;
   if (!action || !ReadTopLevel(json, &top) || !top.version_valid ||
@@ -2171,6 +2175,8 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
         (type.kind == PageActionKind::kSpaceCard && !SpaceCard(top)) ||
         (needs_before(type.kind) && !top.before_valid) ||
         (needs_before_guid(type.kind) && !top.strings.count("before_guid")) ||
+        (type.kind == PageActionKind::kBmMove &&
+         !top.strings.count("parent")) ||
         (type.kind == PageActionKind::kSpaceMove &&
          !top.strings.count("before_space_id")) ||
         // A double click is decided on its keys: none may be missing.
@@ -2191,6 +2197,9 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
     }
     if (needs_before_guid(type.kind)) {
       result.before_guid = top.strings.at("before_guid");
+    }
+    if (type.kind == PageActionKind::kBmMove) {
+      result.parent = top.strings.at("parent");
     }
     if (type.kind == PageActionKind::kTabDoubleClick) {
       result.ctrl = top.bools.at("ctrl");

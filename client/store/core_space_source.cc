@@ -541,15 +541,37 @@ class CoreSpaceSource final : public SpaceSource,
   }
   bool Move(const std::string& profile_id,
             const std::string& guid,
-            const std::string& parent) override {
-    // An unknown parent or none is the row's own Space's root, and an index
-    // past the end is the end (Mac moveBookmark with Int.max).
-    return store_.is_open() &&
-           store_.MoveBookmark(guid, profile_id,
-                               parent.empty()
-                                   ? std::nullopt
-                                   : std::optional<std::string>(parent),
-                               std::numeric_limits<int>::max());
+            const std::string& parent,
+            const std::string& before) override {
+    const store::Tab* row = store_.is_open() ? store_.FindTab(guid) : nullptr;
+    if (!row) {
+      return false;
+    }
+    const std::vector<BookmarkNode> nodes =
+        Nodes(profile_id, row->space_id.value_or(store::kDefaultSpaceId));
+    // Asked first: the store writes, and stamps the row, also when nothing
+    // moves.
+    const BookmarkMoveCheck check =
+        CheckBookmarkMove(nodes, guid, parent, before);
+    if (check != BookmarkMoveCheck::kMoves) {
+      return check == BookmarkMoveCheck::kUnchanged;
+    }
+    // The store counts the folder's rows after the moving one left them; an
+    // index past the end is the end (Mac moveBookmark with Int.max).
+    int index = std::numeric_limits<int>::max();
+    if (!before.empty()) {
+      index = 0;
+      for (const BookmarkNode& node : nodes) {
+        if (node.guid == before) {
+          break;
+        }
+        index += node.parent == parent && node.guid != guid ? 1 : 0;
+      }
+    }
+    return store_.MoveBookmark(
+        guid, profile_id,
+        parent.empty() ? std::nullopt : std::optional<std::string>(parent),
+        index);
   }
   bool Delete(const std::string& guid) override {
     return store_.is_open() && store_.DeleteBookmark(guid);

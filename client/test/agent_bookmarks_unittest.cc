@@ -339,13 +339,13 @@ TEST_F(AgentBookmarksTest, MoveTakesTheRowToTheEndOfAFolder) {
   AgentVerbResult result = Run("move", R"({"guid":"B1","index":0})");
   ASSERT_TRUE(result.ok) << AgentErrorCodeName(result.code) << result.reason;
   EXPECT_EQ(R"({"spaceId":"default-space"})", result.fields_json);
-  EXPECT_EQ("move B1 []", LastCall());
+  EXPECT_EQ("move B1 [] before ", LastCall());
   EXPECT_EQ(1, host_.refreshes);
 
   result = Run("move", R"({"guid":"B3","parentGuid":"F3","index":0})");
   ASSERT_TRUE(result.ok);
   EXPECT_EQ(R"({"spaceId":"s2"})", result.fields_json);
-  EXPECT_EQ("move B3 [F3]", LastCall());
+  EXPECT_EQ("move B3 [F3] before ", LastCall());
 }
 
 TEST_F(AgentBookmarksTest, MoveRefusesWhatCannotMove) {

@@ -3722,8 +3722,8 @@ TEST_F(DataCoreWriteTest,
        AMovedBookmarkIsAtTheEndOfItsFolderWhenTheCallReturns) {
   WriteHarness h(Dir());
   bool moved = false;
-  const std::string log =
-      h.Call([&] { moved = h.source->Bookmarks()->Move("Default", "a", "f"); });
+  const std::string log = h.Call(
+      [&] { moved = h.source->Bookmarks()->Move("Default", "a", "f", ""); });
   EXPECT_TRUE(moved);
   EXPECT_EQ("", log);
   const std::vector<BookmarkNode> nodes = HomeNodes(h);
@@ -3744,49 +3744,59 @@ TEST_F(DataCoreWriteTest,
   EXPECT_EQ(1, h.observer.calls);
 }
 
-// "" and an unknown parent are the row's own Space's root (the old store;
-// Mac moveBookmark's fallback).
 TEST_F(DataCoreWriteTest, AMoveWithoutAFolderGoesToTheRowsOwnRoot) {
   WriteHarness h(Dir());
-  for (const char* parent : {"", "nope", "a"}) {
-    SCOPED_TRACE(parent);
-    EXPECT_TRUE(h.source->Bookmarks()->Move("Default", "b", parent));
-    const host_v1::Command command = LastCommand(h);
-    ASSERT_NE(nullptr, MoveOf(command));
-    EXPECT_EQ(std::optional<host_v1::BookmarkDestination>(
-                  UseRoot(SpaceOwner("Default", ""))),
-              MoveOf(command)->destination);
-    EXPECT_EQ("b", HomeNodes(h).back().guid);
-    EXPECT_EQ("", HomeNodes(h).back().parent);
-  }
-}
-
-TEST_F(DataCoreWriteTest, AMoveIntoAnotherSpacesFolderNamesItsOwner) {
-  WriteHarness h(Dir());
-  EXPECT_TRUE(h.source->Bookmarks()->Move("Default", "a", "g"));
+  EXPECT_TRUE(h.source->Bookmarks()->Move("Default", "b", "", ""));
   const host_v1::Command command = OnlyCommand(h);
   ASSERT_NE(nullptr, MoveOf(command));
-  EXPECT_EQ(std::optional<host_v1::SpaceOwner>(SpaceOwner("Default", "")),
-            MoveOf(command)->source);
   EXPECT_EQ(std::optional<host_v1::BookmarkDestination>(
-                InFolder(SpaceOwner("Default", "s2"), "g")),
+                UseRoot(SpaceOwner("Default", ""))),
             MoveOf(command)->destination);
-  EXPECT_EQ((std::vector<std::string>{"g", "a", "c"}), GuidsOf(TwoNodes(h)));
+  EXPECT_EQ("b", HomeNodes(h).back().guid);
+  EXPECT_EQ("", HomeNodes(h).back().parent);
 }
 
-TEST_F(DataCoreWriteTest, AMoveTheOldStoreRefusesSubmitsNothing) {
+// The core's index counts the folder's rows before the moving one leaves them
+// (DC crates/phi-core/src/bookmark_movement.rs plan_move).
+TEST_F(DataCoreWriteTest, AMoveBeforeARowSendsItsPlaceWithTheMovingRowCounted) {
+  WriteHarness h(Dir());
+  // The top level is f, a, sp.
+  EXPECT_TRUE(h.source->Bookmarks()->Move("Default", "f", "", "sp"));
+  const host_v1::Command down = OnlyCommand(h);
+  ASSERT_NE(nullptr, MoveOf(down));
+  EXPECT_EQ(std::optional<int64_t>(2), MoveOf(down)->index);
+  EXPECT_TRUE(h.source->Bookmarks()->Move("Default", "a", "f", "b"));
+  const host_v1::Command first = LastCommand(h);
+  ASSERT_NE(nullptr, MoveOf(first));
+  EXPECT_EQ(std::optional<int64_t>(0), MoveOf(first)->index);
+}
+
+TEST_F(DataCoreWriteTest, AMoveToWhereTheRowIsSubmitsNothing) {
   WriteHarness h(Dir());
   const std::string log = h.Call([&] {
-    EXPECT_FALSE(h.source->Bookmarks()->Move("Default", "nope", "f"));
-    EXPECT_FALSE(h.source->Bookmarks()->Move("Default", "root-d", "f"));
-    EXPECT_FALSE(h.source->Bookmarks()->Move("Default", "f", "f"));
+    EXPECT_TRUE(h.source->Bookmarks()->Move("Default", "a", "", "sp"));
+    EXPECT_TRUE(h.source->Bookmarks()->Move("Default", "b", "f", ""));
+  });
+  ExpectNothingSubmitted(h, log);
+}
+
+TEST_F(DataCoreWriteTest, AMoveToNoPlaceSubmitsNothing) {
+  WriteHarness h(Dir());
+  const std::string log = h.Call([&] {
+    EXPECT_FALSE(h.source->Bookmarks()->Move("Default", "nope", "f", ""));
+    EXPECT_FALSE(h.source->Bookmarks()->Move("Default", "root-d", "f", ""));
+    EXPECT_FALSE(h.source->Bookmarks()->Move("Default", "f", "f", ""));
+    // No folder of the row's own Space: unknown, a bookmark, another Space's.
+    EXPECT_FALSE(h.source->Bookmarks()->Move("Default", "b", "nope", ""));
+    EXPECT_FALSE(h.source->Bookmarks()->Move("Default", "b", "a", ""));
+    EXPECT_FALSE(h.source->Bookmarks()->Move("Default", "a", "g", ""));
   });
   ExpectNothingSubmitted(h, log);
 }
 
 TEST_F(DataCoreWriteTest, AMoveThatIsNotWrittenIsRefused) {
   ExpectEachBookmarkRefusal(Dir(), "Move", [](BookmarkStore& marks) {
-    return !marks.Move("Default", "a", "f");
+    return !marks.Move("Default", "a", "f", "");
   });
 }
 

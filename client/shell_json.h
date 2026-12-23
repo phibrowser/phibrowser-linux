@@ -205,6 +205,8 @@ enum class PageActionKind {
   kBmRootToggle,    //       a press on the section's header
   kBmMenu,          // guid, x, y: a right click on a bookmark row
   kBmRename,        // guid, text: the end of an inline rename
+  kBmMove,          // guid, parent, before_guid: a row dragged to another
+                    // place in the section
   kBmEditEnd,       //       the inline rename's field ended, any way
   kGroupOverviewClose,  // Escape in the page while an overview shows
   kWindowMinimize,      //       the page's minimize button
@@ -267,8 +269,11 @@ struct PageAction {
   // to stand before, 0 for after the last tab of the list.
   int32_t before = 0;
   // kPinMove, kTabPin: the record whose cell `guid`'s, or the new one, is to
-  // stand before, "" for after the last cell.
+  // stand before, "" for after the last cell. kBmMove: the row of `parent` that
+  // `guid` is to stand before, "" for after its last one.
   std::string before_guid;
+  // kBmMove: the folder `guid` goes into, "" for the top level.
+  std::string parent;
   // kTabDoubleClick: the modifier keys held (all four are always sent).
   bool ctrl = false;
   bool shift = false;

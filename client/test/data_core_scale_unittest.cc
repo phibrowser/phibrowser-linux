@@ -1911,7 +1911,7 @@ void DataCoreScaleTest::MeasureSiblings(int siblings, TopFill how) {
   // to its end (the same parent).
   MeasureWrites(
       core_.api(), label + " Move to the end of its parent",
-      [&](int i) { return marks->Move("Default", top[kFolders + i], ""); });
+      [&](int i) { return marks->Move("Default", top[kFolders + i], "", ""); });
   ASSERT_FALSE(HasFatalFailure());
   MeasureWrites(core_.api(), label + " Delete",
                 [&](int i) { return marks->Delete(made[i]); });

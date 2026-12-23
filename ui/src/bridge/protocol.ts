@@ -1252,7 +1252,10 @@ export interface PinIconPickerAnchorMessage {
  * folder opens or closes, a bookmark opens or switches), `bm_root_toggle` a
  * press on the header, `bm_menu` a right click (x, y as for tab_menu),
  * `bm_rename` the end of an inline rename with what the field holds,
- * `bm_edit_end` that the field ended, any way (after its `bm_rename`).
+ * `bm_edit_end` that the field ended, any way (after its `bm_rename`),
+ * `bm_move` a row dropped at another place: it goes into the folder `parent`
+ * ('' for the top level), before that folder's row `before_guid` ('' for its
+ * end), a folder with everything inside it.
  */
 export interface BmClickMessage {
   readonly type: 'bm_click';
@@ -1271,6 +1274,12 @@ export interface BmRenameMessage {
   readonly type: 'bm_rename';
   readonly guid: string;
   readonly text: string;
+}
+export interface BmMoveMessage {
+  readonly type: 'bm_move';
+  readonly guid: string;
+  readonly parent: string;
+  readonly before_guid: string;
 }
 export interface BmEditEndMessage {
   readonly type: 'bm_edit_end';
@@ -1407,6 +1416,7 @@ export type PageMessage =
   | BmRootToggleMessage
   | BmMenuMessage
   | BmRenameMessage
+  | BmMoveMessage
   | BmEditEndMessage
   | WindowMinimizeMessage
   | WindowMaximizeMessage
