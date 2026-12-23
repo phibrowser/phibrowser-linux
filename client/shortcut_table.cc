@@ -407,6 +407,12 @@ constexpr int kAssignableChromiumIds[] = {
     kCommandIdCloseOtherTabs,
     kCommandIdCloseTabsToRight,
     kCommandIdStop,
+    kCommandIdSavePage,
+    kCommandIdOpenFile,
+    kCommandIdBasicPrint,
+    kCommandIdMuteSite,
+    kCommandIdMoveTabToNewWindow,
+    kCommandIdCreateNewTabGroup,
 };
 bool IsAssignableChromiumId(int id) {
   return std::find(std::begin(kAssignableChromiumIds),

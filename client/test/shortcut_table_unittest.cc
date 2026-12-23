@@ -63,6 +63,20 @@ constexpr int kIdcDevToolsConsole = 40005;
 constexpr int kIdcDevToolsInspect = 40023;
 constexpr int kIdcManageExtensions = 40022;
 constexpr int kIdcFindNext = 37001;
+constexpr int kIdcOpenFile = 40000;
+constexpr int kIdcBasicPrint = 35007;
+constexpr int kIdcMuteSite = 35012;
+constexpr int kIdcMoveTabToNewWindow = 34056;
+constexpr int kIdcCreateNewTabGroup = 34101;
+constexpr int kIdcBookmarkAllTabs = 35001;
+constexpr int kIdcToggleBookmarkBar = 40009;
+constexpr int kIdcSearchTheWeb = 39002;
+constexpr int kIdcPinTab = 35013;
+constexpr int kIdcAddNewTabToGroup = 34100;
+constexpr int kIdcGroupTab = 35014;
+constexpr int kIdcCloseTabGroup = 34104;
+constexpr int kIdcFocusNextTabGroup = 34102;
+constexpr int kIdcFocusPreviousTabGroup = 34103;
 constexpr int kIdcMoveTabRight = 34032;
 constexpr int kIdcMoveTabLeft = 34033;
 constexpr int kIdcCloseFindOrStop = 37003;
@@ -130,7 +144,10 @@ std::vector<ChromiumAccelerator> LinuxRows() {
       Row(kIdcFindNext, 'G', kC),                         // :66
       Row(kIdcMoveTabRight, kPageDown, kC | kS),          // :254
       Row(kIdcMoveTabLeft, kPageUp, kC | kS),             // :255-256
+      Row(kIdcOpenFile, 'O', kC),                         // :71
       Row(kIdcSavePage, 'S', kC),                         // :76
+      Row(kIdcBasicPrint, 'P', kC | kS),                  // :176
+      Row(kIdcCreateNewTabGroup, 'P', kA | kS),           // :326
       Row(kIdcSelectLastTab, '9', kC),                    // :77
       Row(kIdcCycleToNextTab, kTab, kC, true),            // :81
       Row(kIdcSelectNextTab, kPageDown, kC, true),        // :82
@@ -628,7 +645,9 @@ TEST(ShortcutTableTest, OnlyTheAllowedChromiumIdsTakeAnOverride) {
   for (const int id :
        {kIdcManageExtensions, kIdcForceReload, kIdcHome, kIdcDevToolsConsole,
         kIdcDevToolsInspect, kIdcDuplicateTab, kIdcCloseTabsToRight,
-        kIdcCloseOtherTabs, kIdcStop}) {
+        kIdcCloseOtherTabs, kIdcStop, kIdcSavePage, kIdcOpenFile,
+        kIdcBasicPrint, kIdcMuteSite, kIdcMoveTabToNewWindow,
+        kIdcCreateNewTabGroup}) {
     table.SetOverrides({{id, Custom(kF9, kC)}});
     EXPECT_NE(nullptr, table.OverrideOf(id)) << id;
     EXPECT_TRUE(Maps(table, kF9, kC)) << id;
@@ -639,12 +658,30 @@ TEST(ShortcutTableTest, OnlyTheAllowedChromiumIdsTakeAnOverride) {
   // for good (Shortcuts+Custom.swift:166-181); Save Page; the fixed F12
   // toggle; Shift+Esc's own number, which is Task Manager's.
   // Chromium's commands that stay as they are: Find Next and Previous, Move
-  // Tab Left and Right, Close Find or Stop, Focus Next Pane.
-  for (const int id :
-       {kIdcSelectTab0, kIdcSelectLastTab, kIdcCycleToNextTab,
-        kIdcCycleToPrevTab, kIdcSavePage, kIdcDevToolsToggle,
-        kIdcTaskManagerShortcut, kIdcFindNext, kIdcMoveTabLeft,
-        kIdcMoveTabRight, kIdcCloseFindOrStop, kIdcFocusNextPane}) {
+  // Tab Left and Right, Close Find or Stop, Focus Next Pane, and the ones
+  // whose effect nothing in Phi shows (the bookmark commands, Search the Web,
+  // Pin Tab and the group commands but Create New Tab Group).
+  for (const int id : {kIdcSelectTab0,
+                       kIdcSelectLastTab,
+                       kIdcCycleToNextTab,
+                       kIdcCycleToPrevTab,
+                       kIdcDevToolsToggle,
+                       kIdcTaskManagerShortcut,
+                       kIdcFindNext,
+                       kIdcMoveTabLeft,
+                       kIdcMoveTabRight,
+                       kIdcCloseFindOrStop,
+                       kIdcFocusNextPane,
+                       kIdcBookmarkAllTabs,
+                       kIdcShowBookmarkManager,
+                       kIdcToggleBookmarkBar,
+                       kIdcSearchTheWeb,
+                       kIdcPinTab,
+                       kIdcAddNewTabToGroup,
+                       kIdcGroupTab,
+                       kIdcCloseTabGroup,
+                       kIdcFocusNextTabGroup,
+                       kIdcFocusPreviousTabGroup}) {
     table.SetOverrides({{id, Custom(kF9, kC)}});
     EXPECT_TRUE(table.overrides().empty()) << id;
     EXPECT_FALSE(Maps(table, kF9, kC)) << id;
@@ -754,7 +791,12 @@ INSTANTIATE_TEST_SUITE_P(
                             {{'J', kC | kS}}},
         ChromiumCommandKeys{"DevToolsInspect",
                             kIdcDevToolsInspect,
-                            {{'C', kC | kS}}}),
+                            {{'C', kC | kS}}},
+        ChromiumCommandKeys{"OpenFile", kIdcOpenFile, {{'O', kC}}},
+        ChromiumCommandKeys{"BasicPrint", kIdcBasicPrint, {{'P', kC | kS}}},
+        ChromiumCommandKeys{"CreateNewTabGroup",
+                            kIdcCreateNewTabGroup,
+                            {{'P', kA | kS}}}),
     [](const testing::TestParamInfo<ChromiumCommandKeys>& param) {
       return param.param.name;
     });
@@ -780,7 +822,26 @@ INSTANTIATE_TEST_SUITE_P(All,
                                          kIdcStop,
                                          kIdcDuplicateTab,
                                          kIdcCloseTabsToRight,
-                                         kIdcCloseOtherTabs));
+                                         kIdcCloseOtherTabs,
+                                         kIdcMuteSite,
+                                         kIdcMoveTabToNewWindow));
+
+// Save Page has a Chromium key (Ctrl+S) that a row of the client took: the
+// command shows no key of its own, a custom key runs it, and the old key
+// stays the client's.
+TEST(ShortcutTableTest, ACommandWhoseChromiumKeyIsTheClientsRunsOnACustomKey) {
+  for (const int id : {kIdcSavePage}) {
+    ShortcutTable table(LinuxRows());
+    EXPECT_FALSE(table.KeyOf(id).has_value()) << id;
+    table.SetOverrides({{id, Custom(kF9, kC)}});
+    const KeyCommand run = Map(table, kF9, kC);
+    EXPECT_EQ(Command::kChromiumCommand, run.command) << id;
+    EXPECT_EQ(id, run.chromium_id) << id;
+  }
+  ShortcutTable table(LinuxRows());
+  table.SetOverrides({{kIdcSavePage, Custom(kF9, kC)}});
+  EXPECT_EQ(Command::kToggleSidebar, Map(table, 'S', kC).command);
+}
 
 // Shell interface rule 67: the exported rows as the framework writes them.
 TEST(ShortcutTableTest, ParsesTheExportedRows) {
@@ -889,16 +950,16 @@ TEST(ShortcutTableTest, TheReadOnlyBindingsAreWhatChromiumRunsAndTheFixedKeys) {
 
 TEST(ShortcutTableTest, AKeyTheClientRunsOrAMovedKeyIsNoReadOnlyKey) {
   ShortcutTable table(
-      {Row(kIdcSavePage, 'S', kC), Row(60001, 'K', kC), Row(60001, 'K', kA)});
+      {Row(kIdcFindNext, 'S', kC), Row(60001, 'K', kC), Row(60001, 'K', kA)});
   table.SetOverrides({{kCommandIdToggleSidebar, Custom('S', kC | kA)},
                       {kCommandIdNewWindow, Custom('K', kC)}});
   std::map<int, std::vector<PhiShellChord>> by_id;
   for (const ReadOnlyBinding& binding : table.ReadOnlyBindings()) {
     by_id[binding.id] = binding.keys;
   }
-  // Toggle Sidebar left Ctrl+S: Chromium runs Save Page there now.
-  ASSERT_EQ(1u, by_id.count(kIdcSavePage));
-  EXPECT_EQ(1u, by_id[kIdcSavePage].size());
+  // Toggle Sidebar left Ctrl+S: Chromium runs Find Next there now.
+  ASSERT_EQ(1u, by_id.count(kIdcFindNext));
+  EXPECT_EQ(1u, by_id[kIdcFindNext].size());
   // Ctrl+K runs New Window: only Alt+K stays.
   ASSERT_EQ(1u, by_id.count(60001));
   EXPECT_EQ(1u, by_id[60001].size());

@@ -95,8 +95,8 @@ TEST(ShortcutPaneTest, TheGroupsAndRowsFollowMacsOrderWithoutAnyOverride) {
                                       "bookmarks", "window", "tab", "spaces"}));
   EXPECT_EQ(IdsOf(*GroupOf(groups, "app")), (std::vector<int>{40015}));
   EXPECT_EQ(IdsOf(*GroupOf(groups, "file")),
-            (std::vector<int>{34014, 34000, 34001, 90023, 34028, 39001, 34012,
-                              34015, 35003}));
+            (std::vector<int>{34014, 34000, 34001, 90023, 34028, 40000, 39001,
+                              34012, 34015, 35003, 35004, 35007}));
   EXPECT_EQ(IdsOf(*GroupOf(groups, "edit")), (std::vector<int>{90020, 37000}));
   EXPECT_EQ(
       IdsOf(*GroupOf(groups, "view")),
@@ -107,9 +107,9 @@ TEST(ShortcutPaneTest, TheGroupsAndRowsFollowMacsOrderWithoutAnyOverride) {
   EXPECT_EQ(IdsOf(*GroupOf(groups, "bookmarks")), (std::vector<int>{35000}));
   EXPECT_EQ(IdsOf(*GroupOf(groups, "window")),
             (std::vector<int>{40022, 40012, 40006}));
-  EXPECT_EQ(
-      IdsOf(*GroupOf(groups, "tab")),
-      (std::vector<int>{90030, 34016, 34017, 34027, 52500, 35023, 35022}));
+  EXPECT_EQ(IdsOf(*GroupOf(groups, "tab")),
+            (std::vector<int>{90030, 34016, 34017, 34027, 35012, 52500, 35023,
+                              35022, 34056, 34101}));
   EXPECT_EQ(IdsOf(*GroupOf(groups, "spaces")),
             (std::vector<int>{90005, 90006}));
 }
@@ -575,6 +575,23 @@ TEST(ShortcutPaneTest, NoRowConflictsAtTheDefaults) {
   EXPECT_TRUE(ConflictIds(groups, kCommandIdSelectSpace0).empty());
 }
 
+// Chromium binds Ctrl+S to Save Page and Ctrl+Shift+O to the Bookmark Manager;
+// rows of the client took both keys. The two Chromium commands are rows of
+// the list with no key of their own, also when the client's row moves.
+TEST(ShortcutPaneTest, ARowWhoseChromiumKeyTheClientTookShowsNoKey) {
+  ShortcutTable table(ExportRows());
+  table.SetOverrides({{kCommandIdToggleSidebar, Custom('S', kC | kA)}});
+  for (const ShortcutTable& shown : {ShortcutTable(ExportRows()), table}) {
+    const std::vector<SettingsShortcutGroup> groups =
+        BuildShortcutGroups(shown, {});
+    const SettingsShortcutRow* save = RowOf(groups, 35004);
+    ASSERT_NE(nullptr, save);
+    EXPECT_FALSE(save->key.has_value());
+    EXPECT_TRUE(save->aliases.empty());
+    EXPECT_TRUE(save->conflicts.empty());
+  }
+}
+
 TEST(ShortcutPaneTest, AKeyAClientDefaultTookIsNoChromiumOwner) {
   ShortcutTable table(ExportRows());
   table.SetOverrides({{kCommandIdNewWindow, Custom('S', kC)}});
@@ -690,13 +707,17 @@ TEST(ShortcutPaneTest, ARowLeavesTheReadOnlyListAndAStayedCommandKeepsItsLine) {
       {34032, {0x22, kC | kS}, false},  // Move Tab Right.
       {34033, {0x21, kC | kS}, false},  // Move Tab Left.
       {34101, {'P', kA | kS}, false},   // Create New Tab Group.
+      {40000, {'O', kC}, false},        // Open File.
+      {35007, {'P', kC | kS}, false},   // Basic Print.
+      {35001, {'D', kC | kS}, false},   // Bookmark All Tabs.
+      {34104, {'W', kA | kS}, false},   // Close Tab Group.
   };
   const ShortcutTable table(rows);
   const std::vector<SettingsShortcutGroup> groups =
       BuildShortcutGroups(table, {});
   const std::vector<SettingsReservedShortcut> lines =
       BuildReservedShortcuts(table, {});
-  for (const int id : {33007, 33003, 40005, 40023}) {
+  for (const int id : {33007, 33003, 40005, 40023, 34101, 40000, 35007}) {
     EXPECT_EQ(nullptr, LineOf(lines, id)) << id;
     const SettingsShortcutRow* row = RowOf(groups, id);
     ASSERT_NE(nullptr, row) << id;
@@ -706,7 +727,7 @@ TEST(ShortcutPaneTest, ARowLeavesTheReadOnlyListAndAStayedCommandKeepsItsLine) {
   ASSERT_NE(nullptr, force_reload);
   EXPECT_EQ(std::optional<SettingsKeycap>(Cap('R', true, true, false, "R")),
             force_reload->key);
-  for (const int id : {37001, 34032, 34033, 34101}) {
+  for (const int id : {37001, 34032, 34033, 35001, 34104}) {
     EXPECT_NE(nullptr, LineOf(lines, id)) << id;
     EXPECT_EQ(nullptr, RowOf(groups, id)) << id;
   }

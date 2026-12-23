@@ -105,6 +105,12 @@ inline constexpr int kCommandIdDuplicateTab = 34027;
 inline constexpr int kCommandIdCloseOtherTabs = 35023;
 inline constexpr int kCommandIdCloseTabsToRight = 35022;
 inline constexpr int kCommandIdStop = 33006;
+inline constexpr int kCommandIdSavePage = 35004;
+inline constexpr int kCommandIdOpenFile = 40000;
+inline constexpr int kCommandIdBasicPrint = 35007;
+inline constexpr int kCommandIdMuteSite = 35012;
+inline constexpr int kCommandIdMoveTabToNewWindow = 34056;
+inline constexpr int kCommandIdCreateNewTabGroup = 34101;
 
 // A command with keys that only show in the Shortcuts pane's read-only
 // section.

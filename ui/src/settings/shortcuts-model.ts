@@ -254,6 +254,42 @@ const COMMANDS: Readonly<Record<number, CommandText>> = {
     keywords: ['closetabstotheright'],
     macName: 'IDC_WINDOW_CLOSE_TABS_TO_RIGHT',
   },
+  40000: {
+    title: 'settings.shortcuts.command.openFile',
+    description: 'settings.shortcuts.description.openFile',
+    keywords: ['file', 'open'],
+    macName: 'IDC_OPEN_FILE',
+  },
+  35004: {
+    title: 'settings.shortcuts.command.savePage',
+    description: 'settings.shortcuts.description.savePage',
+    keywords: ['save', 'download'],
+    macName: 'IDC_SAVE_PAGE',
+  },
+  35007: {
+    title: 'settings.shortcuts.command.basicPrint',
+    description: 'settings.shortcuts.description.basicPrint',
+    keywords: [],
+    macName: 'IDC_BASIC_PRINT',
+  },
+  35012: {
+    title: 'settings.shortcuts.command.muteSite',
+    description: 'settings.shortcuts.description.muteSite',
+    keywords: ['mutesite'],
+    macName: 'IDC_WINDOW_MUTE_SITE',
+  },
+  34056: {
+    title: 'settings.shortcuts.command.moveTabToNewWindow',
+    description: 'settings.shortcuts.description.moveTabToNewWindow',
+    keywords: ['movetabtonewwindow'],
+    macName: 'IDC_MOVE_TAB_TO_NEW_WINDOW',
+  },
+  34101: {
+    title: 'settings.shortcuts.command.createTabGroup',
+    description: 'settings.shortcuts.description.createTabGroup',
+    keywords: [],
+    macName: 'IDC_CREATE_NEW_TAB_GROUP',
+  },
   90030: {
     title: 'settings.shortcuts.command.splitWithNewTab',
     description: 'settings.shortcuts.description.splitWithNewTab',

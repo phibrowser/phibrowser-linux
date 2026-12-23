@@ -112,6 +112,28 @@ describe('titles and descriptions', () => {
     ]);
   });
 
+  it('has the texts of the file, bookmark and tab commands that joined later', () => {
+    // Mac ShortcutsViewModel.swift:538-748, ShortcutDescriptions.swift:32-158.
+    const ids = [40000, 35004, 35007, 35012, 34056, 34101];
+    expect(ids.map((id) => [titleOf(row(id, null)), descriptionOf(row(id, null))])).toEqual([
+      ['Open File\u2026', 'Choose a file to open in Phi.'],
+      ['Save Page', 'Save the current page to a file.'],
+      ['Basic Print', 'Print the current page using the system dialog.'],
+      ['Mute Site', 'Mute or unmute audio from the current site.'],
+      ['Move Tab to New Window', 'Move the current tab to a new window.'],
+      ['Create New Tab Group', 'Create a new tab group.'],
+    ]);
+  });
+
+  it("finds the later commands by Mac's search words", () => {
+    const rows = [row(40000, null), row(35004, null), row(35012, null)];
+    const groups = listedGroups([{ id: 'file', rows }]);
+    const found = (query: string) => titles(visibleGroups(groups, { kind: 'all' }, query));
+    expect(found('open')).toEqual(['Open File\u2026']);
+    expect(found('download')).toEqual(['Save Page']);
+    expect(found('mutesite')).toEqual(['Mute Site']);
+  });
+
   it("finds the new commands by Mac's search words", () => {
     const rows = [row(33003, null), row(40022, null), row(35023, null), row(35022, null)];
     const groups = listedGroups([{ id: 'view', rows }]);

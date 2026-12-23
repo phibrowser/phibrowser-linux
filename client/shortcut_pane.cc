@@ -140,8 +140,9 @@ const std::vector<GroupSpec>& Groups() {
       {"file",
        {kCommandIdNewTab, kCommandIdNewWindow, kCommandIdNewIncognitoWindow,
         kCommandIdNewIncognitoSpace, kCommandIdReopenClosedTab,
-        kCommandIdFocusAddressBar, kCommandIdCloseWindow, kCommandIdCloseTab,
-        kCommandIdPrint}},
+        kCommandIdOpenFile, kCommandIdFocusAddressBar, kCommandIdCloseWindow,
+        kCommandIdCloseTab, kCommandIdPrint, kCommandIdSavePage,
+        kCommandIdBasicPrint}},
       {"edit", {kCommandIdCopyUrl, kCommandIdFind}},
       {"view",
        {kCommandIdStop, kCommandIdReload, kCommandIdForceReload,
@@ -159,8 +160,9 @@ const std::vector<GroupSpec>& Groups() {
         kCommandIdTaskManager}},
       {"tab",
        {kCommandIdSplitWithNewTab, kCommandIdNextTab, kCommandIdPreviousTab,
-        kCommandIdDuplicateTab, kCommandIdTabSearch, kCommandIdCloseOtherTabs,
-        kCommandIdCloseTabsToRight}},
+        kCommandIdDuplicateTab, kCommandIdMuteSite, kCommandIdTabSearch,
+        kCommandIdCloseOtherTabs, kCommandIdCloseTabsToRight,
+        kCommandIdMoveTabToNewWindow, kCommandIdCreateNewTabGroup}},
       {"spaces", {kCommandIdNextSpace, kCommandIdPreviousSpace}},
   };
   return kGroups;
@@ -237,7 +239,14 @@ SettingsShortcutRow RowOf(const ShortcutTable& table,
   row.overridden = table.OverrideOf(id) != nullptr;
   row.conflicts = ConflictsOf(table, id, space_count);
   row.system_conflict = HasSystemConflict(table, id, system_keys);
-  const std::vector<PhiShellChord> chords = table.KeysOf(id);
+  // A key of Chromium's that a row of the client took is not this command's
+  // any more (Save Page's Ctrl+S is the sidebar's).
+  std::vector<PhiShellChord> chords;
+  for (const PhiShellChord chord : table.KeysOf(id)) {
+    if (!table.ClientReplacesChromiumBinding(chord, id)) {
+      chords.push_back(chord);
+    }
+  }
   if (chords.empty()) {
     return row;
   }
