@@ -86,14 +86,38 @@ describe('bookmark section', () => {
     expect(screen.queryAllByRole('treeitem')).toEqual([]);
   });
 
-  it('presses the header on mouse down with the primary button only', () => {
+  // Mac: the outline's action at mouse up, for the header as for a folder
+  // (SidebarTabListViewController.swift:1024-1030, SidebarItem.swift:61-63).
+  it('folds or unfolds on every click on the header, not on the press', () => {
     const { bridge } = setup();
     const header = screen.getByRole('button', { name: 'Work' });
-    fireEvent.mouseDown(header, { button: 1 });
-    fireEvent.mouseDown(header, { button: 2 });
-    expect(bridge.sent).toEqual([]);
     fireEvent.mouseDown(header, { button: 0 });
+    expect(bridge.sent).toEqual([]);
+    fireEvent.click(header);
     expect(bridge.sent).toEqual([{ type: 'bm_root_toggle' }]);
+    fireEvent.click(header, { detail: 2 });
+    expect(bridge.sent).toHaveLength(2);
+    fireEvent.keyDown(header, { key: 'Enter' });
+    expect(bridge.sent).toHaveLength(3);
+  });
+
+  // Mac SidebarTabListViewController.swift:463-478 leaves a folder's press to
+  // the outline, whose action comes at mouse up; :1336-1350 for the second
+  // click of a double one.
+  it('opens or closes a folder on every click, not on the press', () => {
+    const { bridge, rowOf } = setup(section([row('f', { folder: true })]));
+    const folder = rowOf('Title f');
+    fireEvent.mouseDown(folder, { button: 0 });
+    expect(bridge.sent).toEqual([]);
+    fireEvent.mouseUp(folder, { button: 0 });
+    fireEvent.click(folder);
+    expect(bridge.sent).toEqual([{ type: 'bm_click', guid: 'f' }]);
+    fireEvent.mouseDown(folder, { button: 0, detail: 2 });
+    fireEvent.click(folder, { detail: 2 });
+    expect(bridge.sent).toHaveLength(2);
+    fireEvent.keyDown(folder, { key: 'Enter' });
+    fireEvent.keyDown(folder, { key: ' ' });
+    expect(bridge.sent).toHaveLength(4);
   });
 
   it('indents each level by 10 (Mac SideBarOutlineView.swift:232)', () => {
@@ -506,6 +530,21 @@ describe('inline rename', () => {
     const left = editing();
     fireEvent.blur(left.input);
     expect(ends(left.bridge.sent)).toBe(1);
+  });
+
+  it('keeps a folder in rename as it is, also when the press ends the rename', () => {
+    const { bridge, input } = editing('f');
+    const clicks = () => bridge.sent.filter((m) => m.type === 'bm_click');
+    const folder = input.closest('.bm-row')!;
+    fireEvent.click(input);
+    // A press on the row beside the field takes the keyboard from it.
+    fireEvent.mouseDown(folder, { button: 0 });
+    fireEvent.blur(input);
+    fireEvent.click(folder);
+    expect(clicks()).toEqual([]);
+    fireEvent.mouseDown(folder, { button: 0 });
+    fireEvent.click(folder);
+    expect(clicks()).toHaveLength(1);
   });
 
   it('works for a folder too', () => {

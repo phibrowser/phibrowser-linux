@@ -10,6 +10,7 @@ import { keepPageKeyboard } from './press-keyboard';
 import { usesPhiDefaultIcon } from './phi-default-icon';
 import { ChevronIcon, FolderIcon, GlobeIcon, MinusIcon, SpeakerIcon } from './icons';
 import { OpenDot } from './OpenDot';
+import { useBookmarkDrag } from './use-bookmark-drag';
 import { useTabIndicators } from './use-tab-indicators';
 import { UnloadedRing } from './TabRow';
 
@@ -86,6 +87,7 @@ function RowIcon({
       <img
         src={`/favicon/${String(row.tab)}/${String(row.favicon)}.png`}
         alt=""
+        draggable={false}
         className="bm-favicon-art"
         width={14}
         height={14}
@@ -98,6 +100,7 @@ function RowIcon({
       <img
         src={`/pinfavicon/${row.guid}/${String(row.stored)}.png`}
         alt=""
+        draggable={false}
         className="bm-favicon-art"
         width={14}
         height={14}
@@ -140,6 +143,7 @@ function PaneIcons({
         <img
           src={`/favicon/${String(live.tab)}/${String(live.favicon)}.png`}
           alt=""
+          draggable={false}
           className="bm-favicon-art"
           width={14}
           height={14}
@@ -152,6 +156,7 @@ function PaneIcons({
         <img
           src={`/pinfavicon/${row.guid}~${String(index + 1)}/${String(pane.stored)}.png`}
           alt=""
+          draggable={false}
           className="bm-favicon-art"
           width={14}
           height={14}
@@ -230,10 +235,14 @@ interface RowProps {
   readonly row: BookmarkRowState;
   readonly indicators: TabIndicatorsState;
   readonly editing: boolean;
+  /** The dragged row would go into this closed folder. */
+  readonly dropTarget: boolean;
   readonly onEdited: (text: string | null) => void;
 }
 
-function Row({ client, row, indicators, editing, onEdited }: RowProps) {
+function Row({ client, row, indicators, editing, dropTarget, onEdited }: RowProps) {
+  // The rename that a press on the row ends is over before the click.
+  const pressedInRename = useRef(false);
   const press = () => {
     client.send({ type: 'bm_click', guid: row.guid });
   };
@@ -248,21 +257,30 @@ function Row({ client, row, indicators, editing, onEdited }: RowProps) {
       aria-selected={open ? row.active : undefined}
       tabIndex={0}
       style={{ '--bm-level': row.level } as React.CSSProperties}
+      draggable={!editing}
+      data-guid={row.guid}
       data-folder={row.folder ? 'true' : undefined}
       data-open={open ? 'true' : undefined}
       data-unloaded={row.unloaded && indicators.unloaded ? 'true' : undefined}
       data-dot-unloaded={
         (row.unloaded || row.panes?.[0]?.live?.unloaded) && indicators.unloaded ? 'true' : undefined
       }
-      // The outline acts on mouse down, like the tab rows.
+      data-drop-target={dropTarget ? 'true' : undefined}
+      // A bookmark acts on mouse down, like the tab rows; a folder on the click,
+      // so that a press that starts a drag leaves it as it is (Mac
+      // SidebarTabListViewController.swift:463-478, :1024-1030).
       onMouseDown={(event) => {
+        pressedInRename.current = editing;
         if (editing) return;
         keepPageKeyboard(client, event);
         if (event.button === 0) {
-          press();
+          if (!row.folder) press();
         } else if (event.button === 1) {
           event.preventDefault();
         }
+      }}
+      onClick={() => {
+        if (row.folder && !editing && !pressedInRename.current) press();
       }}
       onContextMenu={(event) => {
         event.preventDefault();
@@ -326,8 +344,8 @@ function Row({ client, row, indicators, editing, onEdited }: RowProps) {
  * The Space's bookmark section at the head of the tab list (Mac
  * TabListViewController.swift:925-938, SpaceRootCellView.swift,
  * BookmarkCellView.swift): a header row with the Space's name (no plus, a
- * press folds or unfolds the section), then the tree. Nothing at all while
- * the Space has no bookmark or folder.
+ * click folds or unfolds the section), then the tree, whose rows can be dragged
+ * within it. Nothing at all while the Space has no bookmark or folder.
  */
 export function BookmarkSection({ client }: { readonly client: ClientStore }) {
   const state = useSyncExternalStore(client.subscribe, () => client.getState().bookmarks);
@@ -364,20 +382,28 @@ export function BookmarkSection({ client }: { readonly client: ClientStore }) {
     else if (!listed && edit.seen) setEdit(null);
   }
 
+  const { sectionRef, lineTop, lineLevel, into } = useBookmarkDrag(
+    client,
+    state?.shown === true,
+    state?.expanded ? items : undefined,
+  );
   if (!state?.shown) return null;
   const toggle = () => {
     client.send({ type: 'bm_root_toggle' });
   };
   return (
-    <section className="bookmarks" aria-label={t('linux.app.bookmarks.regionName')}>
+    <section
+      ref={sectionRef}
+      className="bookmarks"
+      aria-label={t('linux.app.bookmarks.regionName')}
+    >
       <div
         className="bm-header"
         role="button"
         tabIndex={0}
         aria-expanded={state.expanded}
-        onMouseDown={(event) => {
-          if (event.button === 0) toggle();
-        }}
+        // On the click, as the folders.
+        onClick={toggle}
         onKeyDown={(event) => {
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
@@ -399,6 +425,7 @@ export function BookmarkSection({ client }: { readonly client: ClientStore }) {
               row={row}
               indicators={indicators}
               editing={edit?.guid === row.guid}
+              dropTarget={into === row.guid}
               onEdited={(text) => {
                 setEdit(null);
                 const name = text?.trim() ?? '';
@@ -412,6 +439,13 @@ export function BookmarkSection({ client }: { readonly client: ClientStore }) {
           ))}
         </div>
       ) : null}
+      {lineTop === null ? null : (
+        <div
+          className="bm-drop-line"
+          aria-hidden="true"
+          style={{ '--bm-level': lineLevel, top: `${String(lineTop)}px` } as React.CSSProperties}
+        />
+      )}
     </section>
   );
 }

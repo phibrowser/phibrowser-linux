@@ -2,8 +2,8 @@
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
 /*
- * Drags between the pinned grid and the tab list, both drawn as the sidebar
- * draws them. jsdom has no DataTransfer and no layout: the events carry a
+ * Drags between the pinned grid, the bookmark section and the tab list, drawn
+ * as the sidebar draws them. jsdom has no DataTransfer and no layout: the events carry a
  * plain object and every box is stubbed.
  */
 
@@ -378,6 +378,110 @@ describe('a pinned cell dragged over the tab list', () => {
     expect(send('dragOver', list, BLANK, data)).toBe(true);
     send('drop', list, BLANK, data);
     expect(bridge.sent).toEqual([]);
+  });
+});
+
+/*
+ * The bookmark section takes its own rows only, and only it takes them: a tab
+ * row or a pinned cell dropped in it, and a bookmark dropped in the list or in
+ * the grid, do nothing.
+ */
+describe('a drag between the bookmark section and the others', () => {
+  const bookmark = (guid: string) => ({
+    ...cells(guid)[0]!,
+    folder: false,
+    level: 1,
+    expanded: false,
+    audible: false,
+    muted: false,
+  });
+
+  /** The section (header, X, Y) from 300, the divider from 408, the tab rows from 436. */
+  function withBookmarks(guids = 'ABCD') {
+    const utils = setup(guids, {
+      bookmarks: {
+        shown: true,
+        title: 'Work',
+        expanded: true,
+        items: [bookmark('X'), bookmark('Y')],
+      },
+    });
+    const { list } = utils;
+    const section = list.querySelector('.bookmarks')!;
+    [...section.querySelectorAll('.bm-header, .bm-row')].forEach((el, index) => {
+      box(el, 0, 300 + index * 36, 240, 36);
+    });
+    box(section, 0, 300, 240, 108);
+    box(list.querySelector('.bm-divider')!, 0, 408, 240, 28);
+    [...list.querySelectorAll('.tab-row, .new-tab-row')].forEach((el, index) => {
+      box(el, 0, 436 + index * 36, 240, 36);
+    });
+    const mark = (guid: string) => list.querySelector<HTMLElement>(`.bm-row[data-guid="${guid}"]`)!;
+    const shown = () => list.querySelectorAll('.bm-drop-line, [data-drop-target]').length;
+    return { ...utils, mark, shown };
+  }
+  const ON_X: Point = [100, 340];
+  const ON_TAB: Point = [100, 480];
+
+  it.each(['tab', 'pin'])('takes no %s', (kind) => {
+    const { row, cell, mark, line, shown, bridge, send, start } = withBookmarks();
+    const data = start(kind === 'tab' ? row(2) : cell('B'));
+    send('dragOver', row(1), [100, 440], data);
+    expect(line()).not.toBeNull();
+    expect(send('dragOver', mark('X'), ON_X, data)).toBe(false);
+    expect(line()).toBeNull();
+    expect(shown()).toBe(0);
+    send('drop', mark('X'), ON_X, data);
+    expect(bridge.sent).toEqual([]);
+  });
+
+  it('refuses a bookmark over the tab rows, with the New Tab row out of its stuck place', () => {
+    const { list, row, mark, line, shown, bridge, send, start, end } = withBookmarks();
+    const over = () => list.getAttribute('data-drag-over');
+    const data = start(mark('Y'));
+    bridge.sent.length = 0;
+    expect(send('dragOver', mark('X'), ON_X, data)).toBe(false);
+    expect(shown()).toBe(1);
+    expect(over()).toBe('true');
+    for (const type of ['dragEnter', 'dragOver'] as const) {
+      expect(send(type, row(2), ON_TAB, data)).toBe(true);
+    }
+    expect(shown()).toBe(0);
+    expect(line()).toBeNull();
+    expect(over()).toBe('true');
+    send('dragLeave', list, OUTSIDE, data);
+    expect(over()).toBeNull();
+    send('dragOver', row(2), ON_TAB, data);
+    send('drop', row(2), ON_TAB, data);
+    end(mark('Y'), data);
+    expect(over()).toBeNull();
+    expect(bridge.sent).toEqual([]);
+  });
+
+  it('refuses a bookmark over the pinned grid, whose cells stay', () => {
+    const { region, mark, grid, bridge, send, start, end } = withBookmarks();
+    const data = start(mark('Y'));
+    bridge.sent.length = 0;
+    for (const type of ['dragEnter', 'dragOver'] as const) {
+      expect(send(type, region, cellAt(1), data)).toBe(true);
+    }
+    expect(send('drop', region, cellAt(1), data)).toBe(true);
+    end(mark('Y'), data);
+    expect(grid()).toBe('ABCD');
+    expect(animate).not.toHaveBeenCalled();
+    expect(bridge.sent).toEqual([]);
+  });
+
+  it('leaves the slots and the lines of the others as a bookmark is dropped', () => {
+    const { mark, line, grid, bridge, send, start, end } = withBookmarks();
+    const data = start(mark('Y'));
+    bridge.sent.length = 0;
+    send('dragOver', mark('X'), ON_X, data);
+    send('drop', mark('X'), ON_X, data);
+    end(mark('Y'), data);
+    expect(bridge.sent).toEqual([{ type: 'bm_move', guid: 'Y', parent: '', before_guid: 'X' }]);
+    expect(line()).toBeNull();
+    expect(grid()).toBe('ABCD');
   });
 });
 

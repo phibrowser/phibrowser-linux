@@ -30,7 +30,7 @@ export function dragsAlone(tab: Tab): boolean {
 }
 
 /** An element's vertical extent with its margins, in the viewport. */
-function span(element: Element): Span {
+export function span(element: Element): Span {
   const box = element.getBoundingClientRect();
   const style = getComputedStyle(element);
   return {
@@ -90,7 +90,7 @@ function measure(list: Element): DropLayout {
 }
 
 /** The pointer is inside the list's part its scroll box (its parent) shows. */
-function insideList(list: Element, event: MouseEvent): boolean {
+export function insideList(list: Element, event: MouseEvent): boolean {
   return isOver(list, event) && (!list.parentElement || isOver(list.parentElement, event));
 }
 
@@ -153,6 +153,12 @@ export function useTabDrag(
     const onOver = (event: DragEvent) => {
       const dragged = dragOf(event);
       if (!dragged || !event.dataTransfer) return;
+      if (dragged.kind === 'bookmark') {
+        // The bookmark section's own (use-bookmark-drag.ts): the tab rows take
+        // none. The New Tab row makes way for it as for the others.
+        setOver(true);
+        return;
+      }
       // Accepted everywhere over the list, also where nothing lands (no line;
       // the drop then does nothing). The browser answers each update with the
       // previous one's result, and a Wayland compositor decides the drop by
@@ -175,7 +181,7 @@ export function useTabDrag(
     };
     const onDrop = (event: DragEvent) => {
       const dragged = dragOf(event);
-      if (!dragged) return;
+      if (!dragged || dragged.kind === 'bookmark') return;
       event.preventDefault();
       if (!slot.current) {
         endSidebarDrag();

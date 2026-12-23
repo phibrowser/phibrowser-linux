@@ -2319,6 +2319,7 @@ body {
  * reads the tab rows sees these.
  */
 .bookmarks {
+  position: relative;
   display: flex;
   flex-direction: column;
 }
@@ -2361,8 +2362,30 @@ body {
   background: var(--row-hover);
 }
 
+/* Where a dragged row of the section lands: the tab list's line, from where the
+   rows of that level start. */
+.bm-drop-line {
+  position: absolute;
+  right: 0;
+  left: calc(var(--bm-level) * 10px);
+  height: 2px;
+  border-radius: 1px;
+  background: var(--space-accent);
+  pointer-events: none;
+}
+
 /* Mac BookmarkCellView.swift:1010-1017, 1226-1229: the current page's row. */
 .bm-row[aria-selected='true'] {
+  color: var(--row-selected-text);
+  background: var(--row-selected);
+  box-shadow: var(--row-selected-shadow);
+  outline: 1px solid var(--row-selected-border);
+  outline-offset: -1px;
+}
+
+/* The closed folder a dragged row would go into looks the same (Mac
+   BookmarkCellView.swift:1427-1453). */
+.bm-row[data-drop-target] {
   color: var(--row-selected-text);
   background: var(--row-selected);
   box-shadow: var(--row-selected-shadow);

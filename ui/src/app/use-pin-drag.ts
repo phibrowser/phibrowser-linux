@@ -139,7 +139,8 @@ export function usePinDrag(
     };
     const onOver = (event: DragEvent) => {
       const dragged = dragOf(event);
-      if (!dragged || !event.dataTransfer) return;
+      // A bookmark row is not taken here.
+      if (!dragged || dragged.kind === 'bookmark' || !event.dataTransfer) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
       const now = latest.current;
@@ -176,7 +177,7 @@ export function usePinDrag(
     };
     const onDrop = (event: DragEvent) => {
       const dragged = dragOf(event);
-      if (!dragged) return;
+      if (!dragged || dragged.kind === 'bookmark') return;
       event.preventDefault();
       const index = place.current;
       const from = latest.current.items;

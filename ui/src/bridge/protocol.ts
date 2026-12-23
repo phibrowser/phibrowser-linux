@@ -1248,9 +1248,10 @@ export interface PinIconPickerAnchorMessage {
 }
 
 /**
- * Page -> client: the bookmark section. `bm_click` is a press on a row (a
- * folder opens or closes, a bookmark opens or switches), `bm_root_toggle` a
- * press on the header, `bm_menu` a right click (x, y as for tab_menu),
+ * Page -> client: the bookmark section. `bm_click` is a press on a bookmark
+ * (it opens or switches) or a click on a folder (it opens or closes, never as a
+ * drag of it starts), `bm_root_toggle` a click on the header, `bm_menu` a right
+ * click (x, y as for tab_menu),
  * `bm_rename` the end of an inline rename with what the field holds,
  * `bm_edit_end` that the field ended, any way (after its `bm_rename`),
  * `bm_move` a row dropped at another place: it goes into the folder `parent`

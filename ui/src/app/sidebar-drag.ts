@@ -3,23 +3,27 @@
 
 /*
  * What is dragged in the sidebar (HTML5 drag and drop), shared by the pinned
- * grid and the tab list: a drag starts in one and may be dropped in the other.
- * It stays in the page; the browser's dataTransfer carries only a marker. The
+ * grid, the bookmark section and the tab list: a drag that starts in one passes
+ * over the others, a tab may be dropped in the grid and a pinned cell in the
+ * list. It stays in the page; the browser's dataTransfer carries only a marker. The
  * page has one pointer, so one drag at a time.
  */
 
+import { BOOKMARK_DRAG_TYPE } from './bookmark-drag';
 import { PIN_DRAG_TYPE } from './pin-drag';
 import { TAB_DRAG_TYPE } from './tab-drag';
 
 export type SidebarDrag =
-  { readonly kind: 'tab'; readonly id: number } | { readonly kind: 'pin'; readonly guid: string };
+  | { readonly kind: 'tab'; readonly id: number }
+  | { readonly kind: 'pin'; readonly guid: string }
+  | { readonly kind: 'bookmark'; readonly guid: string };
 
 /** The surface that took the drop; undefined: an end without one of our drops. */
-export type DropSurface = 'grid' | 'list' | undefined;
+export type DropSurface = 'grid' | 'list' | 'bookmarks' | undefined;
 
 type EndListener = (drag: SidebarDrag, by: DropSurface) => void;
 
-const MARKERS = { tab: TAB_DRAG_TYPE, pin: PIN_DRAG_TYPE } as const;
+const MARKERS = { tab: TAB_DRAG_TYPE, pin: PIN_DRAG_TYPE, bookmark: BOOKMARK_DRAG_TYPE } as const;
 
 let current: SidebarDrag | null = null;
 const listeners = new Set<EndListener>();
@@ -48,7 +52,7 @@ export function dragOf(event: DragEvent): SidebarDrag | null {
 /**
  * The drag is over: a surface's own drop (`by`), the source's dragend, or the
  * source is gone (no dragend comes from an element that is). Each surface is
- * told, once: the source's events do not reach the other one. The dragend
+ * told, once: the source's events do not reach the others. The dragend
  * after a drop finds nothing to end.
  */
 export function endSidebarDrag(by?: DropSurface): void {

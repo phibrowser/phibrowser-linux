@@ -131,6 +131,24 @@ describe('opening the empty pinned zone', () => {
     expect(closed()).toBe(true);
   });
 
+  it('stays closed for a dragged bookmark row', () => {
+    const { emit, list, header, send, closed } = setup();
+    const mark = {
+      ...pin('X'),
+      folder: false,
+      level: 1,
+      expanded: false,
+      audible: false,
+      muted: false,
+    };
+    emit({ bookmarks: { shown: true, title: 'Work', expanded: true, items: [mark] } });
+    const data = new Transfer();
+    fireEvent.dragStart(list.querySelector('.bm-row')!, { dataTransfer: data });
+    expect(data.types).toEqual(['application/x-phi-bookmark']);
+    expect(send('dragOver', header, HEADER, data)).toBe(true);
+    expect(closed()).toBe(true);
+  });
+
   it('opens 100 high, adding no second gap, for a tab dragged over the header', () => {
     const { start, send, header, region, zone } = setup();
     // The header itself takes no drop.

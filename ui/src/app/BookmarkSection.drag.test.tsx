@@ -1,0 +1,415 @@
+// Copyright 2026 Phinomenon Inc.
+// Licensed under the Apache License, Version 2.0; see the LICENSE file.
+
+/*
+ * Dragging a row in the bookmark section (HTML5 drag and drop), drawn in the
+ * tab list as the sidebar draws it. jsdom has no DataTransfer and no layout:
+ * the events carry a plain object and every box is stubbed. Where a drop lands
+ * is bookmark-drag.test.ts; this is the section's handling of the events.
+ */
+
+import { act, createEvent, fireEvent, render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { BookmarkRowState } from '../bridge';
+import { endSidebarDrag, sidebarDrag } from './sidebar-drag';
+import { TabList } from './TabList';
+import { makeClient, makeTab } from './test-helpers';
+
+/** A DataTransfer as far as the page uses one. */
+class Transfer {
+  types: string[] = [];
+  values = new Map<string, string>();
+  effectAllowed = 'uninitialized';
+  dropEffect = 'none';
+  setData(type: string, value: string) {
+    if (!this.types.includes(type)) this.types.push(type);
+    this.values.set(type, value);
+  }
+}
+
+function box(element: Element, top: number, height = 36) {
+  vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, top, 240, height));
+}
+
+function mark(guid: string, over: Partial<BookmarkRowState> = {}): BookmarkRowState {
+  return {
+    guid,
+    title: guid,
+    url: `https://${guid.toLowerCase()}.example/`,
+    folder: false,
+    level: 1,
+    expanded: false,
+    tab: 0,
+    active: false,
+    unloaded: false,
+    audible: false,
+    muted: false,
+    favicon: 0,
+    stored: 0,
+    ...over,
+  };
+}
+
+const A = mark('A');
+const F = mark('F', { folder: true, expanded: true });
+const F1 = mark('F1', { level: 2 });
+const S = mark('S', {
+  panes: [{ url: 'https://second.example/', title: 'second', stored: 0 }],
+});
+const C = mark('C', { folder: true });
+const D = mark('D');
+/*
+ * At 100 the header; the rows from 136 at a pitch of 36: A 136, F 172, F1 208,
+ * S 244, C 280, D 316; the divider at 352 to 380; the tab rows from 380 and the
+ * New Tab row after them.
+ */
+const ROWS = [A, F, F1, S, C, D];
+const SECTION_TOP = 100;
+
+function setup(items: readonly BookmarkRowState[] = ROWS) {
+  const utils = makeClient();
+  const { container } = render(<TabList client={utils.client} />);
+  const show = (rows: readonly BookmarkRowState[]) => {
+    utils.emit({
+      bookmarks: { shown: true, title: 'Work', expanded: true, items: rows },
+      tabs: { items: [makeTab(1), makeTab(2)] },
+    });
+  };
+  show(items);
+  const list = container.querySelector<HTMLElement>('.tab-list')!;
+  const layout = () => {
+    let top = SECTION_TOP;
+    const section = list.querySelector('.bookmarks')!;
+    for (const row of section.querySelectorAll('.bm-header, .bm-row')) {
+      box(row, top);
+      top += 36;
+    }
+    box(section, SECTION_TOP, top - SECTION_TOP);
+    box(list.querySelector('.bm-divider')!, top, 28);
+    top += 28;
+    for (const row of list.querySelectorAll('.tab-row, .new-tab-row')) {
+      box(row, top);
+      top += 36;
+    }
+    box(container, SECTION_TOP, 500);
+    box(list, SECTION_TOP, 500);
+  };
+  layout();
+  const row = (guid: string) => list.querySelector<HTMLElement>(`[data-guid="${guid}"]`)!;
+  const tab = (id: number) => list.querySelector<HTMLElement>(`[data-tab-id="${String(id)}"]`)!;
+  const line = () => {
+    const found = list.querySelector<HTMLElement>('.bookmarks > .bm-drop-line');
+    return found ? [found.style.top, found.style.getPropertyValue('--bm-level')] : null;
+  };
+  const targets = () =>
+    Array.from(list.querySelectorAll('[data-drop-target]'), (el) => el.getAttribute('data-guid'));
+  utils.bridge.sent.length = 0;
+  return { ...utils, show, list, layout, row, tab, line, targets };
+}
+
+function drag(
+  type: 'dragEnter' | 'dragOver' | 'drop' | 'dragLeave',
+  target: Element,
+  y: number,
+  data: Transfer,
+) {
+  const event = createEvent[type](target, { dataTransfer: data });
+  Object.defineProperty(event, 'clientX', { value: 100 });
+  Object.defineProperty(event, 'clientY', { value: y });
+  return fireEvent(target, event);
+}
+
+/** A left press on `target` and the drag that follows it from `row`. */
+function start(row: Element, target: Element = row) {
+  fireEvent.mouseDown(target, { button: 0 });
+  const data = new Transfer();
+  const started = fireEvent.dragStart(row, { dataTransfer: data });
+  return { data, started };
+}
+
+afterEach(() => {
+  endSidebarDrag();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+describe('what of the bookmark section can be dragged', () => {
+  it('is every row, not the header, and never a favicon image by itself', () => {
+    const { list } = setup([
+      mark('A', { stored: 1 }),
+      mark('O', { tab: 7, favicon: 3 }),
+      F,
+      F1,
+      mark('S', {
+        tab: 8,
+        panes: [
+          {
+            url: 'https://b.example/',
+            title: 'b',
+            stored: 0,
+            live: { tab: 9, favicon: 4, unloaded: false, audible: false, muted: false },
+          },
+          { url: 'https://c.example/', title: 'c', stored: 5 },
+        ],
+      }),
+      C,
+    ]);
+    const rows = Array.from(list.querySelectorAll('.bm-row'));
+    expect(rows.map((el) => el.getAttribute('draggable'))).toEqual(rows.map(() => 'true'));
+    expect(rows.map((el) => el.getAttribute('data-guid'))).toEqual(['A', 'O', 'F', 'F1', 'S', 'C']);
+    expect(list.querySelector('.bm-header')!.getAttribute('draggable')).not.toBe('true');
+    const images = Array.from(list.querySelectorAll('.bm-row img'));
+    expect(images.map((image) => image.getAttribute('src'))).toEqual([
+      '/pinfavicon/A/1.png',
+      '/favicon/7/3.png',
+      '/favicon/9/4.png',
+      '/pinfavicon/S~2/5.png',
+    ]);
+    expect(images.map((image) => image.getAttribute('draggable'))).toEqual(
+      images.map(() => 'false'),
+    );
+  });
+
+  it('is no row in rename', () => {
+    const { bridge, row } = setup();
+    act(() => {
+      bridge.emit({ type: 'bookmark_edit', guid: 'A' });
+    });
+    expect(row('A').getAttribute('draggable')).not.toBe('true');
+    expect(row('D').getAttribute('draggable')).toBe('true');
+  });
+
+  it.each(['A', 'S', 'F', 'C'])(
+    'carries one empty marker and leaves the row as it was: %s',
+    (guid) => {
+      const { row } = setup();
+      const before = row(guid).outerHTML;
+      const { data, started } = start(row(guid));
+      expect(started).toBe(true);
+      expect([...data.values]).toEqual([['application/x-phi-bookmark', '']]);
+      expect(data.effectAllowed).toBe('move');
+      expect(sidebarDrag()).toEqual({ kind: 'bookmark', guid });
+      expect(row(guid).outerHTML).toBe(before);
+    },
+  );
+
+  it('starts no drag from a press on the close or the mute button', () => {
+    const { row } = setup([mark('A', { tab: 7, audible: true }), D]);
+    for (const button of ['.bm-close', '.bm-mute']) {
+      const { data, started } = start(row('A'), row('A').querySelector(button)!);
+      expect(started).toBe(false);
+      expect(data.types).toEqual([]);
+      expect(sidebarDrag()).toBeNull();
+    }
+    expect(start(row('A'), row('A').querySelector('.bm-title-text')!).started).toBe(true);
+  });
+
+  it('goes on from a press whose bookmark opened before the drag started', () => {
+    const { row, show, layout, line } = setup();
+    const pressed = row('A');
+    fireEvent.mouseDown(pressed, { button: 0 });
+    show([mark('A', { tab: 7, active: true }), ...ROWS.slice(1)]);
+    layout();
+    expect(row('A')).toBe(pressed);
+    const data = new Transfer();
+    expect(fireEvent.dragStart(pressed, { dataTransfer: data })).toBe(true);
+    drag('dragOver', row('D'), 340, data);
+    expect(line()).not.toBeNull();
+  });
+});
+
+describe('a bookmark row dragged over the section', () => {
+  it('shows the line between two rows, indented to the level it lands at', () => {
+    const { row, line, targets } = setup();
+    const { data } = start(row('D'));
+    expect(drag('dragOver', row('A'), 140, data)).toBe(false);
+    expect(data.dropEffect).toBe('move');
+    // The edge at 136, less the section's top and half the line's height.
+    expect(line()).toEqual(['35px', '1']);
+    // The lower half of F1: the end of F.
+    drag('dragOver', row('F1'), 230, data);
+    expect(line()).toEqual(['143px', '2']);
+    expect(targets()).toEqual([]);
+  });
+
+  it('marks a closed folder it goes into, with no line', () => {
+    const { row, line, targets } = setup();
+    const { data } = start(row('A'));
+    drag('dragOver', row('C'), 293, data);
+    expect(line()).toBeNull();
+    expect(targets()).toEqual(['C']);
+    drag('dragOver', row('C'), 310, data);
+    expect(line()).toEqual(['215px', '1']);
+    expect(targets()).toEqual([]);
+  });
+
+  // The update that brings the pointer onto another element is a dragenter
+  // alone, and on Wayland nothing follows while the pointer rests.
+  it('takes an entry as it takes a move', () => {
+    const { bridge, row, line } = setup();
+    const { data } = start(row('D'));
+    bridge.sent.length = 0;
+    expect(drag('dragEnter', row('A'), 140, data)).toBe(false);
+    expect(data.dropEffect).toBe('move');
+    expect(line()).toEqual(['35px', '1']);
+    drag('drop', row('A'), 140, data);
+    expect(bridge.sent).toEqual([{ type: 'bm_move', guid: 'D', parent: '', before_guid: 'A' }]);
+  });
+
+  it('is accepted, with nothing shown, where nothing lands', () => {
+    const { bridge, list, row, line, targets } = setup();
+    const { data } = start(row('F'));
+    bridge.sent.length = 0;
+    const divider = list.querySelector('.bm-divider')!;
+    for (const [target, y] of [
+      [row('F1'), 230],
+      [divider, 375],
+    ] as const) {
+      drag('dragOver', row('C'), 293, data);
+      expect(targets()).toEqual(['C']);
+      data.dropEffect = 'none';
+      expect(drag('dragOver', target, y, data)).toBe(false);
+      expect(data.dropEffect).toBe('move');
+      expect(line()).toBeNull();
+      expect(targets()).toEqual([]);
+    }
+    drag('drop', divider, 375, data);
+    expect(bridge.sent).toEqual([]);
+    expect(sidebarDrag()).toBeNull();
+  });
+
+  it('takes the header as the first place and the upper half of the divider as the last', () => {
+    const { list, row, line } = setup();
+    const { data } = start(row('S'));
+    drag('dragOver', list.querySelector('.bm-header')!, 110, data);
+    expect(line()).toEqual(['35px', '1']);
+    drag('dragOver', list.querySelector('.bm-divider')!, 358, data);
+    expect(line()).toEqual(['251px', '1']);
+  });
+
+  it('keeps what it shows between the rows and drops it outside the list', () => {
+    const { list, row, line, targets } = setup();
+    const { data } = start(row('D'));
+    drag('dragOver', row('A'), 140, data);
+    drag('dragLeave', row('A'), 150, data);
+    expect(line()).not.toBeNull();
+    drag('dragLeave', list, 700, data);
+    expect(line()).toBeNull();
+    drag('dragOver', row('C'), 293, data);
+    drag('dragLeave', list, 700, data);
+    expect(targets()).toEqual([]);
+  });
+});
+
+describe('the drop of a bookmark row', () => {
+  it.each([
+    ['before a row', 'D', 'A', 140, '', 'A'],
+    ['among the rows of an open folder', 'D', 'F1', 212, 'F', 'F1'],
+    ['at the end of an open folder', 'A', 'F1', 230, 'F', ''],
+    ['into a closed folder', 'A', 'C', 293, 'C', ''],
+    ['a folder at the end', 'F', 'D', 345, '', ''],
+  ])('sends one move: %s', (_what, guid, over, y, parent, before) => {
+    const { bridge, row, line, targets, list } = setup();
+    const { data } = start(row(guid));
+    drag('dragOver', row(over), y, data);
+    bridge.sent.length = 0;
+    expect(drag('drop', row(over), y, data)).toBe(false);
+    fireEvent.dragEnd(row(guid), { dataTransfer: data });
+    expect(bridge.sent).toEqual([{ type: 'bm_move', guid, parent, before_guid: before }]);
+    expect(line()).toBeNull();
+    expect(targets()).toEqual([]);
+    expect(sidebarDrag()).toBeNull();
+    // The order is the client's: the rows move with its next slice.
+    expect(
+      Array.from(list.querySelectorAll('.bm-row'), (el) => el.getAttribute('data-guid')),
+    ).toEqual(['A', 'F', 'F1', 'S', 'C', 'D']);
+  });
+
+  it("shows the line at the row's own place and sends nothing there", () => {
+    const { bridge, row, line } = setup();
+    const { data } = start(row('S'));
+    drag('dragOver', row('S'), 250, data);
+    expect(line()).toEqual(['143px', '1']);
+    bridge.sent.length = 0;
+    drag('drop', row('S'), 250, data);
+    expect(bridge.sent).toEqual([]);
+    expect(line()).toBeNull();
+    expect(sidebarDrag()).toBeNull();
+  });
+
+  it.each(['none', 'move'])('sends nothing for an end without a drop here (%s)', (effect) => {
+    const { bridge, row, line, targets } = setup();
+    for (const [over, y] of [
+      ['A', 140],
+      ['C', 293],
+    ] as const) {
+      const { data } = start(row('D'));
+      drag('dragOver', row(over), y, data);
+      bridge.sent.length = 0;
+      // Escape, a release outside the window, or a web page that took it.
+      data.dropEffect = effect;
+      fireEvent.dragEnd(row('D'), { dataTransfer: data });
+      expect(line()).toBeNull();
+      expect(targets()).toEqual([]);
+      expect(bridge.sent).toEqual([]);
+    }
+  });
+
+  it('ends the drag of a row that is no longer listed', () => {
+    const { bridge, row, show, layout, line } = setup();
+    const { data } = start(row('D'));
+    drag('dragOver', row('A'), 140, data);
+    show(ROWS.filter((item) => item !== D));
+    layout();
+    expect(line()).toBeNull();
+    expect(sidebarDrag()).toBeNull();
+    bridge.sent.length = 0;
+    expect(drag('dragOver', row('A'), 140, data)).toBe(true);
+    drag('drop', row('A'), 140, data);
+    expect(bridge.sent).toEqual([]);
+  });
+});
+
+describe('a section that goes away during a drag', () => {
+  it.each([
+    ['line', 'A', 140],
+    ['marked folder', 'C', 293],
+  ])('comes back without the %s', (_what, over, y) => {
+    const { emit, row, show, line, targets } = setup();
+    const { data } = start(row('D'));
+    drag('dragOver', row(over), y, data);
+    emit({ bookmarks: { shown: false, title: 'Work', expanded: true, items: [] } });
+    expect(sidebarDrag()).toBeNull();
+    show(ROWS);
+    expect(line()).toBeNull();
+    expect(targets()).toEqual([]);
+  });
+});
+
+describe('a folder and a drag', () => {
+  it('neither opens nor closes, dragged or dragged over, with no timer', () => {
+    vi.useFakeTimers();
+    const frame = vi.spyOn(window, 'requestAnimationFrame');
+    const { bridge, row } = setup();
+    for (const guid of ['C', 'F']) {
+      const { data } = start(row(guid));
+      drag('dragEnter', row('S'), 250, data);
+      drag('dragOver', row('S'), 250, data);
+      drag('drop', row('S'), 250, data);
+      fireEvent.dragEnd(row(guid), { dataTransfer: data });
+    }
+    const { data } = start(row('D'));
+    drag('dragOver', row('C'), 293, data);
+    vi.advanceTimersByTime(5000);
+    expect(row('C').getAttribute('aria-expanded')).toBe('false');
+    expect(row('F').getAttribute('aria-expanded')).toBe('true');
+    drag('drop', row('C'), 293, data);
+    fireEvent.dragEnd(row('D'), { dataTransfer: data });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(frame).not.toHaveBeenCalled();
+    // Only D's own press, which opens it.
+    expect(bridge.sent.filter((message) => message.type === 'bm_click')).toEqual([
+      { type: 'bm_click', guid: 'D' },
+    ]);
+  });
+});
