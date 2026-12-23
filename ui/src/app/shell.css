@@ -771,7 +771,10 @@ body {
   pointer-events: auto;
 }
 
-/* The extensions' icons, apart as the row's controls: what a dragged one can be dropped on. */
+/*
+ * The extensions' icons in the address row and in the web header, apart as the other
+ * controls there: what a dragged one can be dropped on.
+ */
 .extension-icons {
   display: flex;
   gap: 2px;

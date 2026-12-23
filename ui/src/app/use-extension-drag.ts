@@ -8,16 +8,23 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type RefObject,
 } from 'react';
 import type { ClientStore, ExtensionItem, ExtensionsState } from '../bridge';
 import {
   anchorAt,
   EXTENSION_DRAG_TYPE,
+  ICON_STEP,
   extensionOrder,
+  forcePinnedLast,
   type ExtensionAnchor,
 } from './extension-drag';
 import { tookKeyboard } from './press-keyboard';
+import { reducedMotion } from './use-pin-drag';
+
+/** Mac HeaderExtensionsView.swift:370. */
+const SLIDE = { duration: 120, easing: 'ease-in-out' } as const;
 
 /** The order the icons show for a drag, until it ends without a drop. */
 interface Preview {
@@ -53,6 +60,10 @@ function orderOf(listed: readonly ExtensionItem[], id: string, anchor: Extension
   return (anchor && extensionOrder(listed, id, anchor)) ?? listed;
 }
 
+/** The icons of `pinned` that a place with room for `fitting` shows (Mac HeaderTrailingArea.swift:134). */
+const shownOf = (pinned: readonly ExtensionItem[], fitting: number): readonly ExtensionItem[] =>
+  pinned.filter((item) => item.visible).slice(0, fitting);
+
 function samePins(a: readonly ExtensionItem[], b: readonly ExtensionItem[]): boolean {
   return (
     a.length === b.length &&
@@ -61,26 +72,40 @@ function samePins(a: readonly ExtensionItem[], b: readonly ExtensionItem[]): boo
 }
 
 /**
- * The address row's icons as the source and the target of a pinned extension's
- * drag (HTML5 drag and drop): the pinned extensions in the order to show and
- * the one whose slot is to be empty. The other icons take their new places at
- * once as the pointer passes over them (Mac SideAddressBar.swift:535-555). Only
- * a drop on the icons acts, by one `extension_move`: a web page that accepts the
- * drag makes dragend say "move" as well.
+ * A place's icons as the source and the target of a pinned extension's drag
+ * (HTML5 drag and drop): the icons in the order to show, the one whose slot is
+ * to be empty, and which can be dragged: none in an Incognito window or Space,
+ * nor one pinned by policy, and those stay at the end (Mac
+ * SideAddressBar.swift:619, HeaderExtensionsView.swift:360, :604-608,
+ * ExtensionManager.swift:135-141, :475). The other icons take their new places
+ * as the pointer passes over them. Only a drop on the icons the drag began on
+ * acts (ExtensionManager.swift:178-188), by one `extension_move`: a web page
+ * that accepts the drag makes dragend say "move" as well.
  */
 export function useExtensionDrag({
   client,
   group,
-  extensions,
+  fitting,
   onDragging,
 }: {
   readonly client: ClientStore;
   /** The element around the icons, which takes the drag. */
   readonly group: RefObject<HTMLElement | null>;
-  readonly extensions: ExtensionsState | undefined;
+  /** How many icons the place has room for, from the first. */
+  readonly fitting: number;
   /** Called at the start of a drag and at its end; the same function each time. */
-  readonly onDragging: (dragging: boolean) => void;
-}): { readonly pinned: readonly ExtensionItem[]; readonly hidden: string | null } {
+  readonly onDragging?: ((dragging: boolean) => void) | undefined;
+}): {
+  readonly icons: readonly ExtensionItem[];
+  readonly hidden: string | null;
+  readonly canDrag: (item: ExtensionItem) => boolean;
+} {
+  const extensions = useSyncExternalStore(client.subscribe, () => client.getState().extensions);
+  const incognito = useSyncExternalStore(client.subscribe, () => {
+    const { window, spaces } = client.getState();
+    const current = spaces?.items.find((space) => space.id === spaces.current);
+    return window?.mode === 'incognito' || current?.kind === 'incognito';
+  });
   const drag = useRef<Drag | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [hidden, setHidden] = useState<string | null>(null);
@@ -92,7 +117,8 @@ export function useExtensionDrag({
         : listed,
     [listed, preview, extensions],
   );
-  const latest = useRef({ extensions, listed });
+  const icons = useMemo(() => shownOf(pinned, fitting), [pinned, fitting]);
+  const latest = useRef({ extensions, listed, fitting });
 
   /** Nothing more is previewed or dropped; the browser may still drag. */
   const stop = useCallback((ended: Drag['ended']) => {
@@ -107,17 +133,18 @@ export function useExtensionDrag({
     if (!drag.current) return;
     stop(drag.current.ended);
     drag.current = null;
-    onDragging(false);
+    onDragging?.(false);
   }, [stop, onDragging]);
 
   useLayoutEffect(() => {
     const was = latest.current.listed;
-    latest.current = { extensions, listed };
+    latest.current = { extensions, listed, fitting };
     // No dragend comes from an element that is gone.
     if (drag.current?.element.isConnected === false) end();
     // Mac ExtensionManager.swift:142-153.
     else if (drag.current && !drag.current.ended && !samePins(was, listed)) stop('off');
-  }, [extensions, listed, stop, end]);
+    // `icons`: the preview's end can take the dragged one away too.
+  }, [extensions, listed, fitting, icons, stop, end]);
 
   useEffect(() => {
     const node = group.current;
@@ -125,6 +152,19 @@ export function useExtensionDrag({
     let pressTook = false;
     const onPress = (event: MouseEvent) => {
       pressTook = tookKeyboard(event);
+    };
+    // The focus that a press on an icon that can be dragged gives it goes when the
+    // press is over, not before: Blink drops a press whose focus moves on while
+    // it is being set. The keyboard's own focus stays.
+    const onPressOver = () => {
+      const focused = document.activeElement;
+      if (
+        focused instanceof HTMLElement &&
+        node.contains(focused) &&
+        !focused.matches(':focus-visible')
+      ) {
+        focused.blur();
+      }
     };
     const onDragStart = (event: DragEvent) => {
       const element =
@@ -135,7 +175,7 @@ export function useExtensionDrag({
       event.dataTransfer.effectAllowed = 'move';
       end();
       setPreview(null);
-      onDragging(true);
+      onDragging?.(true);
       // After the drag image was taken.
       const frame = requestAnimationFrame(() => {
         setHidden(id);
@@ -157,8 +197,8 @@ export function useExtensionDrag({
     /** Takes `dragged` to the page's `x`; false when it may not go there. */
     const moveTo = (dragged: Drag, x: number): boolean => {
       const { id } = dragged;
-      const { listed: from } = latest.current;
-      const shown = orderOf(from, id, dragged.anchor).filter((item) => item.visible);
+      const { listed: from, fitting: room } = latest.current;
+      const shown = shownOf(orderOf(from, id, dragged.anchor), room);
       const anchor = anchorAt(shown, x - node.getBoundingClientRect().left);
       // Over the slot it is in: nothing changes (Mac ExtensionManager.swift:189-194).
       if (anchor?.target === id) return true;
@@ -209,8 +249,12 @@ export function useExtensionDrag({
     node.addEventListener('dragleave', onLeave);
     node.addEventListener('drop', onDrop);
     node.addEventListener('dragend', end);
+    window.addEventListener('pointerup', onPressOver);
+    window.addEventListener('pointercancel', onPressOver);
     return () => {
       end();
+      window.removeEventListener('pointerup', onPressOver);
+      window.removeEventListener('pointercancel', onPressOver);
       node.removeEventListener('mousedown', onPress);
       node.removeEventListener('dragstart', onDragStart);
       node.removeEventListener('dragenter', onOver);
@@ -221,5 +265,32 @@ export function useExtensionDrag({
     };
   }, [client, group, onDragging, stop, end]);
 
-  return { pinned, hidden };
+  const reorders = !incognito && forcePinnedLast(pinned);
+  return { icons, hidden, canDrag: (item) => reorders && !item.force_pinned };
+}
+
+/**
+ * The web header's icons slide to their new places (Mac
+ * HeaderExtensionsView.swift:370); the address row's do not
+ * (SideAddressBar.swift:535-555).
+ */
+export function useIconSlide(
+  group: RefObject<HTMLElement | null>,
+  icons: readonly ExtensionItem[],
+  slides: boolean,
+): void {
+  const before = useRef(icons);
+  useLayoutEffect(() => {
+    const was = before.current;
+    before.current = icons;
+    // With another number of icons the group itself has moved.
+    if (!slides || was.length !== icons.length || reducedMotion()) return;
+    const buttons = group.current?.querySelectorAll<HTMLElement>('.extension-action') ?? [];
+    for (const [to, button] of buttons.entries()) {
+      const from = was.findIndex((item) => item.id === icons[to]?.id);
+      if (from < 0 || from === to || typeof button.animate !== 'function') continue;
+      const offset = `translateX(${String((from - to) * ICON_STEP)}px)`;
+      button.animate([{ transform: offset }, { transform: 'none' }], SLIDE);
+    }
+  }, [group, icons, slides]);
 }

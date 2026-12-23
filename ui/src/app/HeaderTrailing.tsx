@@ -3,7 +3,7 @@
 
 import { useMemo, useSyncExternalStore, type RefObject } from 'react';
 import type { ClientStore } from '../bridge';
-import { ExtensionButton } from './AddressControls';
+import { ExtensionIcons } from './AddressControls';
 import { ExtensionsMenuButton } from './ExtensionsMenuButton';
 import { useShownPinned, widthWatcher } from './extension-placement';
 import { headerTrailingFit } from './header-trailing-fit';
@@ -61,14 +61,11 @@ export function HeaderTrailing({
 }) {
   const pinned = useShownPinned(client);
   const fitting = useFittingCount(header, pinned.length);
-  const icons = pinned.slice(0, fitting);
   return (
     <>
       {!placeholder && (
-        <div className="header-extensions" role="group" data-capsule={icons.length > 0}>
-          {icons.map((item) => (
-            <ExtensionButton key={item.id} client={client} item={item} className="header-control" />
-          ))}
+        <div className="header-extensions" role="group" data-capsule={fitting > 0}>
+          {fitting > 0 && <ExtensionIcons client={client} fitting={fitting} inHeader />}
           <ExtensionsMenuButton
             client={client}
             shown

@@ -19,21 +19,24 @@ export interface ExtensionAnchor {
   readonly after: boolean;
 }
 
-/** An icon's button in the address row and what lies between two (shell.css .extension-icons). */
+/**
+ * An icon's button in the address row and in the web header, and what lies
+ * between two (shell.css .extension-icons; Mac HeaderExtensionsView.swift:10-14).
+ */
 const BUTTON = 24;
-const STEP = BUTTON + 2;
+export const ICON_STEP = BUTTON + 2;
 
 /**
- * The place at `x`, from the left end of the address row's icons `shown`: the
- * icon whose middle is nearest, before or after it by the side `x` is on; past
- * an end it is that end's icon (Mac SideAddressBar.swift:989-997). Null without
- * an icon.
+ * The place at `x`, from the left end of the icons `shown`: the icon whose
+ * middle is nearest, before or after it by the side `x` is on; past an end it
+ * is that end's icon (Mac SideAddressBar.swift:989-997; the header's
+ * HeaderExtensionsView.swift:565-574 gives the same order). Null without an icon.
  */
 export function anchorAt(shown: readonly ExtensionItem[], x: number): ExtensionAnchor | null {
-  const nearest = Math.ceil((x - BUTTON / 2) / STEP - 0.5);
+  const nearest = Math.ceil((x - BUTTON / 2) / ICON_STEP - 0.5);
   const index = Math.min(Math.max(nearest, 0), shown.length - 1);
   const target = shown[index];
-  return target ? { target: target.id, after: x >= index * STEP + BUTTON / 2 } : null;
+  return target ? { target: target.id, after: x >= index * ICON_STEP + BUTTON / 2 } : null;
 }
 
 /**

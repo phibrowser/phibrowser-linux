@@ -21,7 +21,7 @@ import {
  */
 const SLIDE = { duration: 200, easing: 'ease-in-out' } as const;
 
-function reducedMotion(): boolean {
+export function reducedMotion(): boolean {
   return (
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches

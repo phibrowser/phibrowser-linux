@@ -7,13 +7,12 @@ import { badgeColour } from '../shared/extension-colour';
 import { useCopied } from '../overlay/useCopied';
 import { copyToClipboard } from './clipboard';
 import { t } from './i18n';
-import { forcePinnedLast } from './extension-drag';
 import { useShownPinned } from './extension-placement';
 import { ExtensionsMenuButton } from './ExtensionsMenuButton';
 import { CheckIcon, LinkIcon, PuzzleIcon, ReaderIcon } from './icons';
 import { keepPageKeyboard } from './press-keyboard';
 import { SiteMenuButton } from './SiteMenuButton';
-import { useExtensionDrag } from './use-extension-drag';
+import { useExtensionDrag, useIconSlide } from './use-extension-drag';
 
 /**
  * Copies the page's address (Mac SideAddressBar.swift:28-54, :591-600): the
@@ -100,22 +99,24 @@ function boxOf(rect: DOMRect) {
 }
 
 /**
- * A pinned extension's button, in the address row and in the row above the
- * pinned tabs, which size it by `className` (Mac SideAddressBar.swift:517-586
- * and PinnedExtensionItem.swift:100-190): the 16 square icon, the name as
+ * A pinned extension's button, in the address row, in the row above the pinned
+ * tabs and in the web header, which size it by `className` (Mac
+ * SideAddressBar.swift:517-586, PinnedExtensionItem.swift:100-190,
+ * HeaderExtensionsView.swift:384-449): the 16 square icon (14 in the header), the name as
  * tooltip, the badge as a pill straddling the icon's lower right
  * (HeaderExtensionsView.swift:18-31, :84-93; none for an empty text), the
  * puzzle piece without an icon (ExtensionManager.swift:567-570), the icon
  * greyed for a grayed action (ExtensionManager.swift:567-573).
  * A click asks the client to run the action under the button; a right press
  * asks for the action's context menu. Where the menu opens
- * is the place's: the address row's at the icon's lower left corner
- * (SideAddressBar.swift:553-565, :621-631), the row above the pinned tabs'
+ * is the place's: the address row's and the header's at the icon's lower left corner
+ * (SideAddressBar.swift:553-565, :621-631, HeaderExtensionsView.swift:419-428), the
+ * row above the pinned tabs'
  * at the pointer (PinnedTabViewController.swift:1124-1131). A press focuses
  * no button, and a left one gives the web page its keyboard back as the right
  * and middle ones do (press-keyboard.ts): the client decides what the click
  * does. A `draggable` one leaves the press to the browser, which starts a drag
- * only then and gives the button the focus: its row takes that away.
+ * only then and gives the button the focus: useExtensionDrag takes that away.
  */
 export function ExtensionButton({
   client,
@@ -200,40 +201,37 @@ export function ExtensionButton({
 }
 
 /**
- * The pinned extensions' icons in the address row, which a drag reorders. None
- * can be dragged in an Incognito window or Space, nor one pinned by policy, and
- * those stay at the end (Mac SideAddressBar.swift:619, ExtensionManager.swift:135-141,
- * :475).
+ * The pinned extensions' icons in the address row and at the web header's right
+ * end, which a drag reorders: an element of their own, the only one that takes
+ * the drop. Rendered only with an icon to show.
  */
-function ExtensionIcons({
+export function ExtensionIcons({
   client,
+  fitting = Number.POSITIVE_INFINITY,
+  inHeader = false,
   onDragging,
 }: {
   readonly client: ClientStore;
-  readonly onDragging: (dragging: boolean) => void;
+  /** How many icons there is room for, from the first. */
+  readonly fitting?: number;
+  readonly inHeader?: boolean;
+  readonly onDragging?: (dragging: boolean) => void;
 }) {
-  const extensions = useSyncExternalStore(client.subscribe, () => client.getState().extensions);
-  const incognito = useSyncExternalStore(client.subscribe, () => {
-    const { window, spaces } = client.getState();
-    const current = spaces?.items.find((space) => space.id === spaces.current);
-    return window?.mode === 'incognito' || current?.kind === 'incognito';
-  });
   const group = useRef<HTMLDivElement>(null);
-  const { pinned, hidden } = useExtensionDrag({ client, group, extensions, onDragging });
-  const reorders = !incognito && forcePinnedLast(pinned);
+  const { icons, hidden, canDrag } = useExtensionDrag({ client, group, fitting, onDragging });
+  useIconSlide(group, icons, inHeader);
   return (
     <div ref={group} className="extension-icons">
-      {pinned
-        .filter((item) => item.visible)
-        .map((item) => (
-          <ExtensionButton
-            key={item.id}
-            client={client}
-            item={item}
-            draggable={reorders && !item.force_pinned}
-            hidden={item.id === hidden}
-          />
-        ))}
+      {icons.map((item) => (
+        <ExtensionButton
+          key={item.id}
+          client={client}
+          item={item}
+          {...(inHeader && { className: 'header-control' })}
+          draggable={canDrag(item)}
+          hidden={item.id === hidden}
+        />
+      ))}
     </div>
   );
 }
@@ -315,18 +313,11 @@ export function AddressControls({
       if (!dragged) event.preventDefault();
       keepPageKeyboard(client, event);
     };
-    // The focus such a press gives the icon does not count and goes when the
-    // press is over, not before: Blink drops a press whose focus moves on while
-    // it is being set.
-    const byKeyboard = (target: Element) => target.matches(':focus-visible');
-    const pressOver = () => {
-      const focused = document.activeElement;
-      if (focused instanceof HTMLElement && element.contains(focused) && !byKeyboard(focused)) {
-        focused.blur();
-      }
-    };
+    // The focus such a press gives the icon does not count.
     const focusIn = (event: FocusEvent) => {
-      if (event.target instanceof Element && byKeyboard(event.target)) setFocusInside(true);
+      if (event.target instanceof Element && event.target.matches(':focus-visible')) {
+        setFocusInside(true);
+      }
     };
     const focusOut = (event: FocusEvent) => {
       const next = event.relatedTarget;
@@ -337,16 +328,12 @@ export function AddressControls({
     element.addEventListener('mousedown', press);
     element.addEventListener('focusin', focusIn);
     element.addEventListener('focusout', focusOut);
-    window.addEventListener('pointerup', pressOver);
-    window.addEventListener('pointercancel', pressOver);
     return () => {
       scope.removeEventListener('pointerenter', enter);
       scope.removeEventListener('pointerleave', leave);
       element.removeEventListener('mousedown', press);
       element.removeEventListener('focusin', focusIn);
       element.removeEventListener('focusout', focusOut);
-      window.removeEventListener('pointerup', pressOver);
-      window.removeEventListener('pointercancel', pressOver);
     };
   }, [client, balanced]);
 
