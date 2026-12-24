@@ -2,9 +2,11 @@
   "bookmarkManager.tab.title": "Bookmarks",
   "bookmarkManager.header.title": "Bookmarks",
   "bookmarkManager.header.newFolderAction": "New Folder",
+  "bookmarkManager.header.searchPlaceholder": "Search",
   "bookmarkManager.column.websiteTitle": "Website",
   "bookmarkManager.column.addressTitle": "Address",
   "bookmarkManager.emptyState.message": "No bookmarks in this Space",
+  "bookmarkManager.search.emptyState": "No matching bookmarks",
   "bookmarkManager.faviconPlaceholderAccessibilityLabel": "Website",
   "bookmarkManager.folder.childCount.one": "{0} item",
   "bookmarkManager.folder.childCount.other": "{0} items",
@@ -17,5 +19,6 @@
   "sidebar.bookmarkContextMenu.newNestedFolderAction": "New Nested Folder...",
   "sidebar.bookmarkContextMenu.editAction": "Edit...",
   "sidebar.bookmarkContextMenu.openInNewTabAction": "Open in New Tab",
+  "bookmarkManager.contextMenu.showInFolderAction": "Show in Folder",
   "sidebar.bookmarkContextMenu.deleteAction": "Delete"
 }

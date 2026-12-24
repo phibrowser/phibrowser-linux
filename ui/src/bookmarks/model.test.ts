@@ -1,9 +1,9 @@
 // Copyright 2026 Phinomenon Inc.
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import type { BookmarkRow } from '../bridge/bookmarks-protocol';
-import { lanesOf, shownAddress, visibleRows } from './model';
+import { ancestorsOf, lanesOf, searchRows, shownAddress, shownRows, visibleRows } from './model';
 
 const folder = (guid: string, parent: string, expanded: boolean): BookmarkRow => ({
   guid,
@@ -88,4 +88,67 @@ test('an internal address is shown as phi://, any other as it is', () => {
   expect(shownAddress('chrome://newtab/')).toBe('phi://newtab/');
   expect(shownAddress('about:blank')).toBe('about:blank');
   expect(shownAddress('https://a.example/?u=chrome://x')).toBe('https://a.example/?u=chrome://x');
+});
+
+// Mac BookmarkManagerProjection.swift:71-72, :109-123, :157-172.
+describe('a search', () => {
+  const tree = [
+    folder('a', '', false),
+    { ...page('x', 'a'), title: 'Caf\u00e9 Menu', url: 'https://x.example/' },
+    folder('b', 'a', false),
+    { ...page('y', 'b'), title: 'Other', url: 'https://y.example/menu' },
+    { ...folder('menus', '', true), title: 'Menus' },
+    { ...page('z', 'menus'), title: 'Z', url: 'https://z.example/' },
+  ];
+  const guids = (query: string) => searchRows(tree, query).map(({ row }) => row.guid);
+
+  test('lists every match flat, in the order of the tree, closed folders included', () => {
+    expect(guids('menu')).toEqual(['x', 'y', 'menus']);
+    expect(searchRows(tree, 'menu').map(({ level }) => level)).toEqual([0, 0, 0]);
+  });
+
+  test('lists a folder that matches without what is in it, and the folders above a match not', () => {
+    expect(guids('menus')).toEqual(['menus']);
+    expect(guids('other')).toEqual(['y']);
+    // The count of its items is still the folder's own.
+    expect(searchRows(tree, 'menus')[0]?.childCount).toBe(1);
+  });
+
+  test('folds case and diacritics on both sides', () => {
+    expect(guids('CAFE')).toEqual(['x']);
+    expect(guids('caf\u00e9')).toEqual(['x']);
+    expect(guids('cafe\u0301')).toEqual(['x']);
+    expect(guids('\u00c9 men')).toEqual(['x']);
+  });
+
+  test('looks at the name, the address and every page of a split', () => {
+    const split = {
+      ...page('s', ''),
+      title: 'First',
+      url: 'https://first.example/',
+      panes: [
+        { title: 'Second', url: 'https://second.example/' },
+        { title: 'Third', url: 'https://third.example/deep' },
+      ],
+    };
+    const rows = [split, page('q', '')];
+    const found = (query: string) => searchRows(rows, query).map(({ row }) => row.guid);
+    for (const query of ['first', 'first.example', 'second', 'second.example', 'third', 'deep']) {
+      expect(found(query)).toEqual(['s']);
+    }
+    expect(found('fourth')).toEqual([]);
+  });
+
+  test('ignores blanks around the query, and a query of blanks is the tree', () => {
+    expect(shownRows(tree, '  menu\n ').map(({ row }) => row.guid)).toEqual(['x', 'y', 'menus']);
+    expect(shownRows(tree, ' \n\t ')).toEqual(visibleRows(tree));
+    expect(shownRows(tree, '')).toEqual(visibleRows(tree));
+  });
+});
+
+test('the folders above a row, the outermost first', () => {
+  const rows = [folder('a', '', false), folder('b', 'a', false), page('x', 'b'), page('y', '')];
+  expect(ancestorsOf(rows, 'x').map(({ guid }) => guid)).toEqual(['a', 'b']);
+  expect(ancestorsOf(rows, 'y')).toEqual([]);
+  expect(ancestorsOf(rows, 'gone')).toEqual([]);
 });

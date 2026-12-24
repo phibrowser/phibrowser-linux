@@ -1039,3 +1039,378 @@ describe('a delete', () => {
     expect(bridge.sent).toEqual([]);
   });
 });
+
+// Mac BookmarkManagerViewController.swift:251-255, :556-578, :797-806,
+// :1077-1118, :1405-1409; BookmarkManagerProjection.swift:71-123, :157-172.
+describe('a search', () => {
+  const OLD = 'https://old.example/';
+  /** Reading (closed) holds News and Archive (closed), which holds a Caf\u00e9; Docs is at the top. */
+  const tree = (reading: boolean, archive: boolean): BookmarkRow[] => [
+    folder('f1', 'Reading', reading),
+    page('b1', 'News', NEWS, 'f1'),
+    folder('f2', 'Archive', archive, 'f1'),
+    page('b3', 'Old Caf\u00e9 news', OLD, 'f2'),
+    page('b2', 'Docs', DOCS),
+  ];
+  const box = () => screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search' });
+  const search = (text: string) => {
+    fireEvent.change(box(), { target: { value: text } });
+  };
+  const expand = (guid: string) => ({ type: 'bookmarks_expand', guid, expanded: true });
+
+  test('has a field beside the New Folder button, with the placeholder Search', () => {
+    const { deliver } = start();
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    deliver(tree(false, false));
+    expect(box().placeholder).toBe('Search');
+    expect(box().closest('header')).toBeTruthy();
+    expect(box().compareDocumentPosition(screen.getByRole('button', { name: 'New Folder' }))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
+  test('lists the matches flat at once, also those in closed folders', () => {
+    const { bridge, deliver } = start();
+    deliver(tree(false, false));
+    expect(titles()).toEqual(['Reading', 'Docs']);
+    search('news');
+    expect(titles()).toEqual(['News', 'Old Caf\u00e9 news']);
+    search('reading');
+    // A folder that matches is listed with its number of items, not what is in it.
+    expect(titles()).toEqual(['Reading']);
+    expect(cells()[0]?.[1]).toEqual(['2 items']);
+    search('news.example');
+    expect(titles()).toEqual(['News']);
+    expect(bridge.sent).toEqual([]);
+  });
+
+  test('folds case and diacritics, looks at the address, ignores blanks around the query', () => {
+    const { deliver } = start();
+    deliver(tree(false, false));
+    search('  CAFE\n');
+    expect(titles()).toEqual(['Old Caf\u00e9 news']);
+    search('OLD.EXAMPLE');
+    expect(titles()).toEqual(['Old Caf\u00e9 news']);
+    search(' \n ');
+    expect(titles()).toEqual(['Reading', 'Docs']);
+  });
+
+  test('looks at the pages of a split bookmark', () => {
+    const { deliver } = start();
+    deliver([...tree(false, false), SPLIT('vertical')]);
+    search('three.example');
+    expect(titles()).toEqual(['One|Two|Three']);
+  });
+
+  test('shows no triangle and no indentation, and Left and Right change nothing', () => {
+    const { bridge, deliver } = start();
+    deliver(tree(true, true));
+    expect(document.querySelectorAll('.bookmarks-folder')).toHaveLength(2);
+    search('e');
+    const all = ['Reading', 'News', 'Archive', 'Old Caf\u00e9 news', 'Docs'];
+    expect(titles()).toEqual(all);
+    expect(document.querySelectorAll('.bookmarks-folder')).toHaveLength(0);
+    for (const row of screen.getAllByRole('row').slice(1)) {
+      expect(row.getAttribute('aria-level')).toBe('1');
+      expect(row.style.getPropertyValue('--level')).toBe('0');
+      expect(row.getAttribute('aria-expanded')).toBeNull();
+    }
+    press('Archive');
+    key('ArrowRight');
+    key('ArrowLeft');
+    doubleClick('Archive');
+    expect(bridge.sent).toEqual([]);
+    expect(titles()).toEqual(all);
+  });
+
+  // Mac BookmarkManagerViewController.swift:556-574: the text follows the mode.
+  test('says so when nothing matches, also in a Space without bookmarks', () => {
+    const { deliver } = start();
+    deliver([]);
+    expect(screen.getByText('No bookmarks in this Space')).toBeTruthy();
+    search('xyz');
+    expect(screen.getByText('No matching bookmarks')).toBeTruthy();
+    expect(screen.queryByText('No bookmarks in this Space')).toBeNull();
+    search(' ');
+    expect(screen.getByText('No bookmarks in this Space')).toBeTruthy();
+    search('');
+    deliver(tree(false, false));
+    expect(screen.queryByText('No bookmarks in this Space')).toBeNull();
+    search('xyz');
+    expect(screen.getByText('No matching bookmarks')).toBeTruthy();
+    expect(screen.queryByRole('treegrid')).toBeNull();
+    // The header stays, with the text in the field.
+    expect(box().value).toBe('xyz');
+    search('');
+    expect(screen.queryByText('No matching bookmarks')).toBeNull();
+    expect(titles()).toEqual(['Reading', 'Docs']);
+  });
+
+  // Under 300 wide only the icon shows (Mac :360-400, the original title as the tooltip).
+  test('has the text of the New Folder button as its tooltip', () => {
+    const { deliver } = start();
+    deliver(tree(false, false));
+    expect(screen.getByRole('button', { name: 'New Folder' }).getAttribute('title')).toBe(
+      'New Folder',
+    );
+  });
+
+  test('keeps the selection while its row is listed, and loses it with the row', () => {
+    const { deliver } = start();
+    deliver(tree(true, true));
+    press('News');
+    search('news');
+    expect(selected()).toEqual(['News']);
+    search('old');
+    expect(selected()).toEqual([]);
+    // It does not come back with the tree.
+    search('');
+    expect(selected()).toEqual([]);
+  });
+
+  test('brings the open state of the folders back with the tree', () => {
+    const { deliver } = start();
+    deliver(tree(true, false));
+    search('docs');
+    search('');
+    expect(titles()).toEqual(['Reading', 'News', 'Archive', 'Docs']);
+  });
+
+  test('keeps its text over a new tree, and the result follows the new rows', () => {
+    const { deliver } = start();
+    deliver(tree(false, false));
+    search('news');
+    deliver([
+      folder('f1', 'Reading', false),
+      page('b1', 'Weather', NEWS, 'f1'),
+      page('b3', 'Old news too', OLD, 'f1'),
+    ]);
+    expect(box().value).toBe('news');
+    expect(titles()).toEqual(['Weather', 'Old news too']);
+    deliver([folder('f1', 'Reading', false), page('b1', 'Weather', 'https://w.example/', 'f1')]);
+    expect(titles()).toEqual([]);
+    expect(screen.getByText('No matching bookmarks')).toBeTruthy();
+  });
+
+  test('keeps the selection of a row that stays and drops that of one that leaves', () => {
+    const { deliver } = start();
+    deliver(tree(false, false));
+    search('news');
+    press('News');
+    deliver([...tree(false, false)]);
+    expect(selected()).toEqual(['News']);
+    deliver([folder('f1', 'Reading', false), page('b1', 'Weather', 'https://w.example/', 'f1')]);
+    deliver(tree(false, false));
+    expect(selected()).toEqual([]);
+  });
+
+  describe('has Show in Folder', () => {
+    test("in a bookmark's menu only, right after Open in New Tab, and only in a search", () => {
+      const { deliver } = start();
+      deliver(tree(true, true));
+      rightPress('News');
+      expect(menuRows()).toEqual([
+        'Copy Link',
+        'Rename...',
+        'Edit...',
+        'Open in New Tab',
+        'Delete',
+      ]);
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+      search('a');
+      rightPress('News');
+      expect(menuRows()).toEqual([
+        'Copy Link',
+        'Rename...',
+        'Edit...',
+        'Open in New Tab',
+        'Show in Folder',
+        'Delete',
+      ]);
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+      rightPress('Archive');
+      expect(menuRows()).toEqual(['Rename...', 'New Nested Folder...', 'Delete']);
+    });
+
+    test('also in the menu of a split bookmark', () => {
+      const { deliver } = start();
+      deliver([...tree(true, true), SPLIT('horizontal')]);
+      search('three');
+      rightPress('Two');
+      expect(menuRows()).toContain('Show in Folder');
+    });
+
+    test('and opens each closed folder above the bookmark, the outermost first', () => {
+      const { bridge, deliver } = start();
+      deliver(tree(false, false));
+      search('old');
+      rightPress('Old Caf\u00e9 news');
+      choose('Show in Folder');
+      expect(bridge.sent).toEqual([expand('f1'), expand('f2')]);
+      expect(box().value).toBe('');
+      expect(screen.queryByRole('menu')).toBeNull();
+      // Not before the client has opened them.
+      expect(titles()).toEqual(['Reading', 'Docs']);
+      expect(selected()).toEqual([]);
+    });
+
+    test('selects the row alone, shows it and gives the list the keyboard when the tree has it', () => {
+      const into = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+      const { deliver } = start();
+      deliver(tree(false, false));
+      search('old');
+      rightPress('Old Caf\u00e9 news');
+      choose('Show in Folder');
+      // The first folder only: the row is not there yet.
+      deliver(tree(true, false));
+      expect(selected()).toEqual([]);
+      into.mockClear();
+      deliver(tree(true, true));
+      expect(selected()).toEqual(['Old Caf\u00e9 news']);
+      expect(titles()).toEqual(['Reading', 'News', 'Archive', 'Old Caf\u00e9 news', 'Docs']);
+      expect(into.mock.contexts).toEqual([rowNamed('Old Caf\u00e9 news')]);
+      expect(document.activeElement).toBe(list());
+    });
+
+    test('asks for no folder that is open, and selects at once when all are', () => {
+      const into = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+      const { bridge, deliver } = start();
+      deliver(tree(true, false));
+      search('old');
+      rightPress('Old Caf\u00e9 news');
+      choose('Show in Folder');
+      expect(bridge.sent).toEqual([expand('f2')]);
+      deliver(tree(true, true));
+      bridge.sent.length = 0;
+      search('old');
+      rightPress('Old Caf\u00e9 news');
+      choose('Show in Folder');
+      expect(bridge.sent).toEqual([]);
+      expect(box().value).toBe('');
+      expect(selected()).toEqual(['Old Caf\u00e9 news']);
+      expect(into.mock.contexts.at(-1)).toBe(rowNamed('Old Caf\u00e9 news'));
+      expect(document.activeElement).toBe(list());
+    });
+
+    test('selects nothing when the bookmark is gone, and nothing stays waiting', () => {
+      const { deliver } = start();
+      deliver(tree(false, false));
+      search('old');
+      rightPress('Old Caf\u00e9 news');
+      choose('Show in Folder');
+      deliver([folder('f1', 'Reading', true), page('b2', 'Docs', DOCS)]);
+      expect(selected()).toEqual([]);
+      // It is there again, with every folder open: it is not picked.
+      deliver(tree(true, true));
+      expect(selected()).toEqual([]);
+    });
+
+    test('is forgotten when the user searches again before the tree comes', () => {
+      const { deliver } = start();
+      deliver(tree(false, false));
+      search('old');
+      rightPress('Old Caf\u00e9 news');
+      choose('Show in Folder');
+      search('docs');
+      search('');
+      deliver(tree(true, true));
+      expect(selected()).toEqual([]);
+    });
+  });
+
+  describe('and a new folder', () => {
+    const made = (parent: string, first: boolean) => ({
+      type: 'bookmarks_new_folder',
+      parent,
+      first,
+    });
+
+    test('of the button empties the field first, then sends what it sends', () => {
+      const { bridge, deliver } = start();
+      deliver(tree(true, true));
+      search('news');
+      fireEvent.mouseDown(screen.getByRole('button', { name: 'New Folder' }));
+      fireEvent.click(screen.getByRole('button', { name: 'New Folder' }));
+      expect(box().value).toBe('');
+      expect(bridge.sent).toEqual([made('', false)]);
+      expect(titles()).toEqual(['Reading', 'News', 'Archive', 'Old Caf\u00e9 news', 'Docs']);
+    });
+
+    test('of the menu empties the field and goes into that folder', () => {
+      const { bridge, deliver } = start();
+      deliver(tree(true, true));
+      search('arch');
+      rightPress('Archive');
+      choose('New Nested Folder...');
+      expect(box().value).toBe('');
+      expect(bridge.sent).toEqual([made('f2', false)]);
+    });
+
+    test('is named in the tree when the client says so', () => {
+      const { bridge, deliver, edit } = start();
+      deliver(tree(true, true));
+      search('arch');
+      press('Archive');
+      fireEvent.click(screen.getByRole('button', { name: 'New Folder' }));
+      // The folder that was selected in the result still takes it.
+      expect(bridge.sent).toEqual([made('f2', true)]);
+      deliver([...tree(true, true), folder('n', 'Untitled', false, 'f2')]);
+      edit('n');
+      expect(field().value).toBe('Untitled');
+    });
+  });
+
+  describe('acts on a listed row as the tree does', () => {
+    test('Delete, Ctrl+Delete, the rename and Edit...', () => {
+      const { bridge, deliver } = start();
+      deliver(tree(false, false));
+      search('news');
+      rightPress('News');
+      choose('Delete');
+      press('News');
+      key('Delete', { ctrlKey: true });
+      rightPress('News');
+      choose('Edit...');
+      expect(bridge.sent).toEqual([
+        { type: 'bookmarks_delete', guids: ['b1'] },
+        { type: 'bookmarks_delete', guids: ['b1'] },
+        { type: 'bookmarks_editor', guid: 'b1' },
+      ]);
+      rename('Old Caf\u00e9 news');
+      type('Later');
+      inField('Enter');
+      expect(bridge.sent.at(-1)).toEqual(RENAMED('b3', 'Later'));
+    });
+
+    test('Up, Down and Return go over the listed rows', () => {
+      const { deliver } = start();
+      deliver(tree(false, false));
+      search('news');
+      key('ArrowDown');
+      expect(selected()).toEqual(['News']);
+      key('ArrowDown');
+      expect(selected()).toEqual(['Old Caf\u00e9 news']);
+      key('ArrowDown');
+      expect(selected()).toEqual(['Old Caf\u00e9 news']);
+      key('ArrowUp');
+      expect(selected()).toEqual(['News']);
+    });
+  });
+
+  test('is of a field a press may land in, the keyboard staying where it goes', () => {
+    const { deliver } = start();
+    deliver(tree(false, false));
+    expect(fireEvent.mouseDown(box())).toBe(true);
+    expect(fireEvent.mouseDown(screen.getByRole('main'))).toBe(false);
+  });
+
+  test('is in the page for as long as the page is, and no longer', () => {
+    const { deliver } = start();
+    deliver(tree(false, false));
+    search('news');
+    cleanup();
+    const second = start();
+    second.deliver(tree(false, false));
+    expect(box().value).toBe('');
+  });
+});

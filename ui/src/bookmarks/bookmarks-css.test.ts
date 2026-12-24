@@ -54,3 +54,66 @@ test('a selected row has the colour of a selected History row, in both appearanc
   expect(selected(raw)).toEqual(selected(history));
   expect(raw).toMatch(/\.bookmarks-row\[aria-selected='true'\] \{\s*background: var\(--selected\)/);
 });
+
+// Mac BookmarkManagerViewController.swift:81-88, :306-400: the field is 224
+// wide beside the New Folder button; under 600 the controls are a row of
+// their own and the field takes the room left, at least 120; under 300 the
+// button is its icon.
+/** The rules of the first `@media` block whose condition is `condition`, as text. */
+function mediaBlock(condition: string): string {
+  const start = raw.indexOf(`@media (${condition})`);
+  expect(start, `no @media (${condition})`).toBeGreaterThan(-1);
+  let depth = 0;
+  for (let at = raw.indexOf('{', start); at < raw.length; at++) {
+    if (raw[at] === '{') depth++;
+    else if (raw[at] === '}' && --depth === 0) return raw.slice(raw.indexOf('{', start) + 1, at);
+  }
+  throw new Error('open @media block');
+}
+/** The declarations of the rule for `selector` in `css`. */
+function rule(css: string, selector: string): string {
+  const found = new RegExp(
+    `(?:^|\\n)\\s*${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`,
+  ).exec(css);
+  expect(found, `no rule for ${selector}`).not.toBeNull();
+  return found![1]!;
+}
+
+test('the search field is 224 wide beside the New Folder button', () => {
+  expect(styleOf('bookmarks-search').width).toBe('224px');
+  expect(styleOf('bookmarks-search').flexShrink).toBe('1');
+  expect(rule(raw, '.bookmarks-controls')).toContain('margin-inline-start: auto');
+});
+
+test('under 600 px the controls are a row of their own and the field takes the room left', () => {
+  const narrow = mediaBlock('width < 600px');
+  expect(rule(raw, '.bookmarks-header')).not.toContain('flex-wrap');
+  expect(rule(narrow, '.bookmarks-header')).toContain('flex-wrap: wrap');
+  expect(rule(narrow, '.bookmarks-controls')).toMatch(/flex: 1 1 100%/);
+  expect(rule(narrow, '.bookmarks-search')).toMatch(/flex: 1 1 0/);
+  expect(rule(narrow, '.bookmarks-search')).toContain('width: auto');
+  expect(rule(narrow, '.bookmarks-search')).toContain('min-width: 120px');
+});
+
+test('the field cannot leave the header: it shrinks, and the button does not', () => {
+  expect(rule(raw, '.bookmarks-search')).toContain('min-width: 0');
+  expect(rule(raw, '.bookmarks-controls')).toContain('min-width: 0');
+  expect(rule(raw, '.bookmarks-new-folder')).toContain('flex: none');
+  expect(rule(raw, '.bookmarks-search input')).toContain('min-width: 0');
+});
+
+test('under 300 px the button is its icon, still named by its text', () => {
+  expect(rule(raw, '.bookmarks-new-folder-icon')).toContain('display: none');
+  const narrow = mediaBlock('width < 300px');
+  expect(rule(narrow, '.bookmarks-new-folder-icon')).toContain('display: block');
+  expect(rule(narrow, '.bookmarks-new-folder-text')).toContain('position: absolute');
+  expect(rule(narrow, '.bookmarks-new-folder-text')).not.toContain('display: none');
+});
+
+test('where both columns at their least would not fit, the list does not scroll sideways', () => {
+  // 100 + 100 and the page's two insets of 24.
+  const narrow = mediaBlock('width < 248px');
+  expect(rule(narrow, '.bookmarks-heads,\n  .bookmarks-row')).toContain(
+    'minmax(0, 3fr) minmax(0, 2fr)',
+  );
+});

@@ -4,6 +4,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -24,10 +25,13 @@ import { formatCount, t, tn } from './i18n';
 import { IconContext, type IconSource } from './icon-source';
 import {
   lanesOf,
+  ancestorsOf,
   nextRow,
   shownAddress,
-  visibleRows,
+  shownRows,
   withEdit,
+  withQuery,
+  withReveal,
   withTree,
   type Edit,
   type PageState,
@@ -96,28 +100,33 @@ function FolderCells({
   row,
   edit,
   items,
+  searching,
   onToggle,
 }: {
   readonly row: BookmarkRow;
   readonly edit: CellEdit | null;
   readonly items: number;
+  readonly searching: boolean;
   readonly onToggle: () => void;
 }) {
   return (
     <>
       <div role="gridcell" className="bookmarks-website">
-        <button
-          type="button"
-          className="bookmarks-folder"
-          tabIndex={-1}
-          aria-label={row.title}
-          aria-expanded={row.expanded}
-          onClick={onToggle}
-        >
-          <svg className="bookmarks-open-mark" viewBox="0 0 10 10" aria-hidden="true">
-            <path d="M3.5 1.5 7 5 3.5 8.5" />
-          </svg>
-        </button>
+        {/* In a search no folder opens or closes (Mac :577-578, :1436). */}
+        {!searching && (
+          <button
+            type="button"
+            className="bookmarks-folder"
+            tabIndex={-1}
+            aria-label={row.title}
+            aria-expanded={row.expanded}
+            onClick={onToggle}
+          >
+            <svg className="bookmarks-open-mark" viewBox="0 0 10 10" aria-hidden="true">
+              <path d="M3.5 1.5 7 5 3.5 8.5" />
+            </svg>
+          </button>
+        )}
         <span className="bookmarks-lane">
           <FolderIcon />
           <Name row={row} edit={edit} />
@@ -166,7 +175,10 @@ const onTriangle = (event: ReactMouseEvent) =>
   event.target instanceof Element && event.target.closest('.bookmarks-folder') !== null;
 
 interface TreeProps {
-  readonly rows: readonly BookmarkRow[];
+  /** The rows on screen, top to bottom. */
+  readonly visible: readonly VisibleRow[];
+  /** They are the matches of a search, flat and closed. */
+  readonly searching: boolean;
   readonly selected: string | null;
   readonly edit: Edit | null;
   readonly list: RefObject<HTMLDivElement | null>;
@@ -185,12 +197,13 @@ function Row({
   childCount,
   selected,
   edit,
+  searching,
   bridge,
   onSelect,
   onMenu,
   onEdit,
   onFocusList,
-}: VisibleRow & Omit<TreeProps, 'rows' | 'selected' | 'list'> & { readonly selected: boolean }) {
+}: VisibleRow & Omit<TreeProps, 'visible' | 'selected' | 'list'> & { readonly selected: boolean }) {
   const lanes = lanesOf(row).length;
   const toggle = () => {
     bridge.send({ type: 'bookmarks_expand', guid: row.guid, expanded: !row.expanded });
@@ -222,7 +235,7 @@ function Row({
       role="row"
       aria-level={level + 1}
       aria-selected={selected}
-      aria-expanded={row.folder ? row.expanded : undefined}
+      aria-expanded={row.folder && !searching ? row.expanded : undefined}
       className={lanes > 1 ? 'bookmarks-row split' : 'bookmarks-row'}
       style={{ '--level': level, '--lanes': lanes } as CSSProperties}
       onMouseDown={(event) => {
@@ -235,8 +248,10 @@ function Row({
       onDoubleClick={(event) => {
         // Mac BookmarkManagerViewController.swift:676-690.
         if (onTriangle(event)) return;
-        if (row.folder) toggle();
-        else if (
+        if (row.folder) {
+          // A folder of a search has no open state to change (Mac :1436).
+          if (!searching) toggle();
+        } else if (
           lanes > 1 ||
           !(event.target instanceof Element && event.target.closest('.bookmarks-address'))
         ) {
@@ -250,7 +265,13 @@ function Row({
       }}
     >
       {row.folder ? (
-        <FolderCells row={row} edit={cellEdit} items={childCount} onToggle={toggle} />
+        <FolderCells
+          row={row}
+          edit={cellEdit}
+          items={childCount}
+          searching={searching}
+          onToggle={toggle}
+        />
       ) : (
         <PageCells row={row} edit={cellEdit} />
       )}
@@ -258,9 +279,8 @@ function Row({
   );
 }
 
-function Tree({ rows, selected, list, ...rest }: TreeProps) {
-  const { edit, bridge, onSelect } = rest;
-  const visible = visibleRows(rows);
+function Tree({ visible, selected, list, ...rest }: TreeProps) {
+  const { edit, bridge, onSelect, searching } = rest;
   // The list has the keyboard while the page is shown (Mac focusContent,
   // BookmarkManagerViewController.swift:193-195): nothing else takes it, so
   // it is there again when the client gives it back to the page. Only an edit
@@ -291,7 +311,7 @@ function Tree({ rows, selected, list, ...rest }: TreeProps) {
       case 'ArrowRight':
       case 'ArrowLeft': {
         const expanded = event.key === 'ArrowRight';
-        if (current?.folder && current.expanded !== expanded) {
+        if (!searching && current?.folder && current.expanded !== expanded) {
           bridge.send({ type: 'bookmarks_expand', guid: current.guid, expanded });
         }
         break;
@@ -332,7 +352,10 @@ function Tree({ rows, selected, list, ...rest }: TreeProps) {
 
 /** A press beside the list and the menu leaves the keyboard where it is. */
 function keepKeyboard(event: MouseEvent) {
-  if (event.target instanceof Element && event.target.closest('.bookmarks-list, .bookmarks-menu')) {
+  if (
+    event.target instanceof Element &&
+    event.target.closest('.bookmarks-list, .bookmarks-menu, .bookmarks-search')
+  ) {
     return;
   }
   event.preventDefault();
@@ -347,9 +370,12 @@ function keepKeyboard(event: MouseEvent) {
 export function BookmarksApp({ bridge }: { readonly bridge: Bridge }) {
   const [state, setState] = useState<PageState>({
     tree: null,
+    query: '',
     selected: null,
     menu: null,
     edit: null,
+    reveal: null,
+    revealed: null,
   });
   const [icons, setIcons] = useState<IconSource>({ panel: 0, epoch: 0 });
   const list = useRef<HTMLDivElement>(null);
@@ -383,13 +409,36 @@ export function BookmarksApp({ bridge }: { readonly bridge: Bridge }) {
   const closeMenu = useCallback(() => {
     setState((before) => ({ ...before, menu: null }));
   }, []);
-  const { tree, selected, menu, edit } = state;
+  const { tree, query, selected, menu, edit, revealed } = state;
+  const visible = useMemo(() => (tree ? shownRows(tree.rows, query) : []), [tree, query]);
+  const searching = query.trim() !== '';
   const menuRow = menu && tree?.rows.find((row) => row.guid === menu.guid);
+  // Mac BookmarkManagerViewController.swift:1077-1118: a bookmark found by a
+  // search is selected, shown and given the keyboard in its folder, once the
+  // client has opened every folder above it.
+  useEffect(() => {
+    if (!revealed) return;
+    document.getElementById(rowId(revealed.guid))?.scrollIntoView({ block: 'nearest' });
+    focusList();
+  }, [revealed, focusList]);
+  const showInFolder = (row: BookmarkRow) => {
+    if (!tree) return;
+    for (const folder of ancestorsOf(tree.rows, row.guid)) {
+      if (!folder.expanded)
+        bridge.send({ type: 'bookmarks_expand', guid: folder.guid, expanded: true });
+    }
+    setState((before) => withReveal(before, row.guid));
+  };
+  // Mac :654-658: a folder is made in the tree, not in a search.
+  const leaveSearch = () => {
+    setState((before) => withQuery(before, ''));
+  };
   // Mac BookmarkManagerViewController.swift:648-652: first in the selected
   // folder, else last at the top level.
   const newFolder = () => {
     focusList();
     const parent = tree?.rows.find((row) => row.folder && row.guid === selected);
+    leaveSearch();
     bridge.send({
       type: 'bookmarks_new_folder',
       parent: parent?.guid ?? '',
@@ -399,27 +448,58 @@ export function BookmarksApp({ bridge }: { readonly bridge: Bridge }) {
   return (
     <main className="bookmarks-page">
       <header className="bookmarks-header">
-        <h1 className="bookmarks-title">{t('bookmarkManager.header.title')}</h1>
-        {tree?.space && <SpaceName space={tree.space} />}
+        <div className="bookmarks-heading">
+          <h1 className="bookmarks-title">{t('bookmarkManager.header.title')}</h1>
+          {tree?.space && <SpaceName space={tree.space} />}
+        </div>
         {tree && (
-          <button type="button" className="bookmarks-new-folder" tabIndex={-1} onClick={newFolder}>
-            {t('bookmarkManager.header.newFolderAction')}
-          </button>
+          <div className="bookmarks-controls">
+            <div className="bookmarks-search">
+              <span className="bookmarks-search-icon" aria-hidden="true" />
+              <input
+                type="search"
+                value={query}
+                placeholder={t('bookmarkManager.header.searchPlaceholder')}
+                aria-label={t('bookmarkManager.header.searchPlaceholder')}
+                onChange={(event) => {
+                  setState((before) => withQuery(before, event.target.value));
+                }}
+              />
+            </div>
+            <button
+              type="button"
+              className="bookmarks-new-folder"
+              tabIndex={-1}
+              title={t('bookmarkManager.header.newFolderAction')}
+              onClick={newFolder}
+            >
+              <span className="bookmarks-new-folder-text">
+                {t('bookmarkManager.header.newFolderAction')}
+              </span>
+              <svg className="bookmarks-new-folder-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M1.5 4.5v8h13v-7h-7l-1.5-1.5h-4.5zM8 7.5v3.5M6.25 9.25h3.5" />
+              </svg>
+            </button>
+          </div>
         )}
       </header>
-      {tree?.rows.length === 0 && (
+      {tree?.rows.length === 0 && !searching && (
         <p className="bookmarks-empty">{t('bookmarkManager.emptyState.message')}</p>
       )}
-      {tree && tree.rows.length > 0 && (
+      {tree && searching && visible.length === 0 && (
+        <p className="bookmarks-empty">{t('bookmarkManager.search.emptyState')}</p>
+      )}
+      {tree && tree.rows.length > 0 && !(searching && visible.length === 0) && (
         <IconContext.Provider value={icons}>
           <Tree
-            rows={tree.rows}
+            visible={visible}
+            searching={searching}
             selected={selected}
             edit={edit}
             list={list}
             bridge={bridge}
             onSelect={(guid) => {
-              setState((before) => ({ ...before, selected: guid }));
+              setState((before) => ({ ...before, selected: guid, reveal: null }));
             }}
             onMenu={(guid, x, y) => {
               setState((before) => ({ ...before, menu: { guid, x, y } }));
@@ -440,6 +520,7 @@ export function BookmarksApp({ bridge }: { readonly bridge: Bridge }) {
             startEdit({ guid: menuRow.guid, column: 'website' });
           }}
           onNewFolder={() => {
+            leaveSearch();
             bridge.send({ type: 'bookmarks_new_folder', parent: menuRow.guid, first: false });
           }}
           onOpenInNewTab={() => {
@@ -448,6 +529,13 @@ export function BookmarksApp({ bridge }: { readonly bridge: Bridge }) {
           onEdit={() => {
             bridge.send({ type: 'bookmarks_editor', guid: menuRow.guid });
           }}
+          onShowInFolder={
+            searching
+              ? () => {
+                  showInFolder(menuRow);
+                }
+              : null
+          }
           onDelete={() => {
             bridge.send({ type: 'bookmarks_delete', guids: [menuRow.guid] });
           }}

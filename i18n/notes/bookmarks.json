@@ -2,9 +2,11 @@
   "bookmarkManager.tab.title": "Mac key; BookmarkManagerRoute.swift:15-19. The page's document title; the tab's own title is the same text in client.json.",
   "bookmarkManager.header.title": "Mac key; BookmarkManagerViewController.swift:202-206. The heading of the page.",
   "bookmarkManager.header.newFolderAction": "Mac key; BookmarkManagerViewController.swift:238-242. The button beside the heading: a folder in the selected folder, else at the top level.",
+  "bookmarkManager.header.searchPlaceholder": "Mac key; BookmarkManagerViewController.swift:251-255. The placeholder, and the accessible name, of the search field in the header.",
   "bookmarkManager.column.websiteTitle": "Mac key; BookmarkManagerViewController.swift:392-397. The head of the column with a row's icon and name.",
   "bookmarkManager.column.addressTitle": "Mac key; BookmarkManagerViewController.swift:403-408. The head of the column with a bookmark's address or a folder's number of items.",
   "bookmarkManager.emptyState.message": "Mac key; BookmarkManagerViewController.swift:562-567. In the middle of the page when the Space has no bookmark.",
+  "bookmarkManager.search.emptyState": "Mac key; BookmarkManagerViewController.swift:568-573. In the middle of the page when a search matches no bookmark of a Space that has some.",
   "bookmarkManager.faviconPlaceholderAccessibilityLabel": "Mac key; BookmarkManagerCellView.swift:440-447. Read out for the globe that stands for a page's icon until it is there.",
   "bookmarkManager.folder.childCount.one": "Mac bookmarkManager.folder.singleChildCount (\"1 item\"), BookmarkManagerCellView.swift:424-431. {0}: the number of rows directly in the folder.",
   "bookmarkManager.folder.childCount.other": "Mac bookmarkManager.folder.multipleChildCount (\"%d items\"), BookmarkManagerCellView.swift:432-437. {0}: the number of rows directly in the folder, with a thousands separator; also for 0.",
@@ -17,5 +19,6 @@
   "sidebar.bookmarkContextMenu.newNestedFolderAction": "Mac key; BookmarkManagerViewController.swift:714-722. A row of a folder's menu: a new folder at the end of it, named at once.",
   "sidebar.bookmarkContextMenu.editAction": "Mac key; BookmarkManagerViewController.swift:779-787. A row of a bookmark's menu: the editor of its name, address and folder.",
   "sidebar.bookmarkContextMenu.openInNewTabAction": "Mac key; BookmarkManagerViewController.swift:788-796. A row of a bookmark's menu: its page opens in a tab that is not the bookmark's own.",
+  "bookmarkManager.contextMenu.showInFolderAction": "Mac key; BookmarkManagerViewController.swift:797-806. A row of a bookmark's menu while a search is listed: goes back to the tree with its folders open and the bookmark selected.",
   "sidebar.bookmarkContextMenu.deleteAction": "Mac key; BookmarkManagerViewController.swift:1001-1006. The last row of every row's menu."
 }
