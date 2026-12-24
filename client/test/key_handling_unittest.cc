@@ -12,18 +12,22 @@
 #include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
 #include "client/key_commands.h"
 #include "client/linux_shell_controller.h"
+#include "client/overlay_content.h"
 #include "client/shortcut_table.h"
 #include "client/tab_state.h"
 #include "client/test/fake_command_host.h"
+#include "client/test/fake_overlay_port.h"
 #include "client/test/fake_shell_host.h"
 #include "client/test/fake_tab_backend.h"
 #include "client/test/framework_driver.h"
+#include "client/test/incognito_space_fixture.h"
 #include "client/test/json_equal.h"
 #include "gtest/gtest.h"
 
 namespace phi_client {
 namespace {
 
+using incognito_space_test::IncognitoSpaceTest;
 using phi_framework::kShellKeyAlt;
 using phi_framework::kShellKeyCtrl;
 using phi_framework::kShellKeyShift;
@@ -723,6 +727,158 @@ TEST_F(KeyHandlingTest, CopyUrlKeyPostsNothingWithoutAnAddress) {
   EXPECT_TRUE(ShellKey(shell, 0, 'Y', kC | kA));
   host_.RunTasks();
   EXPECT_TRUE(host_.posts.empty());
+}
+
+// --- Copy URL: the notice that says the address was copied -------------------
+
+// Mac shows "URL Copied" at the top right for 3 s after the copy, with no
+// share button here (OverlayToastCenter.swift:25, :428-434).
+class CopyUrlNoticeTest : public KeyHandlingTest {
+ protected:
+  CopyUrlNoticeTest() { controller_.SetOverlayPort(&port_); }
+
+  // The shell with instance 100 showing `url`, the key given to Copy URL,
+  // and the overlay page ready.
+  ShellId Start(const char* url = "https://one.test/a") {
+    controller_.SetTabBackend(&tabs_);
+    const ShellId shell = OpenWithInstance();
+    controller_.OnOverlayReady(shell);
+    controller_.SetShortcutOverrides(
+        {{kCommandIdCopyUrl, CustomKey('Y', kC | kA)}});
+    ShowAddress(controller_, 100, url);
+    host_.RunTasks();
+    port_.posts.clear();
+    return shell;
+  }
+  void Press(ShellId shell) {
+    EXPECT_TRUE(ShellKey(shell, 100, 'Y', kC | kA));
+    host_.RunTasks();
+  }
+  // The "open" messages of the notices posted to the overlay, in order.
+  std::vector<std::string> Opened() const {
+    std::vector<std::string> found;
+    for (const auto& post : port_.posts) {
+      if (post.json.find("\"kind\":\"notice\"") != std::string::npos) {
+        found.push_back(post.json);
+      }
+    }
+    return found;
+  }
+  static std::string IdOf(const std::string& json) {
+    const size_t at = json.find("\"id\":");
+    return json.substr(at + 5, json.find_first_of(",}", at) - at - 5);
+  }
+  bool Closed(const std::string& id) const {
+    for (const auto& post : port_.posts) {
+      if (post.json.find("\"id\":" + id + ",\"type\":\"close\"") !=
+          std::string::npos) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  FakeOverlayPort port_;
+};
+
+TEST_F(CopyUrlNoticeTest, TheKeyOpensOneUrlCopiedNoticeForThreeSeconds) {
+  const ShellId shell = Start();
+  Press(shell);
+  EXPECT_EQ(1u, controller_.overlay().NoticeCount(shell));
+  ASSERT_EQ(1u, Opened().size());
+  const std::string open = Opened()[0];
+  EXPECT_NE(std::string::npos, open.find("\"text\":\"URL Copied\"")) << open;
+  EXPECT_NE(std::string::npos, open.find("\"timeout_ms\":3000")) << open;
+  EXPECT_EQ(std::string::npos, open.find("\"action\"")) << open;
+  // From the page the keyboard was in, too.
+  EXPECT_TRUE(PageKey(100, 'Y', kC | kA));
+  host_.RunTasks();
+  EXPECT_EQ(1u, controller_.overlay().NoticeCount(shell));
+}
+
+TEST_F(CopyUrlNoticeTest, NothingToCopyShowsNoNotice) {
+  const ShellId shell = Start();
+  controller_.OnPlaceholderModeChanged(100, true);
+  Press(shell);
+  EXPECT_EQ(0u, controller_.overlay().NoticeCount(shell));
+  controller_.OnPlaceholderModeChanged(100, false);
+  ShowAddress(controller_, 100, "");
+  host_.RunTasks();
+  Press(shell);
+  EXPECT_EQ(0u, controller_.overlay().NoticeCount(shell));
+  controller_.OnBrowserWindowClosing(100);
+  EXPECT_TRUE(ShellKey(shell, 0, 'Y', kC | kA));
+  host_.RunTasks();
+  EXPECT_EQ(0u, controller_.overlay().NoticeCount(shell));
+}
+
+TEST_F(CopyUrlNoticeTest, ASecondPressReplacesTheNoticeWithOneOfItsOwn) {
+  const ShellId shell = Start();
+  Press(shell);
+  Press(shell);
+  ASSERT_EQ(2u, Opened().size());
+  const std::string first = IdOf(Opened()[0]);
+  const std::string second = IdOf(Opened()[1]);
+  EXPECT_NE(first, second);
+  EXPECT_EQ(1u, controller_.overlay().NoticeCount(shell));
+  EXPECT_TRUE(Closed(first));
+  EXPECT_FALSE(Closed(second));
+}
+
+TEST_F(CopyUrlNoticeTest, ANoticeOfAnotherModuleStaysOpen) {
+  const ShellId shell = Start();
+  NoticeSpec other;
+  other.text = "Another";
+  other.timeout_ms = 3000;
+  const uint32_t id = controller_.overlay().ShowNotice(shell, other);
+  ASSERT_NE(0u, id);
+  Press(shell);
+  Press(shell);
+  EXPECT_EQ(2u, controller_.overlay().NoticeCount(shell));
+  EXPECT_FALSE(Closed(std::to_string(id)));
+}
+
+// Two Phi windows, each with its own notice.
+class CopyUrlNoticeTwoWindowsTest : public IncognitoSpaceTest {
+ protected:
+  void Copy(ShellId shell, int64_t window) { Key(shell, window, 'Y', kC | kA); }
+  size_t Notices(ShellId shell) {
+    return controller_.overlay().NoticeCount(shell);
+  }
+};
+
+TEST_F(CopyUrlNoticeTwoWindowsTest, EachWindowKeepsItsOwnNotice) {
+  const ShellId first = Start();
+  controller_.SetShortcutOverrides(
+      {{kCommandIdCopyUrl, CustomKey('Y', kC | kA)}});
+  ShowAddress(controller_, 100, "https://one.test/a");
+  tabs_.windows[200] = ThreeTabs();
+  const ShellId second = framework_.ChromiumBrowser(200);
+  host_.RunTasks();
+  controller_.OnShellPageReady(second);
+  controller_.OnOverlayReady(second);
+  host_.RunTasks();
+  ASSERT_NE(first, second);
+  ShowAddress(controller_, 200, "https://two.test/");
+  Copy(first, 100);
+  Copy(second, 200);
+  EXPECT_EQ(1u, Notices(first));
+  EXPECT_EQ(1u, Notices(second));
+  const auto closes_to = [this](ShellId shell) {
+    size_t count = 0;
+    for (const auto& post : port_.posts) {
+      if (post.shell == shell &&
+          post.json.find("\"type\":\"close\"") != std::string::npos) {
+        ++count;
+      }
+    }
+    return count;
+  };
+  const size_t others = closes_to(second);
+  Copy(first, 100);
+  EXPECT_EQ(1u, Notices(first));
+  EXPECT_EQ(1u, Notices(second));
+  EXPECT_EQ(others, closes_to(second));
 }
 
 }  // namespace

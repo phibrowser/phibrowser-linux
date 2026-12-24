@@ -1921,8 +1921,30 @@ void LinuxShellController::ForgetWindow(phi_framework::ShellId shell) {
       focus_order_.end());
   FollowShownSpaces();
   closed_.push_back(std::move(window));
+  copy_notices_.erase(shell);
   // Last: the answers of what was open may re-enter.
   overlay_manager_.OnShellGone(shell);
+}
+
+void LinuxShellController::ShowUrlCopiedNotice(phi_framework::ShellId shell) {
+  // Mac shows "URL Copied" at the top trailing corner for 3 s, without
+  // waiting for the pasteboard (OverlayToastCenter.swift:25, :428-434;
+  // CommandDispatcher.swift:306-310). The share button is left out.
+  NoticeSpec notice;
+  notice.text = std::string(i18n::T("app.copyTabURLsToast.single"));
+  notice.timeout_ms = kUrlCopiedNoticeMs;
+  const uint32_t id = overlay_manager_.ShowNotice(shell, notice);
+  if (id == 0) {
+    return;  // Nothing could be shown: the earlier one stays as it is.
+  }
+  // A new notice replaces the one shown at the same place: this key's own
+  // earlier one in that Phi window. The new one is up first, so the strip
+  // is never empty in between.
+  const auto shown = copy_notices_.find(shell);
+  if (shown != copy_notices_.end()) {
+    overlay_manager_.CloseNotice(shell, shown->second);
+  }
+  copy_notices_[shell] = id;
 }
 
 phi_framework::ShellId LinuxShellController::FocusedShell() const {
@@ -7131,6 +7153,7 @@ void LinuxShellController::RunKey(const KeyCommand& key,
       const std::string text = NavOf(*window).copy_url;
       if (!text.empty()) {
         host_->PostToShellPage(shell, MakeCopyUrlMessage(text).c_str());
+        ShowUrlCopiedNotice(shell);
       }
     }
     return;

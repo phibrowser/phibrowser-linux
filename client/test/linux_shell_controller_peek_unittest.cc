@@ -1543,6 +1543,8 @@ TEST_F(PeekAddressTest, CopyUrlKeyPostsTheShownPeeksAddress) {
   ASSERT_EQ(1u, copies().size());
   EXPECT_TRUE(JsonEq(R"({"v":1,"type":"copy_url","text":"https://peeked/"})",
                      copies()[0]));
+  // The notice says so over the card (Mac OverlayToastCenter.swift:428-434).
+  EXPECT_EQ(1u, controller_.overlay().NoticeCount(shell));
   CardKey(kVkEscape, 0);
   Run();
   ViewOf opener(kBrowser, tabs_.windows[kBrowser]);

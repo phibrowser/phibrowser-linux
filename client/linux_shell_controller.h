@@ -2026,6 +2026,8 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // task (RunReapTask), as Mac defers it a turn (:13255-13258).
   void ReapIncognitoSpaces();
   void PostReap();
+  // "URL Copied" over the window after the Copy URL key.
+  void ShowUrlCopiedNotice(phi_framework::ShellId shell);
   static void RunReapTask(void* context);
   // Change Profile: Mac's confirmation, then the change
   // (SpaceManager.swift:7062-7278). Both do nothing for what
@@ -2388,6 +2390,11 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   std::function<void()> browsers_gone_;
   // The asks of each Phi window (AskSpaceForUrl); none for most.
   std::map<phi_framework::ShellId, SpaceAsks> space_asks_;
+  // The "URL Copied" notice each Phi window shows after the Copy URL key; a
+  // second copy replaces it (Mac OverlayToastCenter.swift:213-224).
+  std::map<phi_framework::ShellId, uint32_t> copy_notices_;
+  // How long it stays (Mac OverlayToastCenter.swift:25).
+  static constexpr int kUrlCopiedNoticeMs = 3000;
   // The shells in the order the user used them, the latest first.
   std::vector<phi_framework::ShellId> focus_order_;
   // The Incognito alias of the routing table pushed last (PushRoutingTable).

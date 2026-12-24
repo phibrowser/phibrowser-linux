@@ -166,6 +166,7 @@
   "common.bookmarkDeletion.nonEmptyFolderTitle": "Mac BookmarkModel+Sidebar.swift:302-307 (\"Delete %@?\"). Title of the delete-folder confirmation for a folder with contents. {0} = the folder's name. Formerly linux.bookmarkDeletion.nonEmptyFolderTitle.",
   "settings.profiles.deleteConfirmation.title": "Mac key; Localizable.xcstrings:95503. Was ui_strings.h kDeleteProfileTitleBefore, kDeleteTitleAfter. {0} = the name or number the sentence is about.",
   "app.changeSpaceProfileConfirmation.title": "Mac key; Localizable.xcstrings:13722. Was ui_strings.h kChangeProfileTitleBefore, kChangeProfileTitleAfter. {0} = the name or number the sentence is about.",
+  "app.copyTabURLsToast.single": "Mac key; Localizable.xcstrings, Swift OverlayToastCenter.swift:432 (app.copyTabURLsToast.single). Shown after the Copy URL key copied the address. The plural key is not used: Linux copies one address.",
   "history.delete.confirmTitle.visits": "Mac key; Localizable.xcstrings:51518. Was ui_strings.h kDeleteHistoryTitleBefore, kDeleteHistoryTitleAfter. {0} = the name or number the sentence is about.",
   "history.delete.confirmTitle.archives": "Mac NativeHistoryModel.swift:17 (the archive's delete confirmation; %lld is {0}). Linux: the archived tabs page. {0} = the number of archived tabs. Formerly linux.history.deleteArchives.confirmTitle.",
   "sidebar.tabContextMenu.copyPaneURLAtPosition": "Mac key; Localizable.xcstrings:122660. Was ui_strings.h kSplitCopyPanePrefix, kSplitCopyPaneSuffix. {0} = the name or number the sentence is about.",

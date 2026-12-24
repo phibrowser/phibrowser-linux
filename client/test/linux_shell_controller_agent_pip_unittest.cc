@@ -733,6 +733,7 @@ TEST_F(AgentFogTest, CopyUrlKeyIsSwallowedWhileAnAgentHoldsTheWindow) {
   for (size_t i = page_posts; i < host_.posts.size(); ++i) {
     EXPECT_EQ(std::string::npos, host_.posts[i].json.find("copy_url"));
   }
+  EXPECT_EQ(0u, controller_.overlay().NoticeCount(first_));
 }
 
 TEST_F(AgentFogTest, CtrlNumberStillLeavesTheAgentSpace) {

@@ -225,6 +225,27 @@ describe('OverlayApp notice', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
+  it('counts a replacing notice its own full time and ends only that one', () => {
+    vi.useFakeTimers();
+    const { bridge, emit } = setup();
+    emit(NOTICE);
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    emit({ ...NOTICE, id: 7 });
+    emit({ type: 'close', id: 6 });
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(screen.getByRole('status')).toBeDefined();
+    expect(bridge.sent).toEqual([]);
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(bridge.sent).toEqual([{ type: 'notice_closed', id: 7, reason: 'timeout' }]);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
   it('tells the client about the dismiss button', () => {
     const { bridge, emit } = setup();
     emit({ ...NOTICE, timeoutMs: 0 });

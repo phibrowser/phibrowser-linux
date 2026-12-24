@@ -166,6 +166,7 @@
   "common.bookmarkDeletion.nonEmptyFolderTitle": "Delete {0}?",
   "settings.profiles.deleteConfirmation.title": "Delete profile \u201c{0}\u201d?",
   "app.changeSpaceProfileConfirmation.title": "Change Profile to \u201c{0}\u201d?",
+  "app.copyTabURLsToast.single": "URL Copied",
   "history.delete.confirmTitle.visits": "Delete {0} items from History?",
   "history.delete.confirmTitle.archives": "Delete {0} archived tabs?",
   "sidebar.tabContextMenu.copyPaneURLAtPosition": "Copy Pane {0} URL",
