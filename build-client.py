@@ -1006,7 +1006,8 @@ def plan_build(framework, arch, out, sanitize=False, repo=REPO_DIR, core=None,
             os.path.join(library.out, "core"), repo)
         library.core_jobs += core_build.plan_store(
             core, library.clang, sectioned_target_flags, library.shim,
-            os.path.join(library.out, "store"), repo, store_sources(repo))
+            os.path.join(library.out, "store"), repo, store_sources(repo),
+            library_flags)
         library.vendor_jobs, _, _ = core_build.plan_vendor(
             core, library.clang, sectioned_target_flags,
             os.path.join(library.out, "vendor"))

@@ -558,6 +558,36 @@ class CompileDatabaseTest(TempDirTest):
             [], [e for e in build_client.compile_database(plan)
                  if "phi-client-core" in e["file"]])
 
+    def store_library_jobs(self, **kwargs):
+        # A source of client/store compiled into the library, planned with
+        # the real core.
+        self.write("repo/client/store/agent_json.cc", "")
+        source = os.path.join(self.repo, "client/store/agent_json.cc")
+        plan = build_client.plan_build(
+            build_client.checkout_framework(self.framework), "x64", None,
+            repo=self.repo, core=core_build.load_core(REPO_DIR), **kwargs)
+        jobs = [cmd for path, _, cmd in plan.library.core_jobs
+                if path == source]
+        self.assertEqual(1, len(jobs))
+        return jobs[0]
+
+    def test_a_stamped_library_gives_its_store_sources_the_number_too(self):
+        # One value of the number in the library, whatever the link order.
+        command = self.store_library_jobs(stamp="1234")
+        self.assertIn("-D" + build_number.DEFINE + "=1234", command)
+
+    def test_a_release_library_gives_its_store_sources_the_channel_too(self):
+        command = self.store_library_jobs(channel="release")
+        self.assertIn("-DPHI_CLIENT_RELEASE_CHANNEL", command)
+
+    def test_an_unstamped_canary_library_gives_its_store_sources_no_define(
+            self):
+        # Guard: the plain development build does not change.
+        command = self.store_library_jobs()
+        self.assertFalse([a for a in command
+                          if a.startswith("-D" + build_number.DEFINE)])
+        self.assertNotIn("-DPHI_CLIENT_RELEASE_CHANNEL", command)
+
     def test_the_framework_values_reach_the_version_unit_only(self):
         # A framework that moves recompiles client/phi_version.cc and
         # nothing else.
