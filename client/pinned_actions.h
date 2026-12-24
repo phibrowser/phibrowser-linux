@@ -74,16 +74,18 @@ class PinnedActions {
            int32_t tab,
            const std::string& before = std::string());
   // Pin Split (Mac pinSplit, BrowserState+Split.swift:1220-1268): the two
-  // to four panes of `split`, in slot order, become one unit of records
-  // appended to the grid with the split's layout, in one write, and each
-  // pane is marked with its record; panes in a tab group leave it first. The
-  // split stays a split. Nothing changes when `split` has fewer than two or
-  // more than four panes or more than the store keeps in a unit, or a pane
-  // is not in `tabs` or is bound already; a mark that fails takes the unit
-  // back.
+  // to four panes of `split`, in slot order, become one unit of records with
+  // the split's layout, in one write, and each pane is marked with its record;
+  // panes in a tab group leave it first. The split stays a split. The unit goes
+  // before the unit of the record `before`, "" for the end (a split row dragged
+  // into the grid, Mac pinSplitInsertingAtPinnedIndex, :1258-1267). Nothing
+  // changes when `split` has fewer than two or more than four panes or more
+  // than the store keeps in a unit, a pane is not in `tabs` or is bound
+  // already, or there is no such record; a mark that fails takes the unit back.
   void PinSplit(const Where& where,
                 const std::vector<TabItem>& tabs,
-                const TabSplit& split);
+                const TabSplit& split,
+                const std::string& before = std::string());
   // Unpin Split on the cell of `guid`, any record of a pinned split (Mac
   // movePinnedTabOut, BrowserState.swift:8908-8970, and
   // unpinSplitPanesIntoNormalList, :8979-9047): with every pane open the

@@ -357,6 +357,77 @@ TEST(PinnedActionsTest, PinSplitOfThreeOrFourPanesMakesOneUnit) {
   EXPECT_EQ(four.backend.CountCalls("tag 7 4 G4"), 1);
 }
 
+// A split row dropped in the grid (Mac pinSplitInsertingAtPinnedIndex,
+// BrowserState+Split.swift:1258-1267): the unit goes before the whole unit of
+// the record named, whichever pane of a pinned split that is.
+TEST(PinnedActionsTest, PinSplitToAPlacePutsTheUnitBeforeTheUnitNamed) {
+  struct Case {
+    const char* before;
+    const char* at;  // The write's place, "" for the end.
+    std::vector<std::string> order;
+  };
+  const Case cases[] = {
+      {"A", " at 0", {"G1", "G2", "G3", "A", "L", "R", "Z"}},
+      {"L", " at 1", {"A", "G1", "G2", "G3", "L", "R", "Z"}},
+      {"R", " at 1", {"A", "G1", "G2", "G3", "L", "R", "Z"}},
+      {"Z", " at 3", {"A", "L", "R", "G1", "G2", "G3", "Z"}},
+      {"", "", {"A", "L", "R", "Z", "G1", "G2", "G3"}},
+  };
+  for (const Case& drop : cases) {
+    SCOPED_TRACE(std::string("before [") + drop.before + "]");
+    Fixture f;
+    f.store.records = {Rec("A", "https://a/"), Rec("L", "https://l/"),
+                       Rec("R", "https://r/"), Rec("Z", "https://z/")};
+    f.store.records[1].unit = f.store.records[2].unit = {"L", "R"};
+    f.actions.PinSplit(
+        At(),
+        {Pane(5, "https://x/", "s1"), Pane(6, "https://y/", "s1"),
+         Pane(8, "https://w/", "s1")},
+        Split("s1", {6, 8, 5}, /*stacked=*/true), drop.before);
+    EXPECT_EQ(f.store.calls,
+              (std::vector<std::string>{std::string("unit P S horizontal "
+                                                    "https://y/ https://w/ "
+                                                    "https://x/") +
+                                        drop.at}));
+    std::vector<std::string> order;
+    order.reserve(f.store.records.size());
+    for (const PinRecord& record : f.store.records) {
+      order.push_back(record.guid);
+    }
+    EXPECT_EQ(order, drop.order);
+    // Each pane is its own record's; nothing opens, closes or is selected.
+    EXPECT_EQ(f.backend.calls,
+              (std::vector<std::string>{"tag 7 6 G1", "keep 7 6", "tag 7 8 G2",
+                                        "keep 7 8", "tag 7 5 G3", "keep 7 5"}));
+  }
+}
+
+TEST(PinnedActionsTest, PinSplitOfFourPanesGoesToAPlaceToo) {
+  Fixture f;
+  f.store.records = {Rec("A", "https://a/")};
+  f.actions.PinSplit(At(),
+                     {Pane(1, "https://k/", "s2"), Pane(2, "https://l/", "s2"),
+                      Pane(3, "https://m/", "s2"), Pane(4, "https://n/", "s2")},
+                     Split("s2", {1, 2, 3, 4}), "A");
+  EXPECT_EQ(f.store.calls,
+            (std::vector<std::string>{"unit P S vertical https://k/ https://l/ "
+                                      "https://m/ https://n/ at 0"}));
+  EXPECT_EQ(f.backend.CountCalls("tag "), 4);
+}
+
+// The place is asked for before a pane leaves its group.
+TEST(PinnedActionsTest, PinSplitBeforeAnUnknownRecordChangesNothing) {
+  Fixture f;
+  f.store.records = {Rec("A", "https://a/")};
+  TabItem left = Pane(5, "https://l/", "s1");
+  TabItem right = Pane(6, "https://r/", "s1");
+  left.group_id = right.group_id = "g1";
+  f.actions.PinSplit(At(), {left, right}, Split("s1", {5, 6}), "nope");
+  EXPECT_TRUE(f.store.calls.empty());
+  EXPECT_TRUE(f.backend.calls.empty());
+  EXPECT_TRUE(f.actions.Binding(7, {left, right}).empty());
+}
+
 // Mac pinSplit takes the panes out of their tab group first
 // (BrowserState+Split.swift:1243-1251).
 TEST(PinnedActionsTest, PinSplitTakesGroupedPanesOutOfTheGroupFirst) {

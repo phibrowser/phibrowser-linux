@@ -582,8 +582,15 @@ void PinnedBookmarksUi::OnDropBetweenGridAndList(phi_framework::ShellId shell,
     if (action.kind == PageActionKind::kTabPin) {
       if (std::ranges::find(normal, action.id, &TabItem::id) != normal.end() &&
           (action.before_guid.empty() || FindCell(cells, action.before_guid))) {
-        pinned_->Pin(where, host_.RawTabs(shell), action.id,
-                     action.before_guid);
+        const std::vector<TabItem> tabs = host_.RawTabs(shell);
+        const std::vector<TabSplit> splits = host_.Splits(shell);
+        // A pane stands for its whole split (Mac
+        // PinnedTabViewController.swift:1612-1620).
+        if (const TabSplit* split = FindSplitOfTab(splits, action.id)) {
+          pinned_->PinSplit(where, tabs, *split, action.before_guid);
+        } else {
+          pinned_->Pin(where, tabs, action.id, action.before_guid);
+        }
       }
     } else if (action.kind == PageActionKind::kBmPin) {
       const BookmarkSection section = Bookmarks(shell);

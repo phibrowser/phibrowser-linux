@@ -667,7 +667,8 @@ void PinnedActions::ReopenUnpinned(const Where& where,
 
 void PinnedActions::PinSplit(const Where& where,
                              const std::vector<TabItem>& tabs,
-                             const TabSplit& split) {
+                             const TabSplit& split,
+                             const std::string& before) {
   // Two to four panes (Mac SplitGroup.maxPaneCount,
   // BrowserState+Split.swift:111).
   if (!store_ || split.tabs.size() < 2 || split.tabs.size() > 4) {
@@ -687,6 +688,10 @@ void PinnedActions::PinSplit(const Where& where,
     }
     panes.push_back(pane);
   }
+  std::optional<size_t> index;
+  if (!PlaceBefore(where, before, &index)) {
+    return;
+  }
   Opening& opening = opening_[where.instance];
   opening.pinning = {split.tabs.begin(), split.tabs.end()};
   std::vector<std::string> guids;
@@ -704,8 +709,8 @@ void PinnedActions::PinSplit(const Where& where,
       return;
     }
   }
-  // One unit in slot order with the split's layout, after the last pinned
-  // tab, in one write (Mac :1252-1258, toggleSplitPinStatus :1294).
+  // One unit in slot order with the split's layout, in one write (Mac
+  // :1252-1258).
   std::vector<PinStore::PinPane> contents;
   contents.reserve(panes.size());
   for (const TabItem* pane : panes) {
@@ -713,7 +718,7 @@ void PinnedActions::PinSplit(const Where& where,
   }
   guids = store_->CreatePinUnit(where.profile_id, where.space_id, contents,
                                 split.horizontal ? "horizontal" : "vertical",
-                                std::nullopt);
+                                index);
   if (guids.size() != panes.size()) {
     guids.clear();
     undo();

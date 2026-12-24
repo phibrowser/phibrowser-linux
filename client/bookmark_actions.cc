@@ -184,6 +184,15 @@ void BookmarkActions::Save(const Where& where,
   }
 }
 
+void BookmarkActions::BindSplit(const Where& where,
+                                const std::vector<TabItem>& tabs,
+                                const std::string& guid,
+                                const std::string& split) {
+  const Bindings before = SplitsOf(where.instance);
+  bound_[where.instance][guid] = BoundSplit{split, false};
+  Save(where, before, tabs);
+}
+
 void BookmarkActions::SettleArrivals(const Where& where,
                                      const std::vector<TabItem>& tabs,
                                      bool restored) {
@@ -378,9 +387,7 @@ void BookmarkActions::Click(const Where& where,
     const std::string made = OpenPagesAsSplit(*backend_, instance, urls,
                                               node->layout == "horizontal");
     if (!made.empty()) {
-      const Bindings before = SplitsOf(instance);
-      bound_[instance][guid] = BoundSplit{made, false};
-      Save(where, before, tabs);
+      BindSplit(where, tabs, guid, made);
     }
     return;
   }
@@ -475,7 +482,32 @@ bool SplitBookmark(const std::vector<TabItem>& tabs,
   return true;
 }
 
+// Whether `tab` can become a bookmark's: it has an address and is neither a
+// record's own tab nor a pane.
+bool CanTakeTab(const TabItem& tab) {
+  return !TrimSpaces(tab.url).empty() && tab.tag.empty() &&
+         tab.split_id.empty();
+}
+
 }  // namespace
+
+bool BookmarkActions::CanTakeSplit(const Where& where,
+                                   const std::vector<TabItem>& tabs,
+                                   const TabSplit& split) const {
+  BookmarkNode node;
+  int32_t first = 0;
+  if (!SplitBookmark(tabs, split, &node, &first) ||
+      !std::ranges::all_of(split.tabs, [&tabs](int32_t pane) {
+        return FindTab(tabs, pane)->tag.empty();
+      })) {
+    return false;
+  }
+  const auto browser = bound_.find(where.instance);
+  return browser == bound_.end() ||
+         std::ranges::none_of(browser->second, [&split](const auto& bound) {
+           return bound.second.split == split.id;
+         });
+}
 
 std::string BookmarkActions::AddSplit(const Where& where,
                                       const std::vector<TabItem>& tabs,
@@ -922,14 +954,32 @@ bool BookmarkActions::MoveTabToBookmarks(const Where& where,
                                          const std::vector<TabItem>& tabs,
                                          int32_t tab,
                                          const std::string& parent,
-                                         const std::string& before) {
+                                         const std::string& before,
+                                         const std::vector<TabSplit>& splits) {
   const TabItem* item = FindTab(tabs, tab);
-  if (!Usable() || !item || TrimSpaces(item->url).empty() ||
-      !item->tag.empty() || !item->split_id.empty() ||
-      !HasPlace(where, parent, before)) {
+  if (!Usable() || !item || !HasPlace(where, parent, before)) {
     return false;
   }
   const bool grouped = !item->group_id.empty();
+  if (const TabSplit* split = FindSplitOfTab(splits, tab)) {
+    return CanTakeSplit(where, tabs, *split) &&
+           MakeAt(
+               where, parent, before,
+               [&] { return AddSplit(where, tabs, *split, parent); },
+               [&](const std::string& guid) {
+                 // One call takes the split out of its group whole.
+                 if (grouped &&
+                     !backend_->RemoveTabFromGroup(where.instance, tab)) {
+                   return false;
+                 }
+                 BindSplit(where, tabs, guid, split->id);
+                 return true;
+               },
+               "the dropped split stays in the tab list");
+  }
+  if (!CanTakeTab(*item)) {
+    return false;
+  }
   return MakeAt(
       where, parent, before, [&] { return AddTab(where, tabs, tab, parent); },
       [&](const std::string& guid) {
@@ -942,27 +992,45 @@ bool BookmarkActions::MoveTabToBookmarks(const Where& where,
       "the dropped tab stays a tab");
 }
 
-bool BookmarkActions::MoveGroupToBookmarks(const Where& where,
-                                           const std::vector<TabItem>& tabs,
-                                           const std::string& group,
-                                           const std::string& title,
-                                           const std::string& parent,
-                                           const std::string& before) {
-  std::vector<int32_t> members;
+bool BookmarkActions::MoveGroupToBookmarks(
+    const Where& where,
+    const std::vector<TabItem>& tabs,
+    const std::string& group,
+    const std::string& title,
+    const std::string& parent,
+    const std::string& before,
+    const std::vector<TabSplit>& splits) {
+  // The group's tabs in their order, a split once, at its first pane's place.
+  struct Member {
+    int32_t tab = 0;
+    const TabSplit* split = nullptr;
+    std::string guid;  // Its bookmark.
+  };
+  std::vector<Member> members;
+  const auto in_group = [&](int32_t tab) {
+    return FindTab(tabs, tab)->group_id == group;
+  };
   for (const TabItem& tab : tabs) {
     if (group.empty() || tab.group_id != group) {
       continue;
     }
-    if (TrimSpaces(tab.url).empty() || !tab.tag.empty() ||
-        !tab.split_id.empty()) {
+    const TabSplit* split = FindSplitOfTab(splits, tab.id);
+    if (split) {
+      if (std::ranges::find(members, split, &Member::split) != members.end()) {
+        continue;
+      }
+      if (!CanTakeSplit(where, tabs, *split) ||
+          !std::ranges::all_of(split->tabs, in_group)) {
+        return false;
+      }
+    } else if (!CanTakeTab(tab)) {
       return false;
     }
-    members.push_back(tab.id);
+    members.push_back({tab.id, split, std::string()});
   }
   if (!Usable() || members.empty() || !HasPlace(where, parent, before)) {
     return false;
   }
-  std::vector<std::string> made;  // The members' bookmarks, in their order.
   return MakeAt(
       where, parent, before,
       [&] {
@@ -971,9 +1039,11 @@ bool BookmarkActions::MoveGroupToBookmarks(const Where& where,
         if (folder.empty()) {
           return folder;
         }
-        for (const int32_t tab : members) {
-          made.push_back(AddTab(where, tabs, tab, folder));
-          if (made.back().empty()) {
+        for (Member& member : members) {
+          member.guid = member.split
+                            ? AddSplit(where, tabs, *member.split, folder)
+                            : AddTab(where, tabs, member.tab, folder);
+          if (member.guid.empty()) {
             store_->Delete(folder);
             return std::string();
           }
@@ -987,12 +1057,23 @@ bool BookmarkActions::MoveGroupToBookmarks(const Where& where,
         if (!backend_->UngroupTabGroup(where.instance, group)) {
           return false;
         }
-        for (size_t i = 0; i < members.size(); ++i) {
-          if (!backend_->SetTabTag(where.instance, members[i], made[i])) {
-            while (i-- > 0) {
-              backend_->SetTabTag(where.instance, members[i], std::string());
+        std::vector<int32_t> marked;
+        for (const Member& member : members) {
+          if (member.split) {
+            continue;
+          }
+          if (!backend_->SetTabTag(where.instance, member.tab, member.guid)) {
+            for (const int32_t tab : marked) {
+              backend_->SetTabTag(where.instance, tab, std::string());
             }
             return false;
+          }
+          marked.push_back(member.tab);
+        }
+        // Last, as nothing can fail any more. The split left the group whole.
+        for (const Member& member : members) {
+          if (member.split) {
+            BindSplit(where, tabs, member.guid, member.split->id);
           }
         }
         return true;

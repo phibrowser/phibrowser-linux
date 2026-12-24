@@ -332,8 +332,8 @@ describe("a tab group's row dragged over the pinned grid", () => {
 });
 
 /*
- * Not taken yet: Mac pins the whole split (PinnedTabViewController.swift:
- * 1612-1620). The zone of an empty grid opens as for every tab row.
+ * Mac pins the whole split as one cell (PinnedTabViewController.swift:1612-1620,
+ * BrowserState+Split.swift:1258-1319); the page names it by its first pane.
  */
 describe('a split row dragged over the pinned grid', () => {
   const SPLIT = {
@@ -343,27 +343,39 @@ describe('a split row dragged over the pinned grid', () => {
     },
   };
 
-  it('opens no slot, moves no cell and pins nothing', () => {
-    const { region, list, grid, line, bridge, send, start, end } = setup('ABCD', SPLIT);
+  it('opens one empty slot, and its drop pins the split there by one message', () => {
+    const { region, list, grid, line, bridge, emit, send, start, end } = setup('ABCD', SPLIT);
     const split = list.querySelector('.split-row')!;
     const data = start(split);
     send('dragOver', list, rowAt(0, 'upper'), data);
     expect(line()).not.toBeNull();
     send('dragLeave', list, cellAt(1), data);
     for (const type of ['dragEnter', 'dragOver'] as const) {
-      expect(send(type, region, cellAt(1), data)).toBe(true);
+      expect(send(type, region, cellAt(1), data)).toBe(false);
+      expect(grid()).toBe('A_BCD');
     }
     expect(line()).toBeNull();
-    expect(grid()).toBe('ABCD');
-    expect(send('drop', region, cellAt(1), data)).toBe(true);
+    expect(send('drop', region, cellAt(1), data)).toBe(false);
     end(split, data);
-    expect(grid()).toBe('ABCD');
-    expect(animate).not.toHaveBeenCalled();
-    expect(bridge.sent).toEqual([]);
+    expect(bridge.sent).toEqual([{ type: 'tab_pin', id: 2, before_guid: 'B' }]);
+    expect(grid()).toBe('A_BCD');
     expect(sidebarDrag()).toBeNull();
+    emit({ pinned: { items: cells('ABCD') } });
+    expect(grid()).toBe('ABCD');
   });
 
-  it('opens the zone of an empty grid, which takes nothing', () => {
+  it('closes the slot at an end without a drop', () => {
+    const { region, list, grid, bridge, send, start, end } = setup('ABCD', SPLIT);
+    const split = list.querySelector('.split-row')!;
+    const data = start(split);
+    send('dragOver', region, BAND, data);
+    expect(grid()).toBe('ABCD_');
+    end(split, data);
+    expect(grid()).toBe('ABCD');
+    expect(bridge.sent).toEqual([]);
+  });
+
+  it('opens the zone of an empty grid, which takes it', () => {
     const utils = makeClient();
     const { container } = render(
       <div className="sidebar">
@@ -391,11 +403,12 @@ describe('a split row dragged over the pinned grid', () => {
     const zone = container.querySelector('.pin-zone')!;
     expect(zone).not.toBeNull();
     utils.bridge.sent.length = 0;
-    expect(send('dragOver', zone)).toBe(true);
-    expect(container.querySelector('[data-over]')).toBeNull();
+    expect(send('dragOver', zone)).toBe(false);
+    expect(container.querySelector('.pin-zone[data-over]')).not.toBeNull();
     send('drop', zone);
     fireEvent.dragEnd(split, { dataTransfer: data });
-    expect(utils.bridge.sent).toEqual([]);
+    expect(utils.bridge.sent).toEqual([{ type: 'tab_pin', id: 2, before_guid: '' }]);
+    utils.emit({ pinned: { items: cells('A') } });
     expect(container.querySelector('.pin-zone')).toBeNull();
   });
 });

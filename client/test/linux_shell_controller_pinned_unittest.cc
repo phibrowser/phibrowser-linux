@@ -487,6 +487,98 @@ TEST_F(PinnedTest, ADraggedGroupMemberThatCannotLeaveIsNotPinned) {
   EXPECT_EQ(PostsWith(shell, "\"pinned\":{"), told + 1);
 }
 
+// The strip of three tabs with tabs 2 and 3 the panes of the split s1.
+TabsSnapshot ThreeTabsWithASplit() {
+  TabsSnapshot strip = ThreeTabs();
+  strip.items[1].split_id = strip.items[2].split_id = "s1";
+  TabSplit split;
+  split.id = "s1";
+  split.horizontal = true;
+  split.tabs = {2, 3};
+  strip.splits = {split};
+  return strip;
+}
+
+// The pane the page names.
+class DraggedSplitTest : public PinnedTest,
+                         public testing::WithParamInterface<int> {
+ protected:
+  void Report() {
+    const ViewOf now(100, tabs_.windows[100]);
+    controller_.OnWindowChanged(now.view,
+                                phi_framework::WindowChangeReason::kTabs);
+    host_.RunTasks();
+  }
+  void Drop(ShellId shell, const char* before) {
+    Page(shell, R"({"v":1,"type":"tab_pin","id":)" +
+                    std::to_string(GetParam()) + R"(,"before_guid":")" +
+                    before + R"("})");
+  }
+};
+INSTANTIATE_TEST_SUITE_P(EachPane, DraggedSplitTest, testing::Values(2, 3));
+
+// A split row dropped in the grid (Mac PinnedTabViewController.swift:
+// 1612-1620): its panes are one cell there, whichever pane the page names. The
+// split was made while the page dragged a plain tab: the client goes by what
+// it is at the drop.
+TEST_P(DraggedSplitTest, IsOnePinnedSplitInItsPlace) {
+  source_.pins.records = {Rec("A", "https://a/"), Rec("B", "https://b/")};
+  const ShellId shell = Start();
+  tabs_.windows[100] = ThreeTabsWithASplit();
+  Report();
+  source_.pins.calls.clear();
+  tabs_.calls.clear();
+  Drop(shell, "B");
+  EXPECT_EQ(source_.pins.calls,
+            (std::vector<std::string>{"unit Default default-space horizontal "
+                                      "https://two/ https://t3/ at 1"}));
+  EXPECT_EQ(tabs_.CountCalls("tag "), 2);
+  EXPECT_EQ(tabs_.CountCalls("tag 100 2 G1"), 1);
+  EXPECT_EQ(tabs_.CountCalls("tag 100 3 G2"), 1);
+  for (const char* verb : {"activate", "close", "open", "before", "toend",
+                           "split", "unsplit", "move"}) {
+    EXPECT_EQ(tabs_.CountCalls(verb), 0) << verb;
+  }
+  Report();
+  EXPECT_EQ(OrderIn(LastPage(shell, "\"pinned\"")), "A G1 G2 B");
+  const std::string list = LastPage(shell, "\"tabs\"");
+  EXPECT_NE(list.find("\"id\":1,"), std::string::npos) << list;
+  EXPECT_EQ(list.find("\"id\":2,"), std::string::npos) << list;
+  EXPECT_EQ(list.find("\"id\":3,"), std::string::npos) << list;
+}
+
+// The page keeps an empty slot until its next pinned slice: it gets one also
+// for a split that is refused, and the split stays in the list.
+TEST_P(DraggedSplitTest, ThatIsRefusedStaysARowAndSendsThePinnedSlice) {
+  source_.pins.records = {Rec("A", "https://a/")};
+  const ShellId shell = Start();
+  tabs_.windows[100] = ThreeTabsWithASplit();
+  Report();
+  const auto refused = [&](const char* what, const char* before) {
+    SCOPED_TRACE(what);
+    source_.pins.calls.clear();
+    tabs_.calls.clear();
+    const size_t told = PostsWith(shell, "\"pinned\":{");
+    Drop(shell, before);
+    EXPECT_EQ(source_.pins.records.size(), 1u);
+    EXPECT_EQ(tabs_.CountCalls("tag "), 0);
+    EXPECT_EQ(tabs_.CountCalls("group_remove"), 0);
+    EXPECT_EQ(PostsWith(shell, "\"pinned\":{"), told + 1);
+    const std::string list = LastPage(shell, "\"tabs\"");
+    EXPECT_NE(list.find("\"id\":2,"), std::string::npos) << list;
+    EXPECT_NE(list.find("\"id\":3,"), std::string::npos) << list;
+  };
+  refused("no such cell", "nope");
+  EXPECT_TRUE(source_.pins.calls.empty());
+  source_.pins.max_unit_panes = 1;
+  refused("more panes than the store keeps", "A");
+  EXPECT_TRUE(source_.pins.calls.empty());
+  source_.pins.max_unit_panes = 4;
+  source_.pins.unit_succeeds = false;
+  refused("the store refuses the unit", "A");
+  EXPECT_EQ(source_.pins.calls.size(), 1u);
+}
+
 BookmarkNode Mark(const char* guid, const char* parent = "") {
   BookmarkNode n;
   n.guid = guid;

@@ -175,7 +175,8 @@ void PinnedBookmarksUi::OnTabDroppedOnBookmarks(phi_framework::ShellId shell,
   if (before &&
       std::ranges::find(normal, action.id, &TabItem::id) != normal.end() &&
       bookmarks_->MoveTabToBookmarks(WhereOf(shell), host_.RawTabs(shell),
-                                     action.id, action.parent, *before)) {
+                                     action.id, action.parent, *before,
+                                     host_.Splits(shell))) {
     host_.RefreshAllTabs();
   }
 }
@@ -195,7 +196,7 @@ void PinnedBookmarksUi::OnGroupDroppedOnBookmarks(phi_framework::ShellId shell,
                                 : group->title;
   if (bookmarks_->MoveGroupToBookmarks(WhereOf(shell), host_.RawTabs(shell),
                                        action.guid, title, action.parent,
-                                       *before)) {
+                                       *before, host_.Splits(shell))) {
     host_.RefreshAllTabs();
   }
 }

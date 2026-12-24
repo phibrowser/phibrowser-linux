@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -829,8 +830,8 @@ TEST_F(BookmarkTest, ADroppedTabThatNamesNoTabOrPlaceDoesNothing) {
       TabBookmark(99, "", ""),           // No tab.
       TabBookmark(4, "", ""),            // A bookmark's tab.
       TabBookmark(5, "", ""),            // A pinned tab.
-      TabBookmark(6, "", ""),            // A split's pane in a group.
-      TabBookmark(7, "", ""),            // A split's pane.
+      TabBookmark(6, "", ""),            // Of a split not listed, in a group.
+      TabBookmark(7, "", ""),            // Of a split not listed.
       TabBookmark(8, "", ""),            // No address.
       TabBookmark(3, "nope", ""),        // No folder.
       TabBookmark(3, "b", ""),           // A bookmark.
@@ -864,6 +865,13 @@ TEST_F(BookmarkTest, AFoldedSectionTakesNoTab) {
   const ShellId shell = Start();
   Page(shell, TabBookmark(3, "", ""));
   Page(shell, TabBookmark(3, "", "", true));
+  TabsSnapshot& strip = tabs_.windows[100];
+  strip.items[1].split_id = strip.items[2].split_id = "s1";
+  strip.splits.emplace_back();
+  strip.splits[0].id = "s1";
+  strip.splits[0].tabs = {2, 3};
+  ReportTabs(100);
+  Page(shell, TabBookmark(3, "", ""));
   EXPECT_TRUE(source_.bookmarks.calls.empty());
   EXPECT_EQ(tabs_.CountCalls("tag "), 0);
 }
@@ -2234,6 +2242,97 @@ TEST_F(BookmarkTest, ASplitBookmarkDroppedInTheTabListIsASplitThere) {
             (std::vector<int>{9002, 9003}));
   EXPECT_EQ(RowsOf(LastPage(second, "\"bookmarks\"")),
             (std::vector<std::string>{"c"}));
+}
+
+// A split row dropped in the section (Mac BrowserState+Bookmark.swift:138-207):
+// told once, and that one slice is the end already, with no report needed: the
+// row stands for the split and the list is without its panes. A plain tab that
+// joined a split while the page dragged it is the same case. The Space's other
+// window gets a row that is not open there.
+TEST_F(BookmarkTest, ADroppedSplitIsOneRowOpenAsThatSplit) {
+  source_.bookmarks.Tree("default-space") = {Mark("a", "", "https://a/")};
+  const ShellId shell = Start();
+  const ShellId second = SecondWindow(101);
+  tabs_.windows[100] = ThreeTabsWithASplit();
+  ReportTabs(100);
+  source_.bookmarks.calls.clear();
+  tabs_.calls.clear();
+  const size_t told = PostsWith(shell, "\"bookmarks\"");
+  Page(shell, TabBookmark(2, "", "a"));
+  EXPECT_EQ(source_.bookmarks.calls,
+            (std::vector<std::string>{"split default-space [] https://t1/ | T1 "
+                                      "+ https://two/ | T2 vertical",
+                                      "move B1 [] before a"}));
+  for (const char* verb : {"tag ", "activate", "close", "open", "before",
+                           "toend", "split", "unsplit", "move"}) {
+    EXPECT_EQ(tabs_.CountCalls(verb), 0) << verb;
+  }
+  EXPECT_EQ(PostsWith(shell, "\"bookmarks\""), told + 1);
+  const std::string rows = LastPage(shell, "\"bookmarks\"");
+  EXPECT_EQ(RowsOf(rows), (std::vector<std::string>{"B1", "a"}));
+  EXPECT_NE(rows.find("\"tab\":1,"), std::string::npos) << rows;
+  EXPECT_NE(rows.find("\"active\":true"), std::string::npos) << rows;
+  EXPECT_EQ(OrderOf(LastPage(shell, "\"tabs\""), {1, 2, 3}),
+            (std::vector<int>{3}));
+  EXPECT_EQ(source_.bookmarks.split_bindings,
+            (std::map<std::string, std::string>{{"s1", "B1"}}));
+  const std::string there = LastPage(second, "\"bookmarks\"");
+  EXPECT_EQ(RowsOf(there), (std::vector<std::string>{"B1", "a"}));
+  EXPECT_EQ(there.find("\"tab\":1,"), std::string::npos) << there;
+}
+
+// On a closed folder the page asks for no first place: the split is its last
+// row, as on Mac (BookmarkSectionController.swift:180, LocalStore+Bookmark.
+// swift:2467-2470).
+TEST_F(BookmarkTest, ADroppedSplitIsTheLastRowOfAClosedFolder) {
+  source_.bookmarks.Tree("default-space") = {Folder("k", ""),
+                                             Mark("k1", "k", "https://k1/")};
+  tabs_.windows[100] = ThreeTabsWithASplit();
+  const ShellId shell = Start();
+  Page(shell, TabBookmark(1, "k", ""));
+  Page(shell, R"({"v":1,"type":"bm_click","guid":"k"})");
+  EXPECT_EQ(RowsOf(LastPage(shell, "\"bookmarks\"")),
+            (std::vector<std::string>{"k", "k1", "B1"}));
+}
+
+// A group that holds a split (Mac BrowserState.swift:9213-9335): the name
+// counts tabs, the split is one row of the folder, open as that split.
+TEST_F(BookmarkTest, ADroppedGroupsSplitIsOneOpenRowOfItsFolder) {
+  source_.bookmarks.Tree("default-space") = {Mark("a", "", "https://a/")};
+  TabsSnapshot strip = ThreeTabsGrouped({1, 2, 3});
+  strip.items[1].split_id = strip.items[2].split_id = "s1";
+  strip.groups[0].title = "";
+  strip.groups[0].color = phi_framework::TabGroupColor::kBlue;
+  strip.splits.emplace_back();
+  strip.splits[0].id = "s1";
+  strip.splits[0].tabs = {2, 3};
+  tabs_.windows[100] = strip;
+  const ShellId shell = Start();
+  source_.bookmarks.calls.clear();
+  tabs_.calls.clear();
+  Page(shell, GroupBookmark("g1", "", "a"));
+  EXPECT_EQ(source_.bookmarks.calls,
+            (std::vector<std::string>{
+                "folder default-space [] Blue \u00B7 3 tabs",
+                "create default-space [F1] https://t1/ | T1",
+                "split default-space [F1] https://two/ | T2 + https://t3/ | T3 "
+                "vertical",
+                "move F1 [] before a"}));
+  EXPECT_EQ(tabs_.CountCalls("group_ungroup 100 g1"), 1);
+  EXPECT_EQ(tabs_.CountCalls("group_close"), 0);
+  EXPECT_EQ(tabs_.CountCalls("close"), 0);
+  EXPECT_EQ(tabs_.CountCalls("tag "), 1);
+  for (TabItem& item : tabs_.windows[100].items) {
+    item.group_id.clear();
+  }
+  tabs_.windows[100].groups.clear();
+  ReportTabs(100);
+  EXPECT_TRUE(OrderOf(LastPage(shell, "\"tabs\""), {1, 2, 3}).empty());
+  Page(shell, R"({"v":1,"type":"bm_click","guid":"F1"})");
+  const std::string open = LastPage(shell, "\"bookmarks\"");
+  EXPECT_EQ(RowsOf(open), (std::vector<std::string>{"F1", "B2", "B3", "a"}));
+  EXPECT_NE(open.find("\"tab\":1,"), std::string::npos) << open;
+  EXPECT_NE(open.find("\"tab\":2,"), std::string::npos) << open;
 }
 
 // Ctrl+W on a pane of a split bound to a bookmark closes

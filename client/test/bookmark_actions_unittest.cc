@@ -2344,6 +2344,176 @@ TEST(BookmarkActionsTest, ADroppedTabWhoseBookmarkFailsLeavesNoBookmark) {
   }
 }
 
+// A split row dropped in the section (Mac addSplitBookmarkFromTab,
+// BrowserState+Bookmark.swift:138-207): the split sp of 61, 62 and 63, listed
+// after the tabs.
+struct SplitDrop : TabDrop {
+  SplitDrop() {
+    tabs = Tabs();
+    for (const TabItem& pane : {Tab(61, " https://x/ ", "", false, "X"),
+                                Tab(62, "https://y/", "", true, "X"),
+                                Tab(63, "https://z/", "", false, "Z")}) {
+      tabs.push_back(pane);
+      tabs.back().split_id = "sp";
+    }
+  }
+  TabItem& Pane(int32_t id) {
+    return *std::ranges::find(tabs, id, &TabItem::id);
+  }
+  bool Drop(int32_t tab, const char* parent, const char* before) {
+    return actions.MoveTabToBookmarks(At(), tabs, tab, parent, before, splits);
+  }
+  std::vector<TabItem> tabs;
+  std::vector<TabSplit> splits = {Split({61, 62, 63}, /*horizontal=*/true)};
+};
+
+// The row the section shows for `guid`.
+BookmarkRow RowOf(const BookmarkView& view, const std::string& guid) {
+  const auto row = std::ranges::find(
+      view.section.rows, guid,
+      [](const BookmarkRow& listed) { return listed.node.guid; });
+  return row == view.section.rows.end() ? BookmarkRow() : *row;
+}
+
+TEST(BookmarkActionsTest, ADroppedSplitBecomesOneBookmarkOpenAsThatSplit) {
+  struct Case {
+    int32_t pane;
+    const char* parent;
+    const char* before;
+    const char* move;  // The store's second write, "" for none.
+    Lines rows;
+  };
+  const Case cases[] = {
+      {61, "", "", "", {"One", "Two", "C", "B1"}},
+      {63, "", "One", "move B1 [] before One", {"B1", "One", "Two", "C"}},
+      {62, "One", "B", "move B1 [One] before B", {"A", "B1", "B"}},
+      {61, "One", "", "", {"A", "B", "B1"}},
+  };
+  for (const Case& drop : cases) {
+    SCOPED_TRACE(std::string("into [") + drop.parent + "] before [" +
+                 drop.before + "]");
+    SplitDrop f;
+    f.store.expanded = {"One"};
+    f.backend.favicons[61] = SolidFavicon(2, 2, 1);
+    EXPECT_TRUE(f.Drop(drop.pane, drop.parent, drop.before));
+    // A title that repeats the first pane's is not kept.
+    Lines writes = {std::string("split S [") + drop.parent +
+                    "] https://x/ | X + https://y/ |  + https://z/ | Z "
+                    "horizontal +icon"};
+    if (*drop.move) {
+      writes.emplace_back(drop.move);
+    }
+    EXPECT_EQ(f.store.calls, writes);
+    EXPECT_EQ(f.In(drop.parent), drop.rows);
+    // No mark, and no page is selected, moved, opened or closed.
+    EXPECT_EQ(f.backend.calls, (Lines{"favicon 7 61"}));
+    EXPECT_TRUE(f.problems.empty());
+    // Bound at once, and saved for the next start.
+    EXPECT_EQ(f.store.split_bindings, (Saved{{"sp", "B1"}}));
+    // The first list after the drop is the same as every later one.
+    for (int report = 0; report < 2; ++report) {
+      const BookmarkView view = f.actions.View(At(), f.tabs, "S");
+      const BookmarkRow row = RowOf(view, "B1");
+      EXPECT_EQ(row.tab, 61);
+      EXPECT_TRUE(row.active);
+      EXPECT_EQ(row.pane_tabs.size(), 2u);
+      EXPECT_TRUE(std::ranges::none_of(view.normal, [](const TabItem& tab) {
+        return tab.split_id == "sp";
+      }));
+    }
+  }
+}
+
+TEST(BookmarkActionsTest, ADroppedSplitWithoutTitlesIsNamedByItsAddress) {
+  SplitDrop f;
+  f.Pane(61).title = f.Pane(62).title = "";
+  EXPECT_TRUE(f.Drop(61, "Two", ""));
+  EXPECT_EQ(f.store.calls,
+            (Lines{"split S [Two] https://x/ | https://x/ + https://y/ |  + "
+                   "https://z/ | Z horizontal"}));
+}
+
+// One call takes the whole split out of its group.
+TEST(BookmarkActionsTest, ADroppedGroupedSplitLeavesItsGroupWhole) {
+  SplitDrop f;
+  f.Pane(61).group_id = f.Pane(62).group_id = f.Pane(63).group_id = "g";
+  EXPECT_TRUE(f.Drop(62, "", ""));
+  EXPECT_EQ(f.backend.calls, (Lines{"favicon 7 61", "group_remove 7 62"}));
+  EXPECT_EQ(f.store.split_bindings, (Saved{{"sp", "B1"}}));
+  SplitDrop refused;
+  refused.Pane(61).group_id = refused.Pane(62).group_id =
+      refused.Pane(63).group_id = "g";
+  refused.backend.removals_from_group_succeed = false;
+  const std::vector<BookmarkNode> before = refused.store.Tree("S");
+  EXPECT_FALSE(refused.Drop(62, "", ""));
+  EXPECT_EQ(refused.store.Tree("S"), before);
+  EXPECT_TRUE(refused.store.split_bindings.empty());
+  EXPECT_EQ(refused.problems.size(), 1u);
+}
+
+TEST(BookmarkActionsTest, ASplitThatCannotBeABookmarkIsLeftAsItIs) {
+  const auto refused = [](const char* what, SplitDrop& f,
+                          const char* parent = "", const char* before = "") {
+    SCOPED_TRACE(what);
+    EXPECT_FALSE(f.Drop(61, parent, before));
+    EXPECT_TRUE(f.store.calls.empty());
+    EXPECT_TRUE(f.backend.calls.empty());
+    EXPECT_TRUE(f.store.split_bindings.empty());
+  };
+  SplitDrop blank;
+  blank.Pane(63).url = " ";
+  refused("a pane without an address", blank);
+  SplitDrop marked;
+  marked.Pane(62).tag = "C";
+  refused("a pane that is a record's own", marked);
+  SplitDrop missing;
+  std::erase_if(missing.tabs, [](const TabItem& tab) { return tab.id == 63; });
+  refused("a pane that is not listed", missing);
+  SplitDrop unlisted;
+  unlisted.splits.clear();
+  refused("a split that is not listed", unlisted);
+  SplitDrop closed;
+  closed.store.usable = false;
+  refused("a store that is not open", closed);
+  SplitDrop place;
+  refused("an unknown folder", place, "nope");
+  refused("a bookmark as the folder", place, "C");
+  refused("before a row of another folder", place, "", "A");
+}
+
+// As a marked tab: one split is never two bookmarks' at once.
+TEST(BookmarkActionsTest, ASplitThatIsABookmarksOwnIsNotMadeAnother) {
+  SplitDrop f;
+  ASSERT_TRUE(f.Drop(61, "", ""));
+  f.store.calls.clear();
+  EXPECT_FALSE(f.Drop(62, "", ""));
+  EXPECT_TRUE(f.store.calls.empty());
+  for (TabItem& tab : f.tabs) {
+    if (tab.split_id == "sp") {
+      tab.group_id = "h";
+    }
+  }
+  EXPECT_FALSE(f.actions.MoveGroupToBookmarks(At(), f.tabs, "h", "Work", "", "",
+                                              f.splits));
+  EXPECT_TRUE(f.store.calls.empty());
+  EXPECT_EQ(f.store.split_bindings, (Saved{{"sp", "B1"}}));
+}
+
+TEST(BookmarkActionsTest, ADroppedSplitTheStoreRefusesStaysASplit) {
+  for (const bool place : {false, true}) {
+    SCOPED_TRACE(place ? "its place" : "the bookmark");
+    SplitDrop f;
+    (place ? f.store.fail_move : f.store.fail_bookmarks) = true;
+    const std::vector<BookmarkNode> before = f.store.Tree("S");
+    EXPECT_FALSE(f.Drop(61, "One", "B"));
+    EXPECT_EQ(f.store.Tree("S"), before);
+    EXPECT_TRUE(f.store.split_bindings.empty());
+    EXPECT_EQ(f.backend.calls, (Lines{"favicon 7 61"}));
+    ASSERT_EQ(f.problems.size(), 1u);
+    EXPECT_EQ(f.problems[0].find("https"), std::string::npos);
+  }
+}
+
 // A tab group dropped in the section by its header (Mac
 // convertGroupToBookmarks, BrowserState.swift:9213-9335).
 struct GroupDrop : TabDrop {
@@ -2420,7 +2590,7 @@ TEST(BookmarkActionsTest, AGroupThatCannotBeAFolderIsLeftAsItIs) {
       {"no such group", "nope", "", ""},
       {"the ungrouped tabs", "", "", ""},
       {"a member without an address", "blank", "", ""},
-      {"a split in it", "split", "", ""},
+      {"a pane of a split that is not listed", "split", "", ""},
       {"a record's own tab in it", "marked", "", ""},
       {"an unknown folder", "g", "nope", ""},
       {"a bookmark as the folder", "g", "C", ""},
@@ -2487,6 +2657,101 @@ TEST(BookmarkActionsTest, ADroppedGroupThatIsRefusedLeavesNoFolderAndNoMark) {
       f.backend.actions_succeed = !call.starts_with("tag 7 22 ");
     };
     check(f, {"group_ungroup 7 g", "tag 7 21 B2", "tag 7 22 B3", "tag 7 21 "});
+  }
+}
+
+// A group [71, the split sp of 72 and 73, 74] dropped by its header (Mac
+// BrowserState.swift:9252-9322).
+struct SplitGroupDrop : TabDrop {
+  SplitGroupDrop() {
+    tabs = {Tab(71, "https://a1/", "", false, "A1"),
+            Tab(72, "https://b1/", "", true, "B1"),
+            Tab(73, "https://b2/", "", false, "B2"),
+            Tab(74, "https://c1/", "", false, "C1"), Tab(75, "https://o/")};
+    for (size_t i = 0; i < 4; ++i) {
+      tabs[i].group_id = "g";
+    }
+    tabs[1].split_id = tabs[2].split_id = "sp";
+  }
+  bool Drop() {
+    return actions.MoveGroupToBookmarks(At(), tabs, "g", "Work", "", "Two",
+                                        splits);
+  }
+  // The calls on the strip, without the questions for icons.
+  Lines Strip() const {
+    Lines strip = backend.calls;
+    std::erase_if(strip, [](const std::string& call) {
+      return call.starts_with("favicon ");
+    });
+    return strip;
+  }
+  std::vector<TabItem> tabs;
+  std::vector<TabSplit> splits = {Split({72, 73})};
+};
+
+TEST(BookmarkActionsTest, ADroppedGroupsSplitIsOneBookmarkOfItsFolder) {
+  SplitGroupDrop f;
+  EXPECT_TRUE(f.Drop());
+  EXPECT_EQ(f.store.calls,
+            (Lines{"folder S [] Work", "create S [F1] https://a1/ | A1",
+                   "split S [F1] https://b1/ | B1 + https://b2/ | B2 vertical",
+                   "create S [F1] https://c1/ | C1", "move F1 [] before Two"}));
+  EXPECT_EQ(f.In("F1"), (Lines{"B2", "B3", "B4"}));
+  EXPECT_EQ(f.In(""), (Lines{"One", "F1", "Two", "C"}));
+  // No mark on a pane, and nothing is closed.
+  EXPECT_EQ(f.Strip(),
+            (Lines{"group_ungroup 7 g", "tag 7 71 B2", "tag 7 74 B4"}));
+  EXPECT_EQ(f.store.split_bindings, (Saved{{"sp", "B3"}}));
+  EXPECT_TRUE(f.problems.empty());
+}
+
+TEST(BookmarkActionsTest, AGroupWhoseSplitCannotBeABookmarkIsLeftAsItIs) {
+  const auto refused = [](const char* what, SplitGroupDrop& f) {
+    SCOPED_TRACE(what);
+    EXPECT_FALSE(f.Drop());
+    EXPECT_TRUE(f.store.calls.empty());
+    EXPECT_TRUE(f.backend.calls.empty());
+    EXPECT_TRUE(f.store.split_bindings.empty());
+  };
+  SplitGroupDrop blank;
+  blank.tabs[2].url = "";
+  refused("a pane without an address", blank);
+  SplitGroupDrop marked;
+  marked.tabs[2].tag = "C";
+  refused("a pane that is a record's own", marked);
+  SplitGroupDrop outside;
+  outside.tabs[2].group_id = "";
+  refused("a pane outside the group", outside);
+  SplitGroupDrop missing;
+  missing.splits[0].tabs = {72, 73, 99};
+  refused("a pane that is not listed", missing);
+}
+
+TEST(BookmarkActionsTest, ADroppedGroupWithASplitThatIsRefusedBindsNothing) {
+  const auto check = [](SplitGroupDrop& f, const Lines& strip) {
+    const std::vector<BookmarkNode> before = f.store.Tree("S");
+    EXPECT_FALSE(f.Drop());
+    EXPECT_EQ(f.store.Tree("S"), before);
+    EXPECT_EQ(f.Strip(), strip);
+    EXPECT_TRUE(f.store.split_bindings.empty());
+    EXPECT_EQ(f.problems.size(), 1u);
+  };
+  {
+    SCOPED_TRACE("the split's bookmark is refused");
+    SplitGroupDrop f;
+    f.backend.on_call = [&f](const std::string& call) {
+      f.store.fail_bookmarks = call == "favicon 7 72";
+    };
+    check(f, {});
+  }
+  {
+    // The group stays dissolved.
+    SCOPED_TRACE("the second mark is refused");
+    SplitGroupDrop f;
+    f.backend.on_call = [&f](const std::string& call) {
+      f.backend.actions_succeed = !call.starts_with("tag 7 74 ");
+    };
+    check(f, {"group_ungroup 7 g", "tag 7 71 B2", "tag 7 74 B4", "tag 7 71 "});
   }
 }
 

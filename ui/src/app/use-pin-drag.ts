@@ -139,15 +139,13 @@ export function usePinDrag(
       });
       source.current = { guid, frame };
     };
-    // The grid's part of a drag: null for a bookmark row it does not take, a tab
-    // group (Mac :28, :389) and, for now, for a split row (Mac pins the split,
-    // :1612-1620).
+    // The grid's part of a drag: null for a bookmark row it does not take and a
+    // tab group (Mac :28, :389). A split row is one tab here and becomes one cell
+    // (Mac :1612-1620).
     const taken = (dragged: SidebarDrag | null) =>
       !dragged ||
       dragged.kind === 'group' ||
-      (dragged.kind === 'bookmark' &&
-        !isPinnable(client.getState().bookmarks?.items, dragged.guid)) ||
-      (dragged.kind === 'tab' && dragged.split)
+      (dragged.kind === 'bookmark' && !isPinnable(client.getState().bookmarks?.items, dragged.guid))
         ? null
         : dragged;
     const onOver = (event: DragEvent) => {

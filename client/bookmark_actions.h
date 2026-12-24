@@ -216,29 +216,39 @@ class BookmarkActions {
   // A tab in a group leaves it right before the mark (:9185-9202) and stays out
   // of it when the mark is refused: the group may be gone with its last tab.
   // Nothing is done for a tab without an address, one that is a record's own
-  // already, one of a split (no such row is dragged), or a place that is not in
-  // the tree. True when the bookmark was made.
+  // already, or a place that is not in the tree. True when the bookmark was
+  // made.
+  // A pane of one of `splits` stands for its whole split (Mac
+  // addSplitBookmarkFromTab, BrowserState+Bookmark.swift:138-207): one split
+  // bookmark, as AddSplit makes it, bound to that split, whose panes stay open
+  // as its own and get no mark. The binding is the last step and cannot fail.
+  // Nothing for a split that is not listed whole, or with a pane that has no
+  // address (Mac then saves the first pane alone) or is a record's own.
   bool MoveTabToBookmarks(const Where& where,
                           const std::vector<TabItem>& tabs,
                           int32_t tab,
                           const std::string& parent,
-                          const std::string& before);
+                          const std::string& before,
+                          const std::vector<TabSplit>& splits = {});
   // A tab group dropped in the section by its header (Mac
   // convertGroupToBookmarks, BrowserState.swift:9213-9335): a new closed folder
   // `title`, placed as MoveTabToBookmarks places a bookmark, with one bookmark
   // per tab of the group `group` in their order; each tab stays open as its
-  // bookmark's and the group is dissolved, right before the first mark. A step
+  // bookmark's and the group is dissolved, right before the first mark. One of
+  // `splits` in it is one split bookmark at its first pane's place, bound as by
+  // MoveTabToBookmarks (:9252-9265, :9316-9322), after the last mark. A step
   // that is refused takes the folder and the marks back; a group dissolved by
   // then stays so. Nothing is done for no such group, a member without an
-  // address (:9266-9272), a marked one or a pane of a split (Mac makes one
-  // bookmark of the split, :9252-9265), or a place that is not in the tree.
-  // True when the folder was made.
+  // address (:9266-9272) or a marked one, a split that is not listed whole in
+  // the group, or a place that is not in the tree. True when the folder was
+  // made.
   bool MoveGroupToBookmarks(const Where& where,
                             const std::vector<TabItem>& tabs,
                             const std::string& group,
                             const std::string& title,
                             const std::string& parent,
-                            const std::string& before);
+                            const std::string& before,
+                            const std::vector<TabSplit>& splits = {});
   // A row dropped in the pinned grid (Mac moveBookmarkOut(_:toPinnedTabs:),
   // BrowserState.swift:9503-9568): the bookmark becomes a pinned record of its
   // saved address and title before the unit of the record `before`, or last
@@ -336,6 +346,17 @@ class BookmarkActions {
   Bindings SplitsOf(int64_t instance) const;
 
  private:
+  // Whether the live `split` can become a bookmark's: every pane is listed and
+  // has an address, and neither a pane nor the split is a record's own.
+  bool CanTakeSplit(const Where& where,
+                    const std::vector<TabItem>& tabs,
+                    const TabSplit& split) const;
+  // Makes the live split `split` the open state of the split bookmark `guid`
+  // in this Browser, and saves that for the next start.
+  void BindSplit(const Where& where,
+                 const std::vector<TabItem>& tabs,
+                 const std::string& guid,
+                 const std::string& split);
   // Whether `parent` is a folder of the Space's tree, or "" for the top level,
   // and `before` a child of it, or "" for after its last one.
   bool HasPlace(const Where& where,

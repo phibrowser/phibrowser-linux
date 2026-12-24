@@ -110,16 +110,8 @@ export function useBookmarkDrag(
       const guid = row.getAttribute('data-guid') ?? '';
       startSidebarDrag(event.dataTransfer, { kind: 'bookmark', guid });
     };
-    // For now no split row and no tab group that holds a split (Mac makes one
-    // bookmark of the split, BookmarkSectionController.swift:172-184,
-    // BrowserState.swift:9252-9265).
-    const takes = (dragged: SidebarDrag) => {
-      const { pinned, tabs } = client.getState();
-      if (dragged.kind === 'pin') return isBookmarkable(pinned?.items, dragged.guid);
-      if (dragged.kind === 'group')
-        return !tabs?.items.some(({ group, split }) => group === dragged.id && split !== undefined);
-      return dragged.kind !== 'tab' || !dragged.split;
-    };
+    const takes = (dragged: SidebarDrag) =>
+      dragged.kind !== 'pin' || isBookmarkable(client.getState().pinned?.items, dragged.guid);
     const onOver = (event: DragEvent) => {
       const dragged = dragOf(event);
       if (!dragged || !event.dataTransfer) return;
@@ -153,13 +145,15 @@ export function useBookmarkDrag(
       const { kind, parent, before } = slot.current;
       const place = { parent, before_guid: before };
       // Mac: a tab, a tab group or a pinned tab dropped on a closed folder is its
-      // first row, a bookmark its last (BookmarkSectionController.swift:183,
-      // SidebarTabListViewController.swift:2884-2886, BookmarkModel.swift:909-918).
+      // first row, a bookmark or a split its last (BookmarkSectionController.swift:
+      // 180-183, SidebarTabListViewController.swift:2884-2886,
+      // BookmarkModel.swift:909-918, LocalStore+Bookmark.swift:2467-2470).
       const first = kind === 'into' && ({ first: true } as const);
       if (dragged.kind === 'bookmark') {
         client.send({ type: 'bm_move', guid: dragged.guid, ...place });
       } else if (dragged.kind === 'tab') {
-        client.send({ type: 'tab_bookmark', id: dragged.id, ...place, ...first });
+        const { id, split } = dragged;
+        client.send({ type: 'tab_bookmark', id, ...place, ...(!split && first) });
       } else if (dragged.kind === 'group') {
         client.send({ type: 'group_bookmark', guid: dragged.id, ...place, ...first });
       } else {

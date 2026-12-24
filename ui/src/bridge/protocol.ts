@@ -843,8 +843,9 @@ export interface TabSplitMessage {
 }
 /**
  * A tab row dropped in the pinned grid: `id` is to be pinned before the cell
- * of `before_guid`, or last when that is "". The page shows an empty slot
- * there until its next `pinned` slice.
+ * of `before_guid`, or last when that is "". A split row names its first pane
+ * and is pinned whole, as one cell. The page shows an empty slot there until its
+ * next `pinned` slice.
  */
 export interface TabPinMessage {
   readonly type: 'tab_pin';
@@ -869,7 +870,9 @@ export interface BmPinMessage {
  * `before_guid` or, when that is '', after its last one; `first` with an empty
  * `before_guid` puts it before all of them (a closed folder's rows are not
  * listed). The page keeps no preview: the client's next slices show the row,
- * with the tab as its own, and the tab list without it.
+ * with the tab as its own, and the tab list without it. A split row names its
+ * first pane: the split becomes one split bookmark, open, and the page sends no
+ * `first` for it (on Mac it goes last in a closed folder, a tab first).
  */
 export interface TabBookmarkMessage {
   readonly type: 'tab_bookmark';
@@ -880,9 +883,9 @@ export interface TabBookmarkMessage {
 }
 
 /**
- * A tab group dropped in the bookmark section by its header: the group `guid`,
- * with no split in it, becomes a closed folder there with one bookmark per tab,
- * its place as for `tab_bookmark`. No preview, as for a tab.
+ * A tab group dropped in the bookmark section by its header: the group `guid`
+ * becomes a closed folder there with one bookmark per tab and one split bookmark
+ * per split, its place as for `tab_bookmark`. No preview, as for a tab.
  */
 export interface GroupBookmarkMessage {
   readonly type: 'group_bookmark';

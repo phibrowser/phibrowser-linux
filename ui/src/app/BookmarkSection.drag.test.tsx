@@ -462,12 +462,14 @@ describe.each([
     expect(list.querySelectorAll('.bm-row')).toHaveLength(ROWS.length);
   });
 
-  // Not taken yet: Mac makes one bookmark of the split
-  // (BookmarkSectionController.swift:172-184).
+  // Mac makes one bookmark of the split, on a closed folder its last row
+  // (BookmarkSectionController.swift:180, LocalStore+Bookmark.swift:2467-2470),
+  // where a tab is the first (:183).
   it.each([
-    ['a row', 'A', 160],
-    ['a closed folder', 'C', 293],
-  ])('shows and sends nothing for a split row over %s', (_what, over, y) => {
+    ['between two rows', 'A', 160, { parent: '', before_guid: 'F' }],
+    ['before a row of an open folder', 'F1', 212, { parent: 'F', before_guid: 'F1' }],
+    ['last in a closed folder', 'C', 293, { parent: 'C', before_guid: '' }],
+  ])('drops a split row as one bookmark: %s', (_what, over, y, place) => {
     const { bridge, emit, layout, list, row, line, targets } = setup(ROWS, together);
     emit({
       tabs: {
@@ -483,13 +485,15 @@ describe.each([
     expect(listLine(list)).not.toBeNull();
     for (const type of ['dragEnter', 'dragOver'] as const) {
       expect(drag(type, row(over), y, data)).toBe(false);
-      expect([line(), targets(), listLine(list)]).toEqual([null, [], null]);
+      expect([line() !== null, targets()]).toEqual(over === 'C' ? [false, ['C']] : [true, []]);
+      expect(listLine(list)).toBeNull();
     }
     bridge.sent.length = 0;
     drag('drop', row(over), y, data);
     expect(sidebarDrag()).toBeNull();
     fireEvent.dragEnd(split, { dataTransfer: data });
-    expect(bridge.sent).toEqual([]);
+    expect(bridge.sent).toEqual([{ type: 'tab_bookmark', id: 2, ...place }]);
+    expect([line(), targets()]).toEqual([null, []]);
   });
 
   it.each([
@@ -518,8 +522,7 @@ describe.each([
 
   /*
    * A tab group by its header (Mac convertGroupToBookmarks,
-   * BrowserState.swift:9213-9335). For now none that holds a split, which Mac
-   * makes one bookmark of (:9252-9265).
+   * BrowserState.swift:9213-9335), a split in it too (:9252-9265).
    */
   describe.each([
     ['without a split', false],
@@ -530,7 +533,7 @@ describe.each([
       ['before a row of an open folder', 'F1', 212, { parent: 'F', before_guid: 'F1' }],
       ['first in a closed folder', 'C', 293, { parent: 'C', before_guid: '', first: true }],
       ['at the end of the top level', 'D', 345, { parent: '', before_guid: '' }],
-    ])('is dropped as one folder, or not at all: %s', (_what, over, y, place) => {
+    ])('is dropped as one folder: %s', (_what, over, y, place) => {
       const { bridge, emit, layout, list, row, line, targets } = setup(ROWS, together);
       const pane = split ? { group: 'g', split: 's' } : { group: 'g' };
       emit({
@@ -547,15 +550,13 @@ describe.each([
       for (const type of ['dragEnter', 'dragOver'] as const) {
         expect(drag(type, row(over), y, data)).toBe(false);
         const into = over === 'C';
-        expect([line() !== null, targets()]).toEqual(
-          split ? [false, []] : [!into, into ? ['C'] : []],
-        );
+        expect([line() !== null, targets()]).toEqual([!into, into ? ['C'] : []]);
         expect(listLine(list)).toBeNull();
       }
       bridge.sent.length = 0;
       drag('drop', row(over), y, data);
       fireEvent.dragEnd(header, { dataTransfer: data });
-      expect(bridge.sent).toEqual(split ? [] : [{ type: 'group_bookmark', guid: 'g', ...place }]);
+      expect(bridge.sent).toEqual([{ type: 'group_bookmark', guid: 'g', ...place }]);
       expect([line(), targets()]).toEqual([null, []]);
       expect(sidebarDrag()).toBeNull();
     });
