@@ -392,11 +392,6 @@ export function HistoryList({ model, state, jump, onMenu, claimFocus, menuKey }:
       tabIndex={0}
       onScroll={measure}
       onKeyDown={onKeyDown}
-      onFocus={(event) => {
-        // The list itself takes the keyboard, not a pressed row inside it.
-        if (event.target !== event.currentTarget) return;
-        if (!focused && items[0]) setFocusedKey(items[0].key);
-      }}
     >
       {pinnedDay && (
         <div className="row pinned" role="presentation" aria-hidden="true">

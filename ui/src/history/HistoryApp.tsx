@@ -1,7 +1,14 @@
 // Copyright 2026 Phinomenon Inc.
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { formatDate } from '../shared/i18n/format';
 import type { HistoryVisit } from '../bridge/history-protocol';
 import { ArchiveList, type ArchiveMenuRequest } from './ArchiveList';
@@ -25,6 +32,7 @@ import {
   type HistoryFilter,
 } from './dates';
 import { HistoryIcon, HistoryIconSource } from './HistoryIcon';
+import { GlobeIcon } from '../app/icons';
 import type { HistoryIcons } from './icons';
 import { HistoryList, type RowMenuRequest } from './HistoryList';
 import { canMutate, historyUrlIsSafe, type HistoryModel, type HistoryState } from './model';
@@ -141,7 +149,7 @@ function SearchField({
         <span className="search-icon" aria-hidden="true" />
         {host !== '' && (
           <span className="token">
-            <span className="globe small" aria-hidden="true" />
+            <GlobeIcon size={12} className="globe small" />
             <span className="token-host">{host}</span>
             <button
               type="button"
@@ -207,7 +215,7 @@ function SearchField({
           }}
           onClick={accept}
         >
-          <span className="globe" aria-hidden="true" />
+          <GlobeIcon size={16} className="globe" />
           <span className="suggestion-text">
             <span>{t('history.menu.showOnlyHost', offered)}</span>
             <span className="suggestion-detail">{t('history.search.exactDomainHint')}</span>
@@ -240,6 +248,15 @@ function Menu({
   readonly onClose: () => void;
 }) {
   const menu = useRef<HTMLDivElement>(null);
+  // A page menu cannot leave the page as an AppKit menu does not leave the
+  // screen: after layout it is shifted to stay AROUND_MARGIN inside the window.
+  useLayoutEffect(() => {
+    const element = menu.current;
+    if (!element) return;
+    const box = element.getBoundingClientRect();
+    element.style.left = `${String(keepInside(at.x, box.width, window.innerWidth))}px`;
+    element.style.top = `${String(keepInside(at.y, box.height, window.innerHeight))}px`;
+  }, [at.x, at.y]);
   useEffect(() => {
     menu.current?.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus();
   }, []);
@@ -304,18 +321,21 @@ const AROUND_WIDTH = 360;
 const AROUND_HEIGHT = 420;
 const AROUND_MARGIN = 8;
 
+/** `value` moved so that a box of `size` stays AROUND_MARGIN inside an `edge`. */
+function keepInside(value: number, size: number, edge: number): number {
+  return Math.max(AROUND_MARGIN, Math.min(value, edge - size - AROUND_MARGIN));
+}
+
 /**
  * Where the popover goes: right of the pressed point, else left of it, level
  * with the pressed row, and inside the window (Mac's popover,
  * HistoryListView.swift:645-659).
  */
 function aroundPlace(at: { readonly x: number; readonly y: number }) {
-  const within = (value: number, size: number, edge: number) =>
-    Math.max(AROUND_MARGIN, Math.min(value, edge - size - AROUND_MARGIN));
   const fits = at.x + AROUND_WIDTH <= window.innerWidth - AROUND_MARGIN;
   return {
-    left: within(fits ? at.x : at.x - AROUND_WIDTH, AROUND_WIDTH, window.innerWidth),
-    top: within(at.y - AROUND_HEIGHT / 2, AROUND_HEIGHT, window.innerHeight),
+    left: keepInside(fits ? at.x : at.x - AROUND_WIDTH, AROUND_WIDTH, window.innerWidth),
+    top: keepInside(at.y - AROUND_HEIGHT / 2, AROUND_HEIGHT, window.innerHeight),
   };
 }
 
@@ -767,7 +787,9 @@ export function HistoryApp({
       const plainCtrl = event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
       if (event.key === 'f' && plainCtrl) {
         event.preventDefault();
-        setSearchFocus((count) => count + 1);
+        // Mac's popover is its own window: Find does not reach the page behind it
+        // (NativeHistoryView.swift:1276-1281).
+        if (popup?.kind !== 'around') setSearchFocus((count) => count + 1);
       } else if (event.key === 'a' && plainCtrl) {
         if (document.activeElement instanceof HTMLInputElement) return;
         event.preventDefault();

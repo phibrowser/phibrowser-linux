@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
 import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { GlobeIcon } from '../app/icons';
 import { PhiDefaultIcon } from '../app/PhiDefaultIcon';
 import { usesPhiDefaultIcon } from '../app/phi-default-icon';
 import type { HistoryIcons, IconSource } from './icons';
@@ -46,7 +47,7 @@ function FaviconOverGlobe({ url, panel, epoch }: { url: string } & IconSource) {
   }
   return (
     <>
-      {answer === 'loaded' ? null : <span className="globe" aria-hidden="true" />}
+      {answer === 'loaded' ? null : <GlobeIcon size={16} className="globe" />}
       <img
         src={historyIconSrc(panel, asked, url)}
         alt=""
@@ -71,7 +72,7 @@ function IconContent({ url }: { readonly url: string }) {
   const source = useContext(IconContext);
   // Mac FaviconDataProvider.swift:155-160 (rule FaviconProvider.swift:40-54).
   if (usesPhiDefaultIcon(url)) return <PhiDefaultIcon size={16} />;
-  if (source.panel === 0 || url === '') return <span className="globe" aria-hidden="true" />;
+  if (source.panel === 0 || url === '') return <GlobeIcon size={16} className="globe" />;
   return <FaviconOverGlobe key={`${String(source.panel)} ${url}`} url={url} {...source} />;
 }
 

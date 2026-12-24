@@ -408,9 +408,7 @@ button {
   width: 16px;
   height: 16px;
   margin-right: 2px;
-  border: 1.5px solid var(--secondary);
-  border-radius: 50%;
-  box-sizing: border-box;
+  color: var(--secondary);
 }
 
 .globe.small {

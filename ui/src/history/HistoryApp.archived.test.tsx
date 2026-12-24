@@ -148,6 +148,8 @@ describe('the Archived Tabs sub-page', () => {
     // Mac's split tile (HistoryListView.swift:1026-1027), a pane each.
     expect(three.querySelectorAll('.split-tile .pane')).toHaveLength(3);
     expect(three.querySelectorAll('.split-tile .pane .globe')).toHaveLength(3);
+    expect(three.querySelector('.split-tile .pane .globe ellipse')).not.toBeNull();
+    expect(one.querySelector('svg.globe ellipse')).not.toBeNull();
   });
 
   it('puts the rows under a header per local day of the archive time, with no hour headers', () => {
@@ -331,6 +333,22 @@ function replyDeleted(bridge: Bridge, deleted: string[], alreadyGone: string[] =
 const ABC = () => [archive('a', ['Alpha']), archive('b', ['Beta'], 1), archive('c', ['Gamma'], 2)];
 
 describe('selecting archived tabs', () => {
+  it('highlights no record until one is chosen, and the Down key chooses the first', () => {
+    openArchived([archive('a', ['Alpha']), archive('b', ['Beta'])]);
+    const list = archivedList();
+    act(() => {
+      list.focus();
+    });
+    expect(list.getAttribute('aria-activedescendant')).toBeNull();
+    expect(
+      within(list)
+        .getAllByRole('option')
+        .filter((option) => option.getAttribute('aria-selected') === 'true'),
+    ).toHaveLength(0);
+    fireEvent.keyDown(list, { key: 'ArrowDown' });
+    expect(row('Alpha').getAttribute('aria-selected')).toBe('true');
+  });
+
   it('selects one by a click, extends with Shift and toggles with Ctrl', () => {
     openArchived(ABC());
     press(row('Alpha'));

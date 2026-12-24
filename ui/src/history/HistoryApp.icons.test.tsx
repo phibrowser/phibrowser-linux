@@ -167,6 +167,24 @@ describe('the History page row icons', () => {
     expect(field.querySelector('img')).toBeNull();
   });
 
+  it('draws the globe with its meridian, in rows, tokens, suggestions and split panes', () => {
+    const bridge = open();
+    replyVisits(bridge, [visit('a')]);
+    const drawn = (root: ParentNode) =>
+      [...root.querySelectorAll('.globe')].every(
+        (globe) => globe.tagName.toLowerCase() === 'svg' && globe.querySelector('ellipse') !== null,
+      ) && root.querySelectorAll('.globe').length > 0;
+    expect(drawn(screen.getByRole('option', { name: 'Page a' }))).toBe(true);
+    const field = screen.getByRole('searchbox', { name: 'Search History' });
+    act(() => {
+      field.focus();
+    });
+    fireEvent.change(field, { target: { value: 'example.com' } });
+    expect(drawn(screen.getByRole('button', { name: /Show Only example\.com/u }))).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /Show Only example\.com/u }));
+    expect(drawn(field.parentElement!.querySelector('.token')!)).toBe(true);
+  });
+
   it('shows an archived tab its icon and a split its tile, each image lazy', () => {
     const bridge = open('archived');
     replyVisits(bridge, []);

@@ -85,6 +85,11 @@ function openWith(visits: HistoryVisit[], nextCursor = '') {
 }
 
 const list = () => screen.getByRole('listbox');
+const highlighted = () =>
+  screen
+    .getAllByRole('option')
+    .filter((option) => option.getAttribute('aria-selected') === 'true')
+    .map((option) => option.querySelector('.title')?.textContent);
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -121,11 +126,41 @@ describe('the History page', () => {
   it('gives the keyboard to the list when its first rows show', () => {
     openWith([visit('a'), visit('b', 1)]);
     expect(document.activeElement).toBe(list());
+    // No row is highlighted until one is chosen (Mac HistoryListView.swift:291-296, :456-460).
+    expect(list().getAttribute('aria-activedescendant')).toBeNull();
+    expect(highlighted()).toEqual([]);
+    fireEvent.keyDown(list(), { key: 'ArrowDown' });
+    expect(list().getAttribute('aria-activedescendant')).toBe('row-a');
+    expect(highlighted()).toEqual(['Page a']);
     fireEvent.keyDown(list(), { key: 'ArrowDown' });
     expect(list().getAttribute('aria-activedescendant')).toBe('row-b');
-    expect(screen.getByRole('option', { name: 'Page b' }).getAttribute('aria-selected')).toBe(
-      'true',
-    );
+  });
+
+  it('highlights no row when the list is focused again, and keeps a row chosen earlier', () => {
+    openWith([visit('a'), visit('b', 1)]);
+    const field = screen.getByRole('searchbox', { name: 'Search History' });
+    act(() => {
+      field.focus();
+    });
+    act(() => {
+      list().focus();
+    });
+    expect(highlighted()).toEqual([]);
+    expect(list().getAttribute('aria-activedescendant')).toBeNull();
+    // Enter, Delete and the menu key do nothing before a row is chosen.
+    fireEvent.keyDown(list(), { key: 'Enter' });
+    fireEvent.keyDown(list(), { key: 'Delete' });
+    fireEvent.keyDown(list(), { key: 'F10', shiftKey: true });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    press(screen.getByRole('option', { name: 'Page b' }));
+    act(() => {
+      field.focus();
+    });
+    act(() => {
+      list().focus();
+    });
+    expect(highlighted()).toEqual(['Page b']);
   });
 
   it('leaves the keyboard in the search field when the user is typing', () => {
@@ -274,6 +309,8 @@ describe('the History page', () => {
     act(() => {
       list().focus();
     });
+    // Nothing is chosen on focus: the first Down key chooses the first row.
+    fireEvent.keyDown(list(), { key: 'ArrowDown' });
     fireEvent.keyDown(list(), { key: 'ArrowRight' });
     expect(queryOf(last(bridge)).kind).toBe('groupVisits');
     expect(screen.getByRole('button', { name: 'Collapse 3 visits' })).toBeTruthy();
@@ -424,6 +461,66 @@ describe('the History page', () => {
     openWith([visit('a')]);
     fireEvent.keyDown(document, { key: 'f', ctrlKey: true });
     expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Search History' }));
+  });
+
+  it('leaves the keyboard in Visits Around This on Ctrl+F, and stops any other find', () => {
+    openAround();
+    act(() => {
+      aroundList().focus();
+    });
+    expect(document.activeElement).toBe(aroundList());
+    // Mac's popover is a window of its own: Cmd+F does nothing to the page behind it
+    // (NativeHistoryView.swift:1276-1281).
+    expect(fireEvent.keyDown(aroundList(), { key: 'f', ctrlKey: true })).toBe(false);
+    expect(document.activeElement).toBe(aroundList());
+    fireEvent.keyDown(aroundList(), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.keyDown(document, { key: 'f', ctrlKey: true });
+    expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Search History' }));
+  });
+});
+
+describe('a menu of the History page', () => {
+  /** A menu 200 x 150 px, as the layout would give it. */
+  function sizeMenus() {
+    return vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const menu = this.classList.contains('menu');
+      const left = menu ? Number.parseFloat(this.style.left) : 0;
+      const top = menu ? Number.parseFloat(this.style.top) : 0;
+      const width = menu ? 200 : 0;
+      const height = menu ? 150 : 0;
+      return new DOMRect(left, top, width, height);
+    });
+  }
+  const menuBox = () => {
+    const menu = screen.getByRole('menu');
+    return { left: Number.parseFloat(menu.style.left), top: Number.parseFloat(menu.style.top) };
+  };
+
+  it('stays inside the page when the press was near the bottom or right edge', () => {
+    openWith([visit('a'), visit('b', 1)]);
+    const spy = sizeMenus();
+    fireEvent.contextMenu(row('Page a'), {
+      clientX: window.innerWidth - 10,
+      clientY: window.innerHeight - 10,
+    });
+    // 8 px inside the window on each side (the popover's own margin).
+    expect(menuBox()).toEqual({
+      left: window.innerWidth - 200 - 8,
+      top: window.innerHeight - 150 - 8,
+    });
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    spy.mockRestore();
+  });
+
+  it('stays at the pressed point when it fits', () => {
+    openWith([visit('a'), visit('b', 1)]);
+    const spy = sizeMenus();
+    fireEvent.contextMenu(row('Page a'), { clientX: 120, clientY: 90 });
+    expect(menuBox()).toEqual({ left: 120, top: 90 });
+    spy.mockRestore();
   });
 });
 

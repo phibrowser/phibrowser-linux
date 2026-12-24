@@ -193,12 +193,6 @@ export function ArchiveList({
       tabIndex={0}
       onScroll={nearEnd}
       onKeyDown={onKeyDown}
-      onFocus={(event) => {
-        // The list itself takes the keyboard, not a pressed row inside it.
-        if (event.target !== event.currentTarget) return;
-        const first = state.archives[0];
-        if (!focused && first) setFocusedId(first.id);
-      }}
     >
       {rows}
       {(state.pageError !== null || state.loadingMore || state.hasMore) && (
