@@ -1168,14 +1168,23 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
     // The head row's Search Tabs button (Balanced).
     TabSearchButton search_tabs_button;
   };
-  // A tab's move to a Space whose Browser did not exist yet: it waits for the
+  // What Move to Space takes along: one tab, or every pane of a split in slot
+  // order with its layout and shares (Mac SpaceMoveTabUnit), as they were when
+  // the row was chosen.
+  struct MovedTabs {
+    int32_t pressed = 0;  // The tab whose menu it was.
+    std::vector<int32_t> tabs;
+    std::vector<PageToOpen> pages;  // One for each of `tabs`.
+    bool horizontal = false;        // The rest is a split's alone.
+    std::vector<double> fractions;
+  };
+  // A move to a Space whose Browser did not exist yet: it waits for the
   // Browser (Mac moveTab runs when the target controller is registered).
   struct PendingMove {
     phi_framework::ShellId shell;
     std::string space;
-    int64_t source;  // The Browser the tab is in.
-    int32_t tab;
-    std::string url;
+    int64_t source;  // The Browser the tabs are in.
+    MovedTabs moved;
     bool same_profile;
   };
   // A page that opens in a Space's Browser once it is there: a settings
@@ -1210,6 +1219,13 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
     phi_framework::ShellId shell;
     int64_t instance;
     WaitingPage page;
+  };
+  // The tab a moved split is shown by, activated again from a task
+  // (RunPendingMoves).
+  struct PostedActivation {
+    LinuxShellController* controller;
+    int64_t instance;
+    int32_t tab;
   };
   // A requested Browser not announced yet.
   struct PendingBrowser {
@@ -1739,11 +1755,23 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   void MoveTabToSpace(phi_framework::ShellId shell,
                       int32_t tab,
                       const std::string& target);
-  bool MoveTabNow(int64_t source,
-                  int32_t tab,
-                  const std::string& url,
-                  bool same_profile,
-                  int64_t destination);
+  // The split `item` is a pane of in the strip as it is now, else the tab
+  // alone; nullopt for a split that cannot be read or has a pane outside the
+  // normal list.
+  std::optional<MovedTabs> TabsToMove(const Window& window,
+                                      const TabItem& item);
+  // The tab that is active in `destination` after the move, 0 when the tabs
+  // did not go.
+  int32_t MoveTabsNow(int64_t source,
+                      const MovedTabs& moved,
+                      bool same_profile,
+                      int64_t destination);
+  // A split's half of it: within the profile the split itself, else its pages
+  // again as one split and the source panes closed.
+  int32_t MoveSplitNow(int64_t source, int32_t pressed, int64_t destination);
+  int32_t ReopenSplit(int64_t source,
+                      const MovedTabs& moved,
+                      int64_t destination);
   // The Space of `profile_id` a settings page of that profile opens in from
   // `window`: the one it shows, else the one of the profile it showed last,
   // else the first in the strip's order. "" when no Space uses the profile.
@@ -1753,6 +1781,7 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // has no tab yet while it is being announced, and its first tab would
   // cover one opened then.
   static void RunPageTask(void* context);
+  static void RunActivationTask(void* context);
   // Switches `shell` to `space` and opens `page` in that Space's Browser:
   // at once, or from a task once the Browser asked for or the parked window
   // being rebuilt is there.

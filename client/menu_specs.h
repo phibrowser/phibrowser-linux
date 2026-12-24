@@ -237,9 +237,11 @@ MenuSpec BuildTabMenu(const std::vector<TabItem>& tabs,
 // Right (Up / Down when stacked; three or four panes, each grey when the
 // window's active tab is no pane of `split` or is at that end), Convert to
 // the other layout, Remove from Split, Close Split | the group rows of the
-// tab's menu | Close, Close Other Tabs, Close Tabs Above, Close Tabs Below. The
-// group and close rows are the tab menu's own, for `tab_id` in `normal` with
-// `groups`; a pane that `normal` has not keeps Close alone. Unless every pane
+// tab's menu | Move to Space (Mac :1016-1048: `other_spaces`, when there are
+// any and `normal` has every pane) | Close, Close Other Tabs, Close Tabs Above,
+// Close Tabs Below. The group and close rows are the tab menu's own, for
+// `tab_id` in `normal` with `groups`; a pane that `normal` has not keeps Close
+// alone. Unless every pane
 // has an address, Duplicate and Copy Link of `tab_id` stand in for the first
 // rows (:116-127). `tabs` are every tab of the Browser (a pane need not be in
 // the normal list). An empty menu when `tab_id` is not in `tabs`.
@@ -251,7 +253,8 @@ MenuSpec BuildSplitMenu(const TabSplit& split,
                         int y,
                         const std::vector<TabGroup>& groups = {},
                         const std::vector<BookmarkNode>& bookmarks = {},
-                        const KeyTextFn& key_text = {});
+                        const KeyTextFn& key_text = {},
+                        const std::vector<SpaceInfo>& other_spaces = {});
 
 // The slot of `split`'s focused pane: the active tab of `tabs` when it is a
 // pane of `split` (Mac Tab+Sidebar.swift:226-228); split.tabs.size() when

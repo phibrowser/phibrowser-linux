@@ -34,8 +34,8 @@ struct FaviconBitmap {
   }
 };
 
-// A page OpenBackgroundTabs opens: its address and the title its tab shows
-// until it loads.
+// A page OpenBackgroundTabs or OpenBackgroundSplit opens: its address and the
+// title its tab shows until it loads.
 struct PageToOpen {
   std::string url;
   std::string title;
@@ -80,8 +80,11 @@ class TabBackend {
   virtual void NavigateActiveTabBypassingRouting(int64_t window,
                                                  const std::string& url) = 0;
   // Moves the tab, WebContents intact, into the strip of `destination` where
-  // it becomes the active tab (MoveTabToWindowById). False for an unknown
-  // window or tab, another profile, or when it would empty the source.
+  // it becomes the active tab (MoveTabToWindowById). A pane of a split takes
+  // the whole split along, still split and with the focus only where it had
+  // it; a split that is all of its group must leave the group first. False for
+  // an unknown window or tab, another profile, or when it would empty the
+  // source.
   virtual bool MoveTabToWindow(int64_t window,
                                int32_t tab,
                                int64_t destination) = 0;
@@ -123,6 +126,15 @@ class TabBackend {
       int64_t window,
       const std::vector<PageToOpen>& pages,
       int32_t before_tab) = 0;
+  // Opens `pages` (two to four, in slot order) at the end of the strip as one
+  // split, stacked (`horizontal`) or side by side, each pane with its share of
+  // `fractions`, moving no focus: one RestoreTabs batch (Mac openCopies,
+  // BrowserState.swift:7589-7630). The answer is OpenBackgroundTabs' own.
+  virtual std::vector<int32_t> OpenBackgroundSplit(
+      int64_t window,
+      const std::vector<PageToOpen>& pages,
+      bool horizontal,
+      const std::vector<double>& fractions) = 0;
   // Moves the tab to the end of the strip, ungrouped (MoveTabBefore with
   // anchor 0, which the ABI defines as the end; Mac insertIntoNormalTabOrder
   // at the end, BrowserState.swift:6531-6533).

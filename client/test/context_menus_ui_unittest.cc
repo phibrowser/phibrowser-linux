@@ -167,6 +167,30 @@ TEST_F(ContextMenusUiTest, ATabMenuOfAWindowShowingNoPinsStillOffersMove) {
   EXPECT_TRUE(Lists("open_as_split"));  // Split view, as the other rows.
 }
 
+// Mac Tab+Sidebar.swift:429-433 asks the same of a split as of a tab.
+TEST_F(ContextMenusUiTest, ASplitsMenuOffersTheOtherSpaces) {
+  TabSplit split;
+  split.id = "s7";
+  split.tabs = {2, 3};
+  host_.splits[kShell] = {split};
+  host_.raw_tabs[kShell] = host_.normal_tabs[kShell];
+  menus_.OpenTabMenu(kShell, 3, 30, 40);
+  EXPECT_TRUE(Lists("close_split"));
+  EXPECT_TRUE(Lists("move:s3"));
+  EXPECT_TRUE(Lists("move:default-space"));
+  EXPECT_FALSE(Lists("move:s2"));  // The window's own Space.
+  Choose("move:s3");
+  const MenuCommand command = Ran();
+  EXPECT_EQ(command.kind, Kind::kMoveTabToSpace);
+  EXPECT_EQ(command.tab, 3);
+  EXPECT_EQ(command.space, "s3");
+
+  host_.keeps_no_data.insert(kShell);  // Off the record.
+  menus_.OpenTabMenu(kShell, 3, 30, 40);
+  EXPECT_TRUE(Lists("close_split"));
+  EXPECT_FALSE(Lists("move:s3"));
+}
+
 // The Layout Mode rows run the commands the "..." rows run, once, and
 // the host's mode is the tick.
 TEST_F(ContextMenusUiTest, TheLayoutRowsRunTheSetLayoutCommands) {
@@ -359,8 +383,10 @@ TEST_F(ContextMenusSplitTest, ATabOfASplitHasTheSplitsMenu) {
     EXPECT_TRUE(Lists(id)) << id;
     EXPECT_TRUE(Enabled(id)) << id;
   }
-  // Mac's group block and closes (Tab+Sidebar.swift:408-415, :451-474).
-  for (const char* id : {"new_tab_group", "close_others", "close_below"}) {
+  // Mac's group block, Move to Space and closes (Tab+Sidebar.swift:408-415,
+  // :429-433, :451-474).
+  for (const char* id : {"new_tab_group", "move_to_space", "move:s3",
+                         "close_others", "close_below"}) {
     EXPECT_TRUE(Lists(id)) << id;
     EXPECT_TRUE(Enabled(id)) << id;
   }
@@ -369,7 +395,7 @@ TEST_F(ContextMenusSplitTest, ATabOfASplitHasTheSplitsMenu) {
   EXPECT_FALSE(Enabled("close_above"));
   for (const char* id :
        {"pin", "duplicate", "copy_link", "add_bookmark", "add_to_folder",
-        "open_as_split", "split_with_current", "move_to_space", "move:s3"}) {
+        "open_as_split", "split_with_current"}) {
     EXPECT_FALSE(Lists(id)) << id;
   }
 }

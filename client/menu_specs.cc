@@ -538,6 +538,31 @@ SplitRoute RouteSplitWithCurrent(const std::vector<TabItem>& normal_tabs,
   return route;
 }
 
+namespace {
+
+// "Move to Space" with a row for each Space, by icon and name, and the
+// separator after it; nothing without a Space (Mac Tab+Sidebar.swift:429-433,
+// :1026-1048: the same rows for a tab and for a split).
+void AppendMoveToSpace(const std::vector<SpaceInfo>& other_spaces,
+                       std::vector<MenuItem>* items) {
+  if (other_spaces.empty()) {
+    return;
+  }
+  MenuItem move = Item(menu_id::kMoveToSpace,
+                       i18n::T("sidebar.tabContextMenu.moveToSpaceSubmenu"));
+  for (const SpaceInfo& space : other_spaces) {
+    MenuItem target;
+    target.id = std::string(menu_id::kMovePrefix) + space.id;
+    target.label = space.name;
+    target.icon = space.icon;
+    move.submenu.push_back(std::move(target));
+  }
+  items->push_back(std::move(move));
+  items->push_back(Separator());
+}
+
+}  // namespace
+
 MenuSpec BuildTabMenu(const std::vector<TabItem>& tabs,
                       int32_t tab_id,
                       const std::vector<SpaceInfo>& other_spaces,
@@ -582,19 +607,7 @@ MenuSpec BuildTabMenu(const std::vector<TabItem>& tabs,
   menu.items.push_back(Separator());
   AppendGroupRows(tabs, at, groups, &menu.items);
   menu.items.push_back(Separator());
-  if (!other_spaces.empty()) {
-    MenuItem move = Item(menu_id::kMoveToSpace,
-                         i18n::T("sidebar.tabContextMenu.moveToSpaceSubmenu"));
-    for (const SpaceInfo& space : other_spaces) {
-      MenuItem target;
-      target.id = std::string(menu_id::kMovePrefix) + space.id;
-      target.label = space.name;
-      target.icon = space.icon;
-      move.submenu.push_back(std::move(target));
-    }
-    menu.items.push_back(std::move(move));
-    menu.items.push_back(Separator());
-  }
+  AppendMoveToSpace(other_spaces, &menu.items);
   AppendCloseRows(tabs, tab_id, &menu.items);
   return menu;
 }
@@ -639,7 +652,8 @@ MenuSpec BuildSplitMenu(const TabSplit& split,
                         int y,
                         const std::vector<TabGroup>& groups,
                         const std::vector<BookmarkNode>& bookmarks,
-                        const KeyTextFn& key_text) {
+                        const KeyTextFn& key_text,
+                        const std::vector<SpaceInfo>& other_spaces) {
   MenuSpec menu;
   menu.x = x;
   menu.y = y;
@@ -721,6 +735,13 @@ MenuSpec BuildSplitMenu(const TabSplit& split,
   }
   AppendGroupRows(normal, listed, groups, &menu.items);
   menu.items.push_back(Separator());
+  // Not with a pane that is a pinned record's or a bookmark's tab (Mac :1017,
+  // :1020-1022): the move would strand its record.
+  if (std::ranges::all_of(split.tabs, [&normal](int32_t pane) {
+        return IndexOf(normal, pane) != normal.size();
+      })) {
+    AppendMoveToSpace(other_spaces, &menu.items);
+  }
   AppendCloseRows(normal, tab_id, &menu.items);
   return menu;
 }

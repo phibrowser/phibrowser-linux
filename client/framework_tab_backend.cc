@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "base/values.h"
@@ -133,12 +134,21 @@ int32_t FrameworkTabBackend::OpenBackgroundTab(int64_t window,
   return RestoredTabId(text, "k").value_or(0);
 }
 
+namespace {
+
+// The key of page `i` in a RestoreTabs batch.
+std::string BatchKey(size_t i) {
+  return "h" + std::to_string(i);
+}
+
+}  // namespace
+
 std::string BackgroundTabsOrderJson(const std::vector<PageToOpen>& pages,
                                     int32_t before_tab) {
   base::ListValue order;
   for (size_t i = 0; i < pages.size(); ++i) {
     order.Append(base::DictValue()
-                     .Set("key", "h" + std::to_string(i))
+                     .Set("key", BatchKey(i))
                      .Set("url", pages[i].url)
                      .Set("title", pages[i].title));
   }
@@ -151,7 +161,7 @@ std::string BackgroundTabsOrderJson(const std::vector<PageToOpen>& pages,
 std::vector<int32_t> BackgroundTabIds(std::string_view answer, size_t count) {
   std::vector<int32_t> ids;
   for (size_t i = 0; i < count; ++i) {
-    ids.push_back(RestoredTabId(answer, "h" + std::to_string(i)).value_or(0));
+    ids.push_back(RestoredTabId(answer, BatchKey(i)).value_or(0));
   }
   return ids;
 }
@@ -165,6 +175,40 @@ std::vector<int32_t> FrameworkTabBackend::OpenBackgroundTabs(
   }
   const char* answer = framework_->RestoreTabs(
       window, BackgroundTabsOrderJson(pages, before_tab).c_str(), "[]", "[]");
+  // The framework's scratch, read now.
+  return BackgroundTabIds(answer ? answer : "", pages.size());
+}
+
+std::string BackgroundSplitJson(size_t count,
+                                bool horizontal,
+                                const std::vector<double>& fractions) {
+  base::ListValue keys;
+  for (size_t i = 0; i < count; ++i) {
+    keys.Append(BatchKey(i));
+  }
+  base::ListValue shares;
+  for (const double fraction : fractions) {
+    shares.Append(fraction);
+  }
+  base::ListValue splits;
+  splits.Append(base::DictValue()
+                    .Set("keys", std::move(keys))
+                    .Set("layout", horizontal ? "horizontal" : "vertical")
+                    .Set("fractions", std::move(shares)));
+  return WriteJson(splits);
+}
+
+std::vector<int32_t> FrameworkTabBackend::OpenBackgroundSplit(
+    int64_t window,
+    const std::vector<PageToOpen>& pages,
+    bool horizontal,
+    const std::vector<double>& fractions) {
+  if (!framework_) {
+    return std::vector<int32_t>(pages.size(), 0);
+  }
+  const char* answer = framework_->RestoreTabs(
+      window, BackgroundTabsOrderJson(pages, 0).c_str(), "[]",
+      BackgroundSplitJson(pages.size(), horizontal, fractions).c_str());
   // The framework's scratch, read now.
   return BackgroundTabIds(answer ? answer : "", pages.size());
 }

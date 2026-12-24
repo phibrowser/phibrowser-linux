@@ -93,6 +93,9 @@ TEST(FrameworkTabBackendTest, WithoutAFrameworkEveryCallFails) {
   EXPECT_EQ(std::vector<int32_t>({0, 0}),
             backend.OpenBackgroundTabs(
                 1, {{"http://a/", "A"}, {"http://b/", ""}}, 0));
+  EXPECT_EQ(std::vector<int32_t>({0, 0}),
+            backend.OpenBackgroundSplit(
+                1, {{"http://a/", "A"}, {"http://b/", ""}}, true, {0.3, 0.7}));
 }
 
 // One RestoreTabs batch for several pages (Mac BrowserState.swift:6711-6719):
@@ -122,6 +125,18 @@ TEST(BackgroundTabIdsTest, EachPagesTabOrZero) {
   EXPECT_EQ(BackgroundTabIds("{}", 2), (std::vector<int32_t>{0, 0}));
   EXPECT_EQ(BackgroundTabIds("", 2), (std::vector<int32_t>{0, 0}));
   EXPECT_EQ(BackgroundTabIds(R"({"h0":"x"})", 1), (std::vector<int32_t>{0}));
+}
+
+// The split of a batch: the keys of BackgroundTabsOrderJson in pane order, the
+// layout by the framework's name and one share for each pane
+// (phi_framework_api.h, RestoreTabs).
+TEST(BackgroundSplitJsonTest, KeysInPaneOrderLayoutAndShares) {
+  EXPECT_TRUE(JsonEq(
+      R"([{"keys":["h0","h1"],"layout":"horizontal","fractions":[0.25,0.75]}])",
+      BackgroundSplitJson(2, true, {0.25, 0.75})));
+  EXPECT_TRUE(JsonEq(R"([{"keys":["h0","h1","h2"],"layout":"vertical",)"
+                     R"("fractions":[0.5,0.25,0.25]}])",
+                     BackgroundSplitJson(3, false, {0.5, 0.25, 0.25})));
 }
 
 std::vector<TabSplit> TwoSplits() {

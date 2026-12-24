@@ -1111,6 +1111,231 @@ TEST_F(MenusTest, ARefusedMoveOfAVisitedSpaceLeavesTheWindowWhereItIs) {
   EXPECT_EQ(host_.presented_instance(shell), 100);
 }
 
+// --- Move to Space on a split -----------------------------------------------
+//
+// Mac Tab+Sidebar.swift:1051-1064: a live split hands all its panes over and
+// they move as one unit. The framework's move of one pane takes its whole
+// split along (tab_strip_model.cc DetachTabsAndCollectionsForInsertion).
+
+class MoveSplitTest : public SplitRowsTest {
+ protected:
+  // default-space shows Browser 100 with `tabs`; s2 was visited as Browser
+  // 200.
+  ShellId StartVisited(const TabsSnapshot& tabs) {
+    tabs_.windows[100] = tabs;
+    const ShellId shell = Start();
+    Visit(shell, "s2", 200);
+    Page(shell, R"({"v":1,"type":"space_select","space_id":"default-space"})");
+    tabs_.calls.clear();
+    return shell;
+  }
+  // The split is all of the group g1.
+  static TabsSnapshot GroupedSplit() {
+    TabsSnapshot tabs = Split();
+    TabGroup group;
+    group.id = "g1";
+    tabs.groups = {group};
+    tabs.items[1].group_id = "g1";
+    tabs.items[2].group_id = "g1";
+    return tabs;
+  }
+  void MoveTo(ShellId shell, int tab, const char* row) {
+    RightClickTab(shell, tab);
+    Choose(shell, row);
+  }
+  // The calls that move, open, close or activate a tab or change a group.
+  std::vector<std::string> Moves() const {
+    std::vector<std::string> calls;
+    for (const std::string& call : tabs_.calls) {
+      for (const char* verb : {"move ", "activate ", "open ", "close ",
+                               "group_remove ", "background"}) {
+        if (call.rfind(verb, 0) == 0) {
+          calls.push_back(call);
+        }
+      }
+    }
+    return calls;
+  }
+};
+
+// Mac tabs_proxy.cc:3436-3453: the first pane is the active tab there.
+TEST_F(MoveSplitTest, TheWholeSplitGoesByItsFirstPaneWhichIsActiveThere) {
+  const ShellId shell = StartVisited(Split(false, /*active=*/2));
+  MoveTo(shell, 2, "move:s2");
+  EXPECT_EQ(Moves(),
+            (std::vector<std::string>{"move 100 2 200", "activate 200 2"}));
+  EXPECT_NE(LastPage(shell, "\"current\":\"s2\""), "");
+  EXPECT_EQ(host_.presented_instance(shell), 200);
+}
+
+TEST_F(MoveSplitTest, TheMenuOfTheSecondPaneMovesTheSameSplit) {
+  const ShellId shell = StartVisited(Split(false, /*active=*/1));
+  MoveTo(shell, 3, "move:s2");
+  EXPECT_EQ(Moves(),
+            (std::vector<std::string>{"move 100 2 200", "activate 200 2"}));
+  EXPECT_EQ(host_.presented_instance(shell), 200);
+}
+
+// The split leaves its group first: a group whose only content is the split
+// would be left empty by the move, which Chromium does not allow. Mac's moved
+// split is in no group either (tabs_proxy.cc:3436-3453).
+TEST_F(MoveSplitTest, AGroupedSplitLeavesItsGroupBeforeItMoves) {
+  const ShellId shell = StartVisited(GroupedSplit());
+  MoveTo(shell, 3, "move:s2");
+  EXPECT_EQ(Moves(),
+            (std::vector<std::string>{"group_remove 100 2", "move 100 2 200",
+                                      "activate 200 2"}));
+}
+
+// It could not leave its group: it does not move.
+TEST_F(MoveSplitTest, ASplitThatStaysInItsGroupDoesNotMove) {
+  const ShellId shell = StartVisited(GroupedSplit());
+  tabs_.removals_from_group_succeed = false;
+  MoveTo(shell, 3, "move:s2");
+  EXPECT_EQ(Moves(), (std::vector<std::string>{"group_remove 100 2"}));
+  EXPECT_EQ(host_.presented_instance(shell), 100);
+}
+
+TEST_F(MoveSplitTest, AnUnvisitedSpaceGetsTheSplitWhenItsBrowserArrives) {
+  const ShellId shell = StartWith(Split());
+  MoveTo(shell, 3, "move:s2");
+  ASSERT_EQ(instances_.requested_profiles.size(), 1u);
+  EXPECT_TRUE(Moves().empty());
+  tabs_.windows[200] = ThreeTabs();
+  framework_.RequestedBrowser(200, 1);
+  host_.RunTasks();
+  EXPECT_EQ(Moves(),
+            (std::vector<std::string>{"move 100 2 200", "activate 200 2",
+                                      "activate 200 2"}));
+  EXPECT_EQ(host_.presented_instance(shell), 200);
+}
+
+// A Space's window kept from the last run gets its own tabs back, one of them
+// active, right after its Browser is announced: the moved split is shown again
+// from a task, also when it was opened anew.
+TEST_F(MoveSplitTest, AMoveIntoANewBrowserIsShownAgainFromATask) {
+  const struct {
+    const char* row;
+    const char* profile;
+    const char* activate;
+  } moves[] = {{"move:s2", "Default", "activate 200 2"},
+               {"move:s3", "Work", "activate 201 9001"}};
+  const ShellId shell = StartWith(Split());
+  int64_t browser = 200;
+  for (const auto& move : moves) {
+    Page(shell, R"({"v":1,"type":"space_select","space_id":"default-space"})");
+    MoveTo(shell, 3, move.row);
+    tabs_.windows[browser] = ThreeTabs();
+    framework_.RequestedBrowser(browser, browser - 199, move.profile);
+    tabs_.calls.clear();
+    host_.RunTasks();
+    EXPECT_EQ(Moves(), (std::vector<std::string>{move.activate}));
+    ++browser;
+  }
+}
+
+// The split ended while its Browser was awaited: the pressed tab goes, not
+// the split's first pane.
+TEST_F(MoveSplitTest, ASplitThatEndsWhileItWaitsMovesThePressedTab) {
+  const ShellId shell = StartWith(Split());
+  MoveTo(shell, 3, "move:s2");
+  tabs_.windows[100] = ThreeTabs();
+  tabs_.windows[200] = ThreeTabs();
+  framework_.RequestedBrowser(200, 1);
+  host_.RunTasks();
+  EXPECT_EQ(Moves(),
+            (std::vector<std::string>{"move 100 3 200", "activate 200 3",
+                                      "activate 200 3"}));
+}
+
+TEST_F(MoveSplitTest, ARefusedMoveLeavesTheWindowWhereItIs) {
+  const ShellId shell = StartVisited(Split());
+  tabs_.moves_succeed = false;
+  MoveTo(shell, 3, "move:s2");
+  EXPECT_EQ(Moves(), (std::vector<std::string>{"move 100 2 200"}));
+  EXPECT_EQ(host_.presented_instance(shell), 100);
+}
+
+// Mac :1053-1057: the split ended while the menu was open: the pressed tab
+// moves as a tab.
+TEST_F(MoveSplitTest, ASplitThatEndedMeanwhileMovesThePressedTab) {
+  const ShellId shell = StartVisited(Split());
+  RightClickTab(shell, 3);
+  tabs_.windows[100] = ThreeTabs();
+  ViewOf view(100, tabs_.windows[100]);
+  controller_.OnWindowChanged(view.view,
+                              phi_framework::WindowChangeReason::kTabs);
+  Choose(shell, "move:s2");
+  EXPECT_EQ(Moves(), (std::vector<std::string>{"move 100 3 200"}));
+}
+
+// A page cannot cross a profile: Mac openCopies (SpaceManager.swift:6665-6689,
+// BrowserState.swift:7589-7630) opens the panes' addresses in one batch as a
+// split of the same layout and shares, shows the last one and closes the
+// source panes.
+TEST_F(MoveSplitTest, AnotherProfileReopensTheSplitWithItsLayoutAndShares) {
+  TabsSnapshot tabs = Split(/*horizontal=*/true, /*active=*/2);
+  tabs.split_fractions = {{0.3, 0.7}};
+  tabs.items[1].title = "Two";
+  tabs.items[2].title = "Three";
+  const ShellId shell = StartVisited(tabs);
+  Visit(shell, "s3", 300, "Work");
+  Page(shell, R"({"v":1,"type":"space_select","space_id":"default-space"})");
+  tabs_.calls.clear();
+  MoveTo(shell, 3, "move:s3");
+  EXPECT_EQ(Moves(),
+            (std::vector<std::string>{
+                "background_split 300 https://two/|Two https://t3/|Three "
+                "horizontal 30 70",
+                "activate 300 9001", "close 100 3", "close 100 2"}));
+  EXPECT_EQ(host_.presented_instance(shell), 300);
+}
+
+TEST_F(MoveSplitTest, AnUnvisitedSpaceOfAnotherProfileReopensTheSplitThere) {
+  TabsSnapshot tabs = Split();
+  tabs.split_fractions = {{0.6, 0.4}};
+  const ShellId shell = StartWith(tabs);
+  MoveTo(shell, 2, "move:s3");
+  ASSERT_EQ(instances_.requested_profiles.size(), 1u);
+  EXPECT_TRUE(Moves().empty());
+  tabs_.windows[300] = ThreeTabs();
+  framework_.RequestedBrowser(300, 1, "Work");
+  host_.RunTasks();
+  EXPECT_EQ(tabs_.CountCalls("background_split 300 "), 1);
+  const std::vector<std::string> moves = Moves();
+  ASSERT_EQ(moves.size(), 5u);
+  EXPECT_EQ(moves[0].substr(moves[0].size() - 14), "vertical 60 40");
+  EXPECT_EQ(std::vector<std::string>(moves.begin() + 1, moves.end()),
+            (std::vector<std::string>{"activate 300 9001", "close 100 2",
+                                      "close 100 3", "activate 300 9001"}));
+}
+
+// Mac SpaceManager.swift:6616-6620: a pane without an address cannot open
+// again, so nothing moves and no Space is shown.
+TEST_F(MoveSplitTest, AnotherProfileAndAPaneWithoutAnAddressDoesNothing) {
+  TabsSnapshot tabs = Split();
+  tabs.items[2].url.clear();
+  const ShellId shell = StartWith(tabs);
+  MoveTo(shell, 2, "move:s3");
+  EXPECT_TRUE(Moves().empty());
+  EXPECT_TRUE(instances_.requested_profiles.empty());
+  EXPECT_EQ(LastPage(shell, "\"current\":\"s3\""), "");
+  EXPECT_EQ(host_.presented_instance(shell), 100);
+}
+
+// Not every page came back: the source panes stay open, nothing is lost.
+TEST_F(MoveSplitTest, AnotherProfileThatOpensOnePageOnlyClosesNoPane) {
+  const ShellId shell = StartVisited(Split());
+  Visit(shell, "s3", 300, "Work");
+  Page(shell, R"({"v":1,"type":"space_select","space_id":"default-space"})");
+  tabs_.calls.clear();
+  tabs_.batch_answer = {41, 0};
+  MoveTo(shell, 2, "move:s3");
+  EXPECT_EQ(tabs_.CountCalls("background_split 300 "), 1);
+  EXPECT_EQ(tabs_.CountCalls("close "), 0);
+  EXPECT_EQ(host_.presented_instance(shell), 100);
+}
+
 // --- A loading tab moved to another Browser keeps its progress ------------
 //
 // Mac: a tab's progress is its page's own (Tab.swift:488-490, the web

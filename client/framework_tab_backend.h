@@ -35,6 +35,12 @@ std::string BackgroundTabsOrderJson(const std::vector<PageToOpen>& pages,
 // 0 where the answer names none, every one 0 for an answer it cannot read.
 std::vector<int32_t> BackgroundTabIds(std::string_view answer, size_t count);
 
+// RestoreTabs' splits for OpenBackgroundSplit: one split of the `count` pages
+// BackgroundTabsOrderJson names, in that order, with its layout and shares.
+std::string BackgroundSplitJson(size_t count,
+                                bool horizontal,
+                                const std::vector<double>& fractions);
+
 // TabBackend over PhiFramework: one framework call per method, no logic. The
 // group calls that name tabs are the one exception: they read the window's
 // splits first and name whole splits (WidenToSplits).
@@ -71,6 +77,11 @@ class FrameworkTabBackend final : public TabBackend {
   std::vector<int32_t> OpenBackgroundTabs(int64_t window,
                                           const std::vector<PageToOpen>& pages,
                                           int32_t before_tab) override;
+  std::vector<int32_t> OpenBackgroundSplit(
+      int64_t window,
+      const std::vector<PageToOpen>& pages,
+      bool horizontal,
+      const std::vector<double>& fractions) override;
   bool MoveTabToEnd(int64_t window, int32_t tab) override;
   bool MoveTabBefore(int64_t window, int32_t tab, int32_t anchor) override;
   bool MoveTabBeforeInGroup(int64_t window,

@@ -93,9 +93,9 @@ void ContextMenusUi::OpenTabMenu(phi_framework::ShellId shell,
                                                   ? host_.BookmarkNodes(shell)
                                                   : std::vector<BookmarkNode>();
   MenuSpec menu =
-      split ? BuildSplitMenu(*split, host_.RawTabs(shell),
-                             host_.NormalTabs(shell), tab, x, y,
-                             host_.Groups(shell), bookmarks, host_.KeyTexts())
+      split ? BuildSplitMenu(
+                  *split, host_.RawTabs(shell), host_.NormalTabs(shell), tab, x,
+                  y, host_.Groups(shell), bookmarks, host_.KeyTexts(), others)
             : BuildTabMenu(host_.NormalTabs(shell), tab, others, x, y,
                            bookmarks, host_.Groups(shell), host_.Splits(shell),
                            host_.FocusedPinnedTabs(shell), host_.KeyTexts());

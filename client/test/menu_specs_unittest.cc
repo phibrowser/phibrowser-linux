@@ -666,6 +666,43 @@ TEST(SplitMenu, APaneOutsideTheNormalListKeepsTheSplitsRowsAlone) {
   EXPECT_EQ(Find(menu.items, "new_tab_group"), nullptr);
 }
 
+// Mac Tab+Sidebar.swift:429-433, :1016-1048: the other Spaces, by icon and
+// name, after the group rows, a separator on each side.
+TEST(SplitMenu, MoveToSpaceListsTheOtherSpacesAfterTheGroupRows) {
+  const std::vector<TabItem> tabs = Tabs({1, 2, 3});
+  for (const TabSplit& split : {Split({1, 2}), Split({1, 2, 3})}) {
+    const MenuSpec menu =
+        BuildSplitMenu(split, tabs, tabs, 1, 0, 0, {}, {}, {},
+                       {Space("b", "Bee"), Space("c", "Sea")});
+    const std::vector<std::string> ids = Ids(menu);
+    const auto from = std::find(ids.begin(), ids.end(), "new_tab_group");
+    EXPECT_EQ(StrList(from, ids.end()),
+              (StrList{"new_tab_group", "-", "move_to_space", "-", "close",
+                       "close_others", "close_above", "close_below"}));
+    const MenuItem* move = Find(menu.items, "move_to_space");
+    ASSERT_NE(move, nullptr);
+    EXPECT_EQ(move->label, "Move to Space");
+    ASSERT_EQ(move->submenu.size(), 2u);
+    EXPECT_EQ(move->submenu[0].id, "move:b");
+    EXPECT_EQ(move->submenu[0].label, "Bee");
+    EXPECT_EQ(move->submenu[0].icon, "phi:phi-icon-mail");
+    EXPECT_EQ(move->submenu[1].id, "move:c");
+  }
+}
+
+// Mac Tab+Sidebar.swift:1017-1022: none for a pinned split, and none when any
+// pane is a bookmark's tab, also with the menu opened on the other pane.
+TEST(SplitMenu, MoveToSpaceNeedsEveryPaneInTheNormalList) {
+  const std::vector<TabItem> tabs = Tabs({1, 2, 3});
+  const std::vector<SpaceInfo> spaces = {Space("b", "Bee")};
+  for (const std::vector<TabItem>& normal : {Tabs({3}), Tabs({1, 3})}) {
+    const MenuSpec menu = BuildSplitMenu(Split({1, 2}), tabs, normal, 1, 0, 0,
+                                         {}, {}, {}, spaces);
+    EXPECT_FALSE(menu.items.empty());
+    EXPECT_EQ(Find(menu.items, "move_to_space"), nullptr) << normal.size();
+  }
+}
+
 // Mac SpaceSessionController+Actions.swift:643-651: the panes that are not
 // active close first.
 TEST(SplitMenu, ThePanesCloseTheInactiveOnesFirst) {

@@ -6,8 +6,11 @@
 // Moved out of linux_shell_menus.cc.
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -611,22 +614,35 @@ void LinuxShellController::MoveTabToSpace(phi_framework::ShellId shell,
     return;
   }
   const int64_t source = window->presented;
-  const std::string url = item->url;
   // A live page cannot cross a profile (Mac SpaceManager.swift:6000-6041).
   const bool same_profile = to->profile_id == from->profile_id;
   const int64_t destination =
       agent ? agent->window : space_model_.InstanceOf(shell, target);
+  // Calls the backend, which may call back: `window`, `item`, `to`, `from`
+  // and `agent` are not read after it.
+  const std::optional<MovedTabs> moved = TabsToMove(*window, *item);
+  if (!moved) {
+    return;
+  }
+  // A split with a pane that cannot open again stays, and so does the window
+  // (Mac SpaceManager.swift:6616-6620).
+  if (!same_profile && moved->tabs.size() > 1 &&
+      std::ranges::any_of(moved->pages, [](const PageToOpen& page) {
+        return page.url.empty();
+      })) {
+    return;
+  }
   if (destination != 0) {
     // The window goes to the Space only when the tab did go: a refused move
     // leaves everything as it was.
-    if (MoveTabNow(source, tab, url, same_profile, destination)) {
+    if (MoveTabsNow(source, *moved, same_profile, destination) != 0) {
       SelectSpace(shell, target);
     }
     return;
   }
   // No Browser there yet: the Space is shown first (it asks for the Browser),
   // the tab follows when the Browser arrives (RunPendingMoves).
-  pending_moves_.push_back({shell, target, source, tab, url, same_profile});
+  pending_moves_.push_back({shell, target, source, *moved, same_profile});
   SelectSpace(shell, target);
   window = FindWindow(shell);
   if (!window || SpacesOf(*window).current.id != target) {
@@ -634,19 +650,113 @@ void LinuxShellController::MoveTabToSpace(phi_framework::ShellId shell,
   }
 }
 
-bool LinuxShellController::MoveTabNow(int64_t source,
-                                      int32_t tab,
-                                      const std::string& url,
-                                      bool same_profile,
-                                      int64_t destination) {
+std::optional<LinuxShellController::MovedTabs> LinuxShellController::TabsToMove(
+    const Window& window,
+    const TabItem& item) {
+  // Copied: the snapshot below may call back.
+  const std::vector<TabItem> normal = window.state.tabs;
+  const bool was_split = !item.split_id.empty();
+  MovedTabs moved;
+  moved.pressed = item.id;
+  moved.tabs = {item.id};
+  moved.pages = {{item.url, item.title}};
+  TabsSnapshot now;
+  if (!tab_backend_->Snapshot(window.presented, &now)) {
+    return was_split ? std::nullopt : std::optional<MovedTabs>(moved);
+  }
+  const TabSplit* split = FindSplitOfTab(now.splits, moved.pressed);
+  if (!split) {
+    return moved;
+  }
+  moved.tabs = split->tabs;
+  moved.pages.clear();
+  moved.horizontal = split->horizontal;
+  const size_t at = static_cast<size_t>(split - now.splits.data());
+  if (at < now.split_fractions.size()) {
+    moved.fractions = now.split_fractions[at];
+  }
+  for (const int32_t pane : split->tabs) {
+    const TabItem* tab = FindTab(now.items, pane);
+    if (!tab || !FindTab(normal, pane)) {
+      return std::nullopt;
+    }
+    moved.pages.push_back({tab->url, tab->title});
+  }
+  return moved;
+}
+
+int32_t LinuxShellController::MoveTabsNow(int64_t source,
+                                          const MovedTabs& moved,
+                                          bool same_profile,
+                                          int64_t destination) {
+  const int32_t tab = moved.pressed;
+  if (moved.tabs.size() > 1) {
+    return same_profile ? MoveSplitNow(source, moved.pressed, destination)
+                        : ReopenSplit(source, moved, destination);
+  }
   if (same_profile) {
-    return tab_backend_->MoveTabToWindow(source, tab, destination);
+    return tab_backend_->MoveTabToWindow(source, tab, destination) ? tab : 0;
   }
-  if (url.empty() || tab_backend_->OpenTab(destination, url) == 0) {
-    return false;
+  const std::string& url = moved.pages.front().url;
+  const int32_t opened =
+      url.empty() ? 0 : tab_backend_->OpenTab(destination, url);
+  if (opened != 0) {
+    tab_backend_->CloseTab(source, tab);
   }
-  tab_backend_->CloseTab(source, tab);
-  return true;
+  return opened;
+}
+
+int32_t LinuxShellController::MoveSplitNow(int64_t source,
+                                           int32_t pressed,
+                                           int64_t destination) {
+  // The strip as it is now: a move that waited for its Browser may find the
+  // split changed, or ended, and then the pressed tab moves as a tab (Mac
+  // Tab+Sidebar.swift:1053-1057).
+  TabsSnapshot now;
+  if (!tab_backend_->Snapshot(source, &now)) {
+    return 0;
+  }
+  const TabSplit* split = FindSplitOfTab(now.splits, pressed);
+  const int32_t first = split ? split->tabs.front() : pressed;
+  // The move of one pane takes the whole split along (Chromium's
+  // DetachTabsAndCollectionsForInsertion), but not the group around it, and
+  // Chromium does not survive a group that is left empty that way. So the
+  // split leaves its group first; Mac's moved split is in no group either
+  // (tabs_proxy.cc:3422-3466).
+  const TabItem* pane = FindTab(now.items, first);
+  if (!pane || (!pane->group_id.empty() &&
+                !tab_backend_->RemoveTabFromGroup(source, first))) {
+    return 0;
+  }
+  if (!tab_backend_->MoveTabToWindow(source, first, destination)) {
+    return 0;
+  }
+  // The first pane is the active tab there (Mac tabs_proxy.cc:3436-3453).
+  tab_backend_->ActivateTab(destination, first);
+  return first;
+}
+
+int32_t LinuxShellController::ReopenSplit(int64_t source,
+                                          const MovedTabs& moved,
+                                          int64_t destination) {
+  const std::vector<int32_t> opened = tab_backend_->OpenBackgroundSplit(
+      destination, moved.pages, moved.horizontal, moved.fractions);
+  // Mac closes the source panes when any page came back; here they stay unless
+  // every one did, so that no page is lost; the tabs that did open stay too.
+  if (opened.empty() || std::ranges::find(opened, 0) != opened.end()) {
+    return 0;
+  }
+  // The last pane is the active tab there (Mac SpaceManager.swift:6684-6685).
+  tab_backend_->ActivateTab(destination, opened.back());
+  TabsSnapshot now;
+  if (tab_backend_->Snapshot(source, &now)) {
+    TabSplit panes;
+    panes.tabs = moved.tabs;
+    for (const int32_t pane : SplitPanesInCloseOrder(panes, now.items)) {
+      tab_backend_->CloseTab(source, pane);
+    }
+  }
+  return opened.back();
 }
 
 void LinuxShellController::RunPendingMoves(phi_framework::ShellId shell,
@@ -662,9 +772,27 @@ void LinuxShellController::RunPendingMoves(phi_framework::ShellId shell,
     }
   }
   for (const PendingMove& move : due) {
-    if (tab_backend_) {
-      MoveTabNow(move.source, move.tab, move.url, move.same_profile, instance);
+    if (!tab_backend_) {
+      return;
     }
+    const int32_t shown =
+        MoveTabsNow(move.source, move.moved, move.same_profile, instance);
+    // A window kept from the last run gets its own tabs back after this call,
+    // and one of them becomes the active tab: the moved split is shown again
+    // once they are there.
+    if (shown != 0 && move.moved.tabs.size() > 1) {
+      host_->PostTask(&LinuxShellController::RunActivationTask,
+                      new PostedActivation{this, instance, shown}, 0);
+    }
+  }
+}
+
+void LinuxShellController::RunActivationTask(void* context) {
+  const std::unique_ptr<PostedActivation> posted(
+      static_cast<PostedActivation*>(context));
+  LinuxShellController* controller = posted->controller;
+  if (controller->tab_backend_) {
+    controller->tab_backend_->ActivateTab(posted->instance, posted->tab);
   }
 }
 

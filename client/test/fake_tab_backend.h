@@ -5,6 +5,7 @@
 #define CLIENT_TEST_FAKE_TAB_BACKEND_H_
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
@@ -104,6 +105,29 @@ class FakeTabBackend : public TabBackend {
       call += " " + page.url + "|" + page.title;
     }
     Record(call + " before " + std::to_string(before_tab));
+    if (!batch_answer.empty()) {
+      return batch_answer;
+    }
+    std::vector<int32_t> ids;
+    for (size_t i = 0; i < pages.size(); ++i) {
+      ids.push_back(actions_succeed && background_succeeds ? next_opened++ : 0);
+    }
+    return ids;
+  }
+  std::vector<int32_t> OpenBackgroundSplit(
+      int64_t window,
+      const std::vector<PageToOpen>& pages,
+      bool horizontal,
+      const std::vector<double>& fractions) override {
+    std::string call = "background_split " + std::to_string(window);
+    for (const PageToOpen& page : pages) {
+      call += " " + page.url + "|" + page.title;
+    }
+    call += horizontal ? " horizontal" : " vertical";
+    for (const double fraction : fractions) {
+      call += " " + std::to_string(std::lround(fraction * 100));
+    }
+    Record(call);
     if (!batch_answer.empty()) {
       return batch_answer;
     }
@@ -488,7 +512,8 @@ class FakeTabBackend : public TabBackend {
   std::function<void()> on_move;
   bool opens_succeed = true;  // OpenTab.
   bool background_succeeds = true;
-  // What OpenBackgroundTabs answers when set (else each page opens).
+  // What OpenBackgroundTabs and OpenBackgroundSplit answer when set (else each
+  // page opens).
   std::vector<int32_t> batch_answer;
   bool moves_to_end_succeed = true;
   bool moves_before_succeed = true;
