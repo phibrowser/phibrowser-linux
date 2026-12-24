@@ -282,7 +282,12 @@ std::string ChordText(PhiShellChord chord) {
 
 std::string KeyText(const ShortcutTable& table, int command_id) {
   const std::optional<PhiShellChord> key = table.KeyOf(command_id);
-  return key ? ChordText(*key) : std::string();
+  // The pane lists no Chromium key that a client row has by default, and
+  // Mac gives Save Page no key then: a menu row says the same.
+  if (!key || table.ClientReplacesChromiumBinding(*key, command_id)) {
+    return std::string();
+  }
+  return ChordText(*key);
 }
 
 SettingsKeycap KeycapOf(PhiShellChord chord) {

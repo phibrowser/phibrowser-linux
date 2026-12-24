@@ -350,10 +350,12 @@ const Row kRows[] = {
          Client(Command::kViewArchive),
          Needs::kWindow),
 
-    // No chord; Ctrl+S is Toggle Sidebar.
+    // Mac AppController+Menu.swift:891-900: the row shows the key the user
+    // gave Save Page. It has no default key here: Ctrl+S is Toggle Sidebar,
+    // and the key text leaves out a Chromium key that a client row replaces.
     Item(app_menu_id::kSavePage,
          "linux.appMenu.savePageAs",
-         0,
+         kIdcSavePage,
          app_menu_id::kMoreTools,
          Chromium(kIdcSavePage),
          Needs::kPage),

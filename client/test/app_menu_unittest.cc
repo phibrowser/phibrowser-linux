@@ -1397,6 +1397,35 @@ TEST(AppMenuTest, ARowShowsOnlyAKeyThatRunsIt) {
             FindById(menu.items, app_menu_id::kToggleSidebar)->shortcut);
 }
 
+// Mac installOrUpdateFileMenuItems applies the effective key to Save Page
+// (AppController+Menu.swift:891-900, Shortcuts+Custom.swift:876-901): a key
+// the user gave shows on the row.
+TEST(AppMenuTest, SavePageShowsTheKeyTheUserGaveIt) {
+  FakeCommandHost host;
+  const KeyTextFn keys = KeyTextsOf(TableOfTheMenus(
+      {{kCommandIdSavePage, CustomKey(0x70, phi_framework::kShellKeyCtrl)}}));
+  EXPECT_EQ("Ctrl+F1",
+            FindById(MenuWithKeys(host, keys).items, app_menu_id::kSavePage)
+                ->shortcut);
+}
+
+// Mac has no default key for Save Page, and moving or disabling Toggle
+// Sidebar does not give it Chromium's Ctrl+S: the row says what the
+// Shortcuts pane says.
+TEST(AppMenuTest, SavePageShowsNoKeyWhenToggleSidebarLeavesCtrlS) {
+  FakeCommandHost host;
+  const KeyTextFn moved = KeyTextsOf(
+      TableOfTheMenus({{kCommandIdToggleSidebar,
+                        CustomKey(0x71, phi_framework::kShellKeyCtrl)}}));
+  EXPECT_EQ("",
+            FindById(MenuWithKeys(host, moved).items, app_menu_id::kSavePage)
+                ->shortcut);
+  const KeyTextFn off = KeyTextsOf(
+      TableOfTheMenus({{kCommandIdToggleSidebar, ShortcutOverride()}}));
+  EXPECT_EQ("", FindById(MenuWithKeys(host, off).items, app_menu_id::kSavePage)
+                    ->shortcut);
+}
+
 // The Task Manager row has no key of its own in Chromium's table (Shift+Esc
 // runs another number): it follows its command as every row does.
 TEST(AppMenuTest, TheTaskManagerRowShowsItsMovedKey) {
