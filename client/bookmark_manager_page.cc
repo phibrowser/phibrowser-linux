@@ -47,6 +47,32 @@ const BookmarkNode* FindRow(const std::vector<BookmarkNode>& nodes,
   return found != nodes.end() && found->folder == folder ? &*found : nullptr;
 }
 
+// The rows of `nodes` that `guids` names, each once and in that order, without
+// those in a folder it names too: they go with the folder.
+std::vector<BookmarkNode> TopRows(const std::vector<BookmarkNode>& nodes,
+                                  const std::vector<std::string>& guids) {
+  // Parents come before their children.
+  std::set<std::string> covered;
+  std::set<std::string> top;
+  for (const BookmarkNode& node : nodes) {
+    const bool inside = covered.contains(node.parent);
+    const bool named = std::ranges::find(guids, node.guid) != guids.end();
+    if (inside || named) {
+      covered.insert(node.guid);
+    }
+    if (named && !inside) {
+      top.insert(node.guid);
+    }
+  }
+  std::vector<BookmarkNode> rows;
+  for (const std::string& guid : guids) {
+    if (top.erase(guid) != 0) {
+      rows.push_back(*std::ranges::find(nodes, guid, &BookmarkNode::guid));
+    }
+  }
+  return rows;
+}
+
 }  // namespace
 
 BookmarkManagerPages::BookmarkManagerPages(BookmarkManagerHost* host)
@@ -158,7 +184,46 @@ void BookmarkManagerPages::OnPageMessage(int32_t panel, std::string_view json) {
                    first == nodes.end() ? std::string() : first->guid);
       }
       break;
+    case BookmarkManagerPageMessage::Kind::kEditor: {
+      const BookmarkNode* const row =
+          FindRow(nodes, message->guid, /*folder=*/false);
+      if (row && row->panes.empty()) {
+        host_->OpenEditor(panel, message->guid);
+      }
+      break;
+    }
+    case BookmarkManagerPageMessage::Kind::kDelete:
+      DeleteRows(panel, TopRows(nodes, message->guids));
+      break;
   }
+}
+
+void BookmarkManagerPages::DeleteRows(int32_t panel,
+                                      const std::vector<BookmarkNode>& rows) {
+  if (rows.empty()) {
+    return;
+  }
+  std::vector<std::string> top;
+  top.reserve(rows.size());
+  for (const BookmarkNode& row : rows) {
+    top.push_back(row.guid);
+  }
+  if (rows.size() == 1 && !rows.front().folder) {
+    host_->Delete(panel, top);
+    return;
+  }
+  host_->AskDelete(panel, [this, panel, top] {
+    // The rows are looked up again: some may be gone since.
+    std::vector<std::string> left;
+    if (HasPage(panel)) {
+      for (const BookmarkNode& row : TopRows(host_->Nodes(panel), top)) {
+        left.push_back(row.guid);
+      }
+    }
+    if (!left.empty()) {
+      host_->Delete(panel, left);
+    }
+  });
 }
 
 void BookmarkManagerPages::MakeFolder(int32_t panel,

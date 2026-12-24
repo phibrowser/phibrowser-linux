@@ -66,7 +66,11 @@ export type BookmarksPageMessage =
   /** The address typed for a bookmark, as the name. */
   | { readonly type: 'bookmarks_set_url'; readonly guid: string; readonly url: string }
   /** Make a folder in `parent` ("" the top level), its first row or its last. */
-  | { readonly type: 'bookmarks_new_folder'; readonly parent: string; readonly first: boolean };
+  | { readonly type: 'bookmarks_new_folder'; readonly parent: string; readonly first: boolean }
+  /** Open the bookmark editor, a dialog of the window. */
+  | { readonly type: 'bookmarks_editor'; readonly guid: string }
+  /** Delete the rows, a folder with what is in it; the client asks first where it must. */
+  | { readonly type: 'bookmarks_delete'; readonly guids: readonly string[] };
 
 /** The JSON text of a page -> client message, version first. */
 export function encodeBookmarksMessage(message: BookmarksPageMessage): string {

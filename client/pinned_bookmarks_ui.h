@@ -179,6 +179,16 @@ class PinnedBookmarksUi {
   void NewFolderWithRename(phi_framework::ShellId shell,
                            const std::string& parent);
 
+  // --- For the Bookmarks page ---
+
+  // The sidebar's Edit... and Delete for bookmarks of the Space that `shell`
+  // presents, listed in its sidebar or not. The editor is for a bookmark that
+  // is no folder and no split; nothing for another guid.
+  void EditBookmark(phi_framework::ShellId shell, const std::string& guid);
+  // Asks nothing; a guid that is gone is skipped.
+  void DeleteBookmarks(phi_framework::ShellId shell,
+                       const std::vector<std::string>& guids);
+
   // --- The page's actions and keys ---
 
   void OnPinAction(phi_framework::ShellId shell, const PageAction& action);

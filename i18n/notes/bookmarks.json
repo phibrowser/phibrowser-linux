@@ -15,5 +15,7 @@
   "sidebar.bookmarkContextMenu.copyBottomSecondaryUrl": "Mac key; BookmarkManagerViewController.swift:743-756. In the menu of a split bookmark whose pages are stacked: the second page's address.",
   "sidebar.bookmarkContextMenu.renameAction": "Mac key; BookmarkManagerViewController.swift:705-713, :768-778. A row of a folder's or a bookmark's menu: its name becomes an edit field.",
   "sidebar.bookmarkContextMenu.newNestedFolderAction": "Mac key; BookmarkManagerViewController.swift:714-722. A row of a folder's menu: a new folder at the end of it, named at once.",
-  "sidebar.bookmarkContextMenu.openInNewTabAction": "Mac key; BookmarkManagerViewController.swift:788-796. A row of a bookmark's menu: its page opens in a tab that is not the bookmark's own."
+  "sidebar.bookmarkContextMenu.editAction": "Mac key; BookmarkManagerViewController.swift:779-787. A row of a bookmark's menu: the editor of its name, address and folder.",
+  "sidebar.bookmarkContextMenu.openInNewTabAction": "Mac key; BookmarkManagerViewController.swift:788-796. A row of a bookmark's menu: its page opens in a tab that is not the bookmark's own.",
+  "sidebar.bookmarkContextMenu.deleteAction": "Mac key; BookmarkManagerViewController.swift:1001-1006. The last row of every row's menu."
 }

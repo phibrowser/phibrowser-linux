@@ -380,6 +380,29 @@ void PinnedBookmarksUi::AskDeleteFolder(phi_framework::ShellId shell,
       });
 }
 
+void PinnedBookmarksUi::EditBookmark(phi_framework::ShellId shell,
+                                     const std::string& guid) {
+  const std::vector<BookmarkNode> nodes = BookmarkNodes(shell);
+  const auto node = std::ranges::find(nodes, guid, &BookmarkNode::guid);
+  if (node != nodes.end() && !node->folder && node->panes.empty()) {
+    OpenBookmarkEditor(shell, host_.PresentedBrowser(shell), *node);
+  }
+}
+
+void PinnedBookmarksUi::DeleteBookmarks(phi_framework::ShellId shell,
+                                        const std::vector<std::string>& guids) {
+  const int64_t browser = host_.PresentedBrowser(shell);
+  for (const std::string& guid : guids) {
+    // Each time: closing the tabs of the one before re-enters.
+    if (!Find(shell) || !bookmarks_ ||
+        host_.PresentedBrowser(shell) != browser) {
+      break;
+    }
+    bookmarks_->Delete(WhereOf(shell), host_.RawTabs(shell), guid);
+  }
+  host_.RefreshAllTabs();
+}
+
 void PinnedBookmarksUi::NewFolderWithRename(phi_framework::ShellId shell,
                                             const std::string& parent) {
   if (!Find(shell) || !bookmarks_) {

@@ -69,11 +69,13 @@ struct BookmarkManagerPageMessage {
     kRename,      // bookmarks_rename: `text` is the name typed for `guid`.
     kSetUrl,      // bookmarks_set_url: `text` is the address typed for it.
     kNewFolder,   // bookmarks_new_folder: in the folder `guid`.
+    kEditor,      // bookmarks_editor: open the editor of the bookmark `guid`.
+    kDelete,      // bookmarks_delete: the rows `guids`.
   };
   Kind kind = Kind::kExpand;
   std::string guid;  // Only kNewFolder's may be "": the top level.
   bool expanded = false;
-  std::vector<std::string> guids;  // Never empty for kOpenNewTab.
+  std::vector<std::string> guids;  // Never empty for kOpenNewTab, kDelete.
   std::string text;                // As typed.
   bool first = false;              // kNewFolder: the first in it, not the last.
 };

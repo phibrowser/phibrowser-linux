@@ -66,6 +66,17 @@ class BookmarkManagerHost {
   virtual std::string NewFolder(int32_t panel,
                                 const std::string& parent,
                                 const std::string& before) = 0;
+  // The bookmark editor the sidebar opens, in the window that shows the page,
+  // for a bookmark that is no split (Mac BookmarkManagerViewController.swift:
+  // 1201-1220).
+  virtual void OpenEditor(int32_t panel, const std::string& guid) = 0;
+  // Deletes the rows, a folder with what is in it, and closes the tabs open
+  // for them (Mac BookmarkModel.swift:827-833). One that is gone is skipped.
+  virtual void Delete(int32_t panel, const std::vector<std::string>& guids) = 0;
+  // Asks in the window that shows the page whether to delete (Mac
+  // BookmarkManagerViewController.swift:1324-1366). `confirmed` runs only on
+  // a yes, later: the page may be gone by then.
+  virtual void AskDelete(int32_t panel, std::function<void()> confirmed) = 0;
 };
 
 // The client's half of the Bookmarks page (chrome://phi-shell/bookmarks.html):
@@ -122,6 +133,10 @@ class BookmarkManagerPages {
   void MakeFolder(int32_t panel,
                   const std::string& parent,
                   const std::string& before);
+  // Deletes `rows`, none of them inside another: one bookmark at once; a
+  // folder, or more than one row, after a question (Mac
+  // BookmarkManagerViewController.swift:1313-1367).
+  void DeleteRows(int32_t panel, const std::vector<BookmarkNode>& rows);
   Tree TreeOf(int32_t panel);
   // Sends a ready page its tree when it is not the one it shows.
   void PostTree(int32_t panel);

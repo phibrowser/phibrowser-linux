@@ -17,17 +17,24 @@ export interface RowActions {
   readonly onRename: () => void;
   readonly onNewFolder: () => void;
   readonly onOpenInNewTab: () => void;
+  readonly onEdit: () => void;
+  readonly onDelete: () => void;
 }
 
 /**
  * What the menu of one row offers (Mac BookmarkManagerViewController.swift:
- * 705-796), as far as it works here. A split bookmark copies its first two
- * addresses only, also with more pages, and has no one name to edit.
+ * 705-811), as far as it works here. A split bookmark copies its first two
+ * addresses only, also with more pages, has no one name to edit, and no
+ * "Edit...": the editor here is for one page.
  */
 function menuItems(row: BookmarkRow, actions: RowActions): MenuItem[] {
   const rename = {
     label: t('sidebar.bookmarkContextMenu.renameAction'),
     run: actions.onRename,
+  };
+  const remove = {
+    label: t('sidebar.bookmarkContextMenu.deleteAction'),
+    run: actions.onDelete,
   };
   if (row.folder) {
     return [
@@ -36,6 +43,7 @@ function menuItems(row: BookmarkRow, actions: RowActions): MenuItem[] {
         label: t('sidebar.bookmarkContextMenu.newNestedFolderAction'),
         run: actions.onNewFolder,
       },
+      remove,
     ];
   }
   // In the click itself, the user gesture the clipboard needs; phi:// for
@@ -52,18 +60,26 @@ function menuItems(row: BookmarkRow, actions: RowActions): MenuItem[] {
   };
   const second = row.panes[0];
   if (!second) {
-    return [copy(t('sidebar.bookmarkContextMenu.copyLinkAction'), row.url), rename, open];
+    return [
+      copy(t('sidebar.bookmarkContextMenu.copyLinkAction'), row.url),
+      rename,
+      { label: t('sidebar.bookmarkContextMenu.editAction'), run: actions.onEdit },
+      open,
+      remove,
+    ];
   }
   return row.layout === 'horizontal'
     ? [
         copy(t('sidebar.bookmarkContextMenu.copyTopPrimaryUrl'), row.url),
         copy(t('sidebar.bookmarkContextMenu.copyBottomSecondaryUrl'), second.url),
         open,
+        remove,
       ]
     : [
         copy(t('sidebar.bookmarkContextMenu.copyLeftPrimaryUrl'), row.url),
         copy(t('sidebar.bookmarkContextMenu.copyRightSecondaryUrl'), second.url),
         open,
+        remove,
       ];
 }
 

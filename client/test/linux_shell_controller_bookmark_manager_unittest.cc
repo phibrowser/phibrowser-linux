@@ -13,6 +13,8 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "base/json/json_reader.h"
@@ -34,6 +36,7 @@
 #include "client/test/framework_driver.h"
 #include "client/test/incognito_space_fixture.h"
 #include "client/test/message_list.h"
+#include "client/test/overlay_message.h"
 #include "gtest/gtest.h"
 
 namespace phi_client {
@@ -213,6 +216,50 @@ class BookmarkManagerControllerTest : public testing::Test {
     ViewOf view(window, tabs_.windows[window]);
     controller_.OnWindowChanged(view.view, reason);
     host_.RunTasks();
+  }
+  // The overlay's last message that opened a "dialog" or an "editor", "" when
+  // there was none.
+  std::string LastOpen(std::string_view kind) const {
+    std::string last;
+    for (const FakeOverlayPort::PostCall& post : port_.posts) {
+      const base::DictValue message = OverlayMessage(post.json);
+      const std::string* type = message.FindString("type");
+      const std::string* opened = message.FindString("kind");
+      if (type && *type == "open" && opened && *opened == kind) {
+        last = post.json;
+      }
+    }
+    return last;
+  }
+  // The overlay's answer to it; `members` is the message without its version
+  // and id.
+  void Answer(std::string_view members, std::string_view kind = "dialog") {
+    const std::string open = LastOpen(kind);
+    ASSERT_FALSE(open.empty());
+    base::DictValue message = OverlayMessage(members);
+    message.Set("v", 1);
+    message.Set("id", static_cast<int>(OverlayId(open)));
+    controller_.OnOverlayMessage(
+        shell_, WrittenJson(base::Value(std::move(message))).c_str());
+    host_.RunTasks();
+  }
+  // The guids of the sidebar's bookmark rows as it was last sent them.
+  std::vector<std::string> SidebarRows() const {
+    std::vector<std::string> guids;
+    for (const FakeShellHost::Post& post : host_.posts) {
+      const base::DictValue message = OverlayMessage(post.json);
+      const base::ListValue* rows =
+          message.FindListByDottedPath("state.bookmarks.items");
+      if (post.shell != shell_ || !rows) {
+        continue;
+      }
+      guids.clear();
+      for (const base::Value& row : *rows) {
+        const std::string* guid = row.GetDict().FindString("guid");
+        guids.push_back(guid ? *guid : std::string());
+      }
+    }
+    return guids;
   }
   std::string S() const { return std::to_string(shell_); }
   // How often the window's shell page was sent its bookmark rows.
@@ -523,6 +570,153 @@ TEST_F(BookmarkManagerControllerTest, ThePageOfASpaceNotShownWritesNothing) {
        {kRenameB1, kUrlB1, kFolderFirstInF1, kFolderAtTheEnd}) {
     Send(1, json);
   }
+  EXPECT_TRUE(source_.store.calls.empty());
+}
+
+constexpr char kEditorB1[] = R"({"v":1,"type":"bookmarks_editor","guid":"b1"})";
+constexpr char kDeleteB1[] =
+    R"({"v":1,"type":"bookmarks_delete","guids":["b1"]})";
+constexpr char kDeleteF1[] =
+    R"({"v":1,"type":"bookmarks_delete","guids":["f1"]})";
+
+// Mac BookmarkManagerViewController.swift:1317-1322, BookmarkModel.swift:
+// 827-833. The bookmark is in a closed folder, whose rows the sidebar does not
+// list.
+TEST_F(BookmarkManagerControllerTest, ADeletedBookmarksTabIsClosed) {
+  source_.store.Tree("default-space") = {
+      {"f1", "", "Home", "", true},
+      {"b1", "f1", "News", "https://news.example/", false}};
+  TabsSnapshot tabs = Tabs(kBookmarks);
+  tabs.items[1].tag = "b1";
+  Start(tabs);
+  Ready(1);
+  host_.panel_log.clear();
+  tabs_.calls.clear();
+  Send(1, kDeleteB1);
+  EXPECT_TRUE(LastOpen("dialog").empty());
+  EXPECT_EQ(source_.store.Tree("default-space").size(), 1u);
+  EXPECT_EQ(tabs_.CountCalls("close 100 " + std::to_string(tabs.items[1].id)),
+            1);
+  EXPECT_EQ(tabs_.CountCalls("close "), 1);
+  EXPECT_TRUE(SameMessages(Log{TreeOf("f1", "Home", false)}, Trees(1)));
+}
+
+// The split bound to a split bookmark is known to the sidebar's own actions
+// alone: its panes carry no mark.
+TEST_F(BookmarkManagerControllerTest, ADeletedSplitBookmarksPanesAreClosed) {
+  BookmarkNode split{"b1", "", "One", "https://one.example/", false};
+  split.panes = {{"https://two.example/", "Two"}};
+  source_.store.Tree("default-space") = {split};
+  Start();
+  Ready(1);
+  const int32_t left = tabs_.next_opened;
+  Send(1, kOpenB1);
+  TabsSnapshot tabs = Tabs(kBookmarks);
+  for (const int32_t id : {left, left + 1}) {
+    TabItem item;
+    item.id = id;
+    item.url = "https://pane.example/";
+    item.split_id = "s1";
+    tabs.items.push_back(item);
+  }
+  Change(kBrowser, tabs);
+  tabs_.calls.clear();
+  const size_t before = SidebarSent();
+  Send(1, kDeleteB1);
+  EXPECT_GT(SidebarSent(), before);
+  EXPECT_TRUE(source_.store.Tree("default-space").empty());
+  EXPECT_EQ(tabs_.CountCalls("close 100 " + std::to_string(left)), 1);
+  EXPECT_EQ(tabs_.CountCalls("close 100 " + std::to_string(left + 1)), 1);
+}
+
+// Mac BookmarkManagerViewController.swift:1324-1366. Linux puts the default
+// button last.
+TEST_F(BookmarkManagerControllerTest, AFolderAsksAndGoesWithWhatIsInIt) {
+  source_.store.Tree("default-space") = {
+      {"f1", "", "Home", "", true},
+      {"b1", "f1", "News", "https://news.example/", false}};
+  TabsSnapshot tabs = Tabs(kBookmarks);
+  tabs.items[1].tag = "b1";
+  Start(tabs);
+  Ready(1);
+  tabs_.calls.clear();
+  source_.store.calls.clear();
+  Send(1, kDeleteF1);
+  const std::string dialog = LastOpen("dialog");
+  ASSERT_FALSE(dialog.empty());
+  EXPECT_EQ(OverlayMember(dialog, "title"), "\"Delete selected bookmarks?\"");
+  EXPECT_EQ(OverlayMember(dialog, "body"),
+            "\"Folders and everything inside them will be removed.\"");
+  EXPECT_EQ(
+      OverlayMember(dialog, "buttons"),
+      CanonicalJson(std::string_view(
+          R"([{"id":"cancel","label":"Cancel"},{"id":"delete","label":"Delete","default":true,"destructive":true}])")))
+      << dialog;
+  Answer(R"({"type":"button","button":"cancel"})");
+  Send(1, kDeleteF1);
+  Answer(R"({"type":"dismiss","reason":"escape"})");
+  EXPECT_TRUE(source_.store.calls.empty());
+  Send(1, kDeleteF1);
+  Answer(R"({"type":"button","button":"delete"})");
+  EXPECT_TRUE(source_.store.Tree("default-space").empty());
+  EXPECT_EQ(tabs_.CountCalls("close 100 " + std::to_string(tabs.items[1].id)),
+            1);
+}
+
+TEST_F(BookmarkManagerControllerTest, AYesInAnotherSpaceDeletesNothing) {
+  Start();
+  Ready(1);
+  Send(1, kDeleteF1);
+  ASSERT_FALSE(LastOpen("dialog").empty());
+  ShowS2(ThreeTabs());
+  source_.store.calls.clear();
+  Answer(R"({"type":"button","button":"delete"})");
+  EXPECT_TRUE(source_.store.calls.empty());
+  EXPECT_EQ(source_.store.Tree("default-space").size(), 1u);
+}
+
+// Mac BookmarkManagerViewController.swift:1201-1311.
+TEST_F(BookmarkManagerControllerTest, TheEditorsSaveShowsInBoth) {
+  source_.store.Tree("default-space") = {
+      {"f1", "", "Home", "", true},
+      {"b1", "f1", "News", "https://news.example/", false},
+      {"f2", "", "Work", "", true}};
+  source_.store.expanded = {"f1", "f2"};
+  Start();
+  Ready(1);
+  Send(1, kEditorB1);
+  const std::string editor = LastOpen("editor");
+  ASSERT_FALSE(editor.empty());
+  EXPECT_TRUE(
+      OverlayHas(editor, R"({"name":"News","url":"https://news.example/"})"))
+      << editor;
+  EXPECT_EQ(OverlayMember(editor, "folder"), "\"f1\"");
+  host_.panel_log.clear();
+  EXPECT_EQ(SidebarRows(), (Log{"f1", "b1", "f2"}));
+  Answer(
+      R"({"type":"button","button":"save","panes":[{"name":"Daily","url":"https://news.example/"}],"folder":"f2"})",
+      "editor");
+  EXPECT_EQ(SidebarRows(), (Log{"f1", "f2", "b1"}));
+  EXPECT_TRUE(SameMessages(
+      Log{TreeMessage({{"f1", "", "Home", "", true, true},
+                       {"f2", "", "Work", "", true, true},
+                       {"b1", "f2", "Daily", "https://news.example/"}},
+                      SpaceOf("default-space"))},
+      Trees(1)));
+}
+
+TEST_F(BookmarkManagerControllerTest, ThePageOfASpaceNotShownAsksNothing) {
+  source_.store.Tree("default-space")
+      .push_back({"b1", "", "News", "https://news.example/", false});
+  Start();
+  Ready(1);
+  ShowS2(ThreeTabs());
+  source_.store.calls.clear();
+  for (const char* json : {kEditorB1, kDeleteB1, kDeleteF1}) {
+    Send(1, json);
+  }
+  EXPECT_TRUE(LastOpen("dialog").empty());
+  EXPECT_TRUE(LastOpen("editor").empty());
   EXPECT_TRUE(source_.store.calls.empty());
 }
 

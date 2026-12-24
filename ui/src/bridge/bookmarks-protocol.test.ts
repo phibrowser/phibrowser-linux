@@ -2,6 +2,8 @@
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
 import { describe, expect, it } from 'vitest';
+import deleteFixture from '../../../protocol/fixtures/bookmarks-to-client/delete.json';
+import editorFixture from '../../../protocol/fixtures/bookmarks-to-client/editor.json';
 import expandFixture from '../../../protocol/fixtures/bookmarks-to-client/expand.json';
 import newFolderFixture from '../../../protocol/fixtures/bookmarks-to-client/new_folder.json';
 import openFixture from '../../../protocol/fixtures/bookmarks-to-client/open.json';
@@ -116,5 +118,11 @@ describe('encodeBookmarksMessage', () => {
         encodeBookmarksMessage({ type: 'bookmarks_new_folder', parent: 'f1', first: true }),
       ),
     ).toEqual(newFolderFixture);
+    expect(JSON.parse(encodeBookmarksMessage({ type: 'bookmarks_editor', guid: 'b1' }))).toEqual(
+      editorFixture,
+    );
+    expect(JSON.parse(encodeBookmarksMessage({ type: 'bookmarks_delete', guids: ['f1'] }))).toEqual(
+      deleteFixture,
+    );
   });
 });

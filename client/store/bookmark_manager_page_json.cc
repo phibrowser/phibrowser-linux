@@ -51,8 +51,8 @@ std::optional<BookmarkManagerPageMessage> ParseBookmarkManagerPageMessage(
   }
   using Kind = BookmarkManagerPageMessage::Kind;
   BookmarkManagerPageMessage read;
-  if (*type == "bookmarks_open_new_tab") {
-    read.kind = Kind::kOpenNewTab;
+  if (*type == "bookmarks_open_new_tab" || *type == "bookmarks_delete") {
+    read.kind = *type == "bookmarks_delete" ? Kind::kDelete : Kind::kOpenNewTab;
     const base::ListValue* guids = message.FindList("guids");
     if (!guids || guids->empty()) {
       return std::nullopt;
@@ -81,8 +81,8 @@ std::optional<BookmarkManagerPageMessage> ParseBookmarkManagerPageMessage(
     return std::nullopt;
   }
   read.guid = *guid;
-  if (*type == "bookmarks_open") {
-    read.kind = Kind::kOpen;
+  if (*type == "bookmarks_open" || *type == "bookmarks_editor") {
+    read.kind = *type == "bookmarks_open" ? Kind::kOpen : Kind::kEditor;
     return read;
   }
   if (*type == "bookmarks_rename" || *type == "bookmarks_set_url") {

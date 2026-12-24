@@ -15,5 +15,7 @@
   "sidebar.bookmarkContextMenu.copyBottomSecondaryUrl": "Copy Bottom URL",
   "sidebar.bookmarkContextMenu.renameAction": "Rename...",
   "sidebar.bookmarkContextMenu.newNestedFolderAction": "New Nested Folder...",
-  "sidebar.bookmarkContextMenu.openInNewTabAction": "Open in New Tab"
+  "sidebar.bookmarkContextMenu.editAction": "Edit...",
+  "sidebar.bookmarkContextMenu.openInNewTabAction": "Open in New Tab",
+  "sidebar.bookmarkContextMenu.deleteAction": "Delete"
 }

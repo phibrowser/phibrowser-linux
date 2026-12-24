@@ -1261,6 +1261,50 @@ class LinuxShellController::BookmarkManagerLink final
     controller_->RefreshTabsStates();
     return made;
   }
+  void OpenEditor(int32_t panel, const std::string& guid) override {
+    if (const auto tab = ShownTab(panel)) {
+      controller_->pinned_bookmarks_.EditBookmark(tab->shell, guid);
+    }
+  }
+  void Delete(int32_t panel, const std::vector<std::string>& guids) override {
+    if (const auto tab = ShownTab(panel)) {
+      controller_->pinned_bookmarks_.DeleteBookmarks(tab->shell, guids);
+    }
+  }
+  void AskDelete(int32_t panel, std::function<void()> confirmed) override {
+    const auto tab = ShownTab(panel);
+    if (!tab) {
+      return;
+    }
+    DialogSpec dialog;
+    dialog.title =
+        std::string(i18n::T("bookmarkManager.deleteConfirmation.title"));
+    dialog.body =
+        std::string(i18n::T("bookmarkManager.deleteConfirmation.message"));
+    // Mac's default button is Delete too; the overlay page puts it last.
+    DialogButton cancel;
+    cancel.id = "cancel";
+    cancel.label = std::string(i18n::T("app.renameSpaceDialog.cancelButton"));
+    DialogButton remove;
+    remove.id = "delete";
+    remove.label =
+        std::string(i18n::T("bookmarkManager.deleteConfirmation.deleteAction"));
+    remove.is_default = true;
+    remove.destructive = true;
+    dialog.buttons = {cancel, remove};
+    if (std::optional<std::string> theme =
+            controller_->feature_host_->CurrentSpaceTheme(tab->shell)) {
+      dialog.theme = std::move(theme);
+    }
+    controller_->overlay_manager_.OpenDialog(
+        tab->shell, std::move(dialog),
+        [confirmed = std::move(confirmed)](const OverlayResult& result) {
+          if (result.kind == OverlayResult::Kind::kButton &&
+              result.id == "delete") {
+            confirmed();
+          }
+        });
+  }
 
  private:
   // The tab of `panel` while its window presents the tab's Browser; none else:

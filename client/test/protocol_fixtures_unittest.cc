@@ -4236,9 +4236,10 @@ TEST(DownloadsFixturesTest, TheClientMessagesAreTheFixtures) {
 TEST(BookmarksFixturesTest, TheFixturesAreWrittenAndRead) {
   EXPECT_EQ((std::set<std::string>{"edit", "icons", "tree"}),
             FixtureNames("client-to-bookmarks"));
-  EXPECT_EQ((std::set<std::string>{"expand", "new_folder", "open",
-                                   "open_new_tab", "rename", "set_url"}),
-            FixtureNames("bookmarks-to-client"));
+  EXPECT_EQ(
+      (std::set<std::string>{"delete", "editor", "expand", "new_folder", "open",
+                             "open_new_tab", "rename", "set_url"}),
+      FixtureNames("bookmarks-to-client"));
   BookmarkManagerRow split{"b2", "", "Docs", "https://docs.example/"};
   split.panes = {{"maps.example", "https://maps.example/"},
                  {"Mail", "https://mail.example/"}};
@@ -4307,6 +4308,20 @@ TEST(BookmarksFixturesTest, TheEditsAreRead) {
   EXPECT_EQ(Kind::kNewFolder, made.kind);
   EXPECT_EQ("f1", made.guid);
   EXPECT_TRUE(made.first);
+  const auto editor = ParseBookmarkManagerPageMessage(
+      LoadCompact("bookmarks-to-client", "editor"));
+  ASSERT_TRUE(editor.has_value());
+  const BookmarkManagerPageMessage edited =
+      editor.value_or(BookmarkManagerPageMessage{});
+  EXPECT_EQ(Kind::kEditor, edited.kind);
+  EXPECT_EQ("b1", edited.guid);
+  const auto remove = ParseBookmarkManagerPageMessage(
+      LoadCompact("bookmarks-to-client", "delete"));
+  ASSERT_TRUE(remove.has_value());
+  const BookmarkManagerPageMessage removed =
+      remove.value_or(BookmarkManagerPageMessage{});
+  EXPECT_EQ(Kind::kDelete, removed.kind);
+  EXPECT_EQ((std::vector<std::string>{"f1"}), removed.guids);
 }
 
 // The extensions menu button and its popup.

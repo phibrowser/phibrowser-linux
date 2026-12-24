@@ -543,10 +543,10 @@ describe("a row's menu", () => {
     press('Docs');
     rightPress('News');
     expect(selected()).toEqual(['News']);
-    expect(menuRows()).toEqual(['Copy Link', 'Rename...', 'Open in New Tab']);
+    expect(menuRows()).toEqual(['Copy Link', 'Rename...', 'Edit...', 'Open in New Tab', 'Delete']);
     rightPress('Reading');
     expect(selected()).toEqual(['Reading']);
-    expect(menuRows()).toEqual(['Rename...', 'New Nested Folder...']);
+    expect(menuRows()).toEqual(['Rename...', 'New Nested Folder...', 'Delete']);
   });
 
   test('does not come beside the rows', () => {
@@ -583,6 +583,16 @@ describe("a row's menu", () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
+  // Mac BookmarkManagerViewController.swift:779-787.
+  test('opens the editor of a bookmark', () => {
+    const { bridge, deliver } = start();
+    deliver(rows(true));
+    rightPress('News');
+    choose('Edit...');
+    expect(bridge.sent).toEqual([{ type: 'bookmarks_editor', guid: 'b1' }]);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
   test.each([
     ['vertical', 'Copy Left URL', 'Copy Right URL'],
     ['horizontal', 'Copy Top URL', 'Copy Bottom URL'],
@@ -592,7 +602,7 @@ describe("a row's menu", () => {
     const { deliver } = start();
     deliver([SPLIT(layout)]);
     rightPress('Two');
-    expect(menuRows()).toEqual([first, second, 'Open in New Tab']);
+    expect(menuRows()).toEqual([first, second, 'Open in New Tab', 'Delete']);
     choose(first);
     rightPress('One');
     choose(second);
@@ -631,12 +641,12 @@ describe("a row's menu", () => {
       fireEvent.keyDown(document.activeElement!, { key: name });
       return document.activeElement?.textContent;
     });
-    expect(walked).toEqual(['Rename...', 'Open in New Tab', 'Rename...']);
+    expect(walked).toEqual(['Rename...', 'Edit...', 'Rename...']);
     // From the menu's own edge, which a press gives the keyboard.
     const menu = screen.getByRole('menu');
     menu.focus();
     fireEvent.keyDown(menu, { key: 'ArrowUp' });
-    expect(document.activeElement?.textContent).toBe('Open in New Tab');
+    expect(document.activeElement?.textContent).toBe('Delete');
     expect(selected()).toEqual(['News']);
   });
 
@@ -645,7 +655,7 @@ describe("a row's menu", () => {
     deliver(rows(true));
     rightPress('News');
     deliver([page('b0', 'First', NEWS), ...rows(true)]);
-    expect(menuRows()).toHaveLength(3);
+    expect(menuRows()).toHaveLength(5);
     deliver(rows(false));
     expect(screen.queryByRole('menu')).toBeNull();
     expect(document.activeElement).toBe(list());
@@ -966,6 +976,66 @@ describe('a new folder', () => {
       bridge.deliver({ type: 'bookmarks_edit', guid: 'new' });
     });
     expect(document.activeElement).toBe(field());
+    expect(bridge.sent).toEqual([]);
+  });
+});
+
+// Mac BookmarkManagerViewController.swift:57-64, :810-811, :1313-1367.
+describe('a delete', () => {
+  const deleted = (guid: string) => ({ type: 'bookmarks_delete', guids: [guid] });
+
+  test("of a row's menu asks the client, for a bookmark, a folder and a split", () => {
+    const { bridge, deliver } = start();
+    deliver([...rows(true), SPLIT('vertical')]);
+    for (const name of ['News', 'Reading', 'Two']) {
+      rightPress(name);
+      choose('Delete');
+      expect(screen.queryByRole('menu')).toBeNull();
+    }
+    expect(bridge.sent).toEqual([deleted('b1'), deleted('f1'), deleted('s')]);
+    // The rows go with the next tree.
+    expect(titles()).toEqual(['Reading', 'News', 'Docs', 'One|Two|Three']);
+  });
+
+  test('of Ctrl+Delete is of the selected row', () => {
+    const { bridge, deliver } = start();
+    deliver(rows(true));
+    expect(key('Delete', { ctrlKey: true })).toBe(true);
+    expect(bridge.sent).toEqual([]);
+    press('News');
+    expect(key('Delete', { ctrlKey: true })).toBe(false);
+    expect(bridge.sent).toEqual([deleted('b1')]);
+    // Its row gone, nothing is selected any more.
+    deliver([folder('f1', 'Reading', true), page('b2', 'Docs', DOCS)]);
+    key('Delete', { ctrlKey: true });
+    expect(bridge.sent).toHaveLength(1);
+  });
+
+  test('has no other key', () => {
+    const { bridge, deliver } = start();
+    deliver(rows(true));
+    press('News');
+    expect(key('Delete')).toBe(true);
+    expect(key('Backspace')).toBe(true);
+    expect(key('Backspace', { ctrlKey: true })).toBe(true);
+    for (const more of [{ shiftKey: true }, { altKey: true }, { metaKey: true }]) {
+      expect(key('Delete', more)).toBe(true);
+      expect(key('Delete', { ctrlKey: true, ...more })).toBe(true);
+    }
+    expect(bridge.sent).toEqual([]);
+  });
+
+  test('is not made in an edit field or from an open menu', () => {
+    const { bridge, deliver } = start();
+    deliver(rows(true));
+    rename('News');
+    for (const ctrlKey of [false, true]) {
+      expect(inField('Delete', { ctrlKey })).toBe(true);
+      expect(inField('Backspace', { ctrlKey })).toBe(true);
+    }
+    inField('Escape');
+    rightPress('News');
+    fireEvent.keyDown(document.activeElement!, { key: 'Delete', ctrlKey: true });
     expect(bridge.sent).toEqual([]);
   });
 });

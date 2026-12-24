@@ -12,6 +12,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "client/bookmark_manager_page_json.h"
@@ -88,6 +89,20 @@ class FakeHost final : public BookmarkManagerHost {
     }
     return refuse ? "" : "new";
   }
+  void OpenEditor(int32_t panel, const std::string& guid) override {
+    log.push_back("editor:" + std::to_string(panel) + ":" + guid);
+  }
+  void Delete(int32_t panel, const std::vector<std::string>& guids) override {
+    std::string line = "delete:" + std::to_string(panel);
+    for (const std::string& guid : guids) {
+      line += ":" + guid;
+    }
+    log.push_back(line);
+  }
+  void AskDelete(int32_t panel, std::function<void()> confirmed) override {
+    log.push_back("ask:" + std::to_string(panel));
+    yes = std::move(confirmed);
+  }
 
   std::map<int32_t, std::vector<BookmarkNode>> trees;
   std::optional<BookmarkManagerSpace> space;
@@ -98,6 +113,8 @@ class FakeHost final : public BookmarkManagerHost {
   std::function<void()> on_changed;
   std::function<void()> on_open;
   std::function<void()> on_folder;
+  // The answer the last question waits for.
+  std::function<void()> yes;
   bool refuse = false;
 };
 
@@ -149,6 +166,14 @@ constexpr char kFolderLastInF1[] =
     R"({"v":1,"type":"bookmarks_new_folder","parent":"f1","first":false})";
 constexpr char kFolderAtTheEnd[] =
     R"({"v":1,"type":"bookmarks_new_folder","parent":"","first":false})";
+
+constexpr char kEditorB1[] = R"({"v":1,"type":"bookmarks_editor","guid":"b1"})";
+constexpr char kDeleteB1[] =
+    R"({"v":1,"type":"bookmarks_delete","guids":["b1"]})";
+constexpr char kDeleteF1[] =
+    R"({"v":1,"type":"bookmarks_delete","guids":["f1"]})";
+constexpr char kDeleteB2F1[] =
+    R"({"v":1,"type":"bookmarks_delete","guids":["b2","f1"]})";
 
 class BookmarkManagerPagesTest : public testing::Test {
  protected:
@@ -402,6 +427,15 @@ TEST_F(BookmarkManagerPagesTest, WhatIsNotAMessageOfThePageIsDropped) {
         R"({"v":1,"type":"bookmarks_new_folder","parent":7,"first":true})",
         R"({"v":1,"type":"bookmarks_new_folder","parent":"f1"})",
         R"({"v":1,"type":"bookmarks_new_folder","parent":"f1","first":1})",
+        R"({"v":1,"type":"bookmarks_editor"})",
+        R"({"v":1,"type":"bookmarks_editor","guid":""})",
+        R"({"v":1,"type":"bookmarks_editor","guids":["b1"]})",
+        R"({"v":2,"type":"bookmarks_delete","guids":["b1"]})",
+        R"({"v":1,"type":"bookmarks_delete","guid":"b1"})",
+        R"({"v":1,"type":"bookmarks_delete","guids":"b1"})",
+        R"({"v":1,"type":"bookmarks_delete","guids":[]})",
+        R"({"v":1,"type":"bookmarks_delete","guids":["b1",""]})",
+        R"({"v":1,"type":"bookmarks_delete","guids":["b1",7]})",
         R"({"v":1,"type":"bookmarks_expand","expanded":true})",
         R"({"v":1,"type":"bookmarks_expand","guid":"","expanded":true})",
         R"({"v":1,"type":"bookmarks_expand","guid":7,"expanded":true})",
@@ -536,10 +570,101 @@ TEST_F(BookmarkManagerPagesTest, APageGoneWhileItsFolderIsMadeIsSafe) {
   EXPECT_TRUE(posts_[1].empty());
 }
 
+// Mac BookmarkManagerViewController.swift:1164-1167.
+TEST_F(BookmarkManagerPagesTest, TheEditorIsOfABookmarkThatIsNoSplit) {
+  BookmarkNode split = Page("s", "", "One", "https://one.example/");
+  split.panes = {{"https://two.example/", "Two"}};
+  host_.trees[1].push_back(split);
+  host_.trees[2].push_back(Page("b9", "", "Far", "https://far.example/"));
+  Open(1);
+  pages_.OnPageMessage(1, kEditorB1);
+  EXPECT_EQ(host_.log, (std::vector<std::string>{"editor:1:b1"}));
+  for (const char* json :
+       {R"({"v":1,"type":"bookmarks_editor","guid":"f1"})",
+        R"({"v":1,"type":"bookmarks_editor","guid":"s"})",
+        R"({"v":1,"type":"bookmarks_editor","guid":"b9"})",
+        R"({"v":1,"type":"bookmarks_editor","guid":"gone"})"}) {
+    pages_.OnPageMessage(1, json);
+  }
+  EXPECT_EQ(host_.log.size(), 1u);
+}
+
+// Mac BookmarkManagerViewController.swift:1313-1322.
+TEST_F(BookmarkManagerPagesTest, OneBookmarkIsDeletedWithoutAQuestion) {
+  Open(1);
+  pages_.OnPageMessage(1, kDeleteB1);
+  EXPECT_EQ(host_.log, (std::vector<std::string>{"delete:1:b1"}));
+}
+
+// An empty folder asks as well.
+TEST_F(BookmarkManagerPagesTest, AFolderIsDeletedOnlyAfterAYes) {
+  Open(1);
+  pages_.OnPageMessage(1, kDeleteF1);
+  ASSERT_EQ(host_.log, (std::vector<std::string>{"ask:1"}));
+  host_.yes();
+  EXPECT_EQ(host_.log, (std::vector<std::string>{"ask:1", "delete:1:f1"}));
+  host_.log.clear();
+  host_.trees[1] = {Folder("f1", "", "Empty")};
+  pages_.OnPageMessage(1, kDeleteF1);
+  EXPECT_EQ(host_.log, (std::vector<std::string>{"ask:1"}));
+}
+
+// Mac BookmarkManagerViewController.swift:1314-1316: a row goes with a folder
+// above it that is in the list, and is not counted; nor is what is no row.
+TEST_F(BookmarkManagerPagesTest, OnlyTheTopRowsOfTheListCount) {
+  host_.trees[1] = {Folder("f1", "", "Reading"), Folder("f2", "f1", "Deep"),
+                    Page("b1", "f2", "News", "https://news.example/"),
+                    Page("b2", "", "Docs", "https://docs.example/"),
+                    Page("b3", "", "Mail", "https://mail.example/")};
+  Open(1);
+  pages_.OnPageMessage(
+      1, R"({"v":1,"type":"bookmarks_delete","guids":["b1","b2","f1"]})");
+  ASSERT_EQ(host_.log, (std::vector<std::string>{"ask:1"}));
+  host_.yes();
+  EXPECT_EQ(host_.log.back(), "delete:1:b2:f1");
+  host_.log.clear();
+  // Two bookmarks ask; one named twice, or beside what is no row, does not.
+  pages_.OnPageMessage(
+      1, R"({"v":1,"type":"bookmarks_delete","guids":["b3","b2"]})");
+  ASSERT_EQ(host_.log, (std::vector<std::string>{"ask:1"}));
+  host_.log.clear();
+  pages_.OnPageMessage(
+      1,
+      R"({"v":1,"type":"bookmarks_delete","guids":["gone","b2","f9","b2"]})");
+  EXPECT_EQ(host_.log, (std::vector<std::string>{"delete:1:b2"}));
+  host_.log.clear();
+  pages_.OnPageMessage(
+      1, R"({"v":1,"type":"bookmarks_delete","guids":["f9","gone"]})");
+  EXPECT_TRUE(host_.log.empty());
+}
+
+// Mac BookmarkManagerViewController.swift:1347-1354.
+TEST_F(BookmarkManagerPagesTest, WhatWentBeforeTheYesIsSkipped) {
+  Open(1);
+  pages_.OnPageMessage(1, kDeleteB2F1);
+  ASSERT_EQ(host_.log, (std::vector<std::string>{"ask:1"}));
+  host_.trees[1] = {Page("b2", "", "Docs", "https://docs.example/")};
+  host_.yes();
+  EXPECT_EQ(host_.log.back(), "delete:1:b2");
+  host_.log.clear();
+  host_.trees[1].clear();
+  host_.yes();
+  EXPECT_TRUE(host_.log.empty());
+}
+
+TEST_F(BookmarkManagerPagesTest, AYesAfterThePageIsGoneDeletesNothing) {
+  Open(1);
+  pages_.OnPageMessage(1, kDeleteF1);
+  ASSERT_TRUE(host_.yes);
+  pages_.RemovePage(1);
+  host_.yes();
+  EXPECT_EQ(host_.log, (std::vector<std::string>{"ask:1"}));
+}
+
 TEST_F(BookmarkManagerPagesTest, APageThatIsNotReadyIsNotHeard) {
   Add(1);
-  for (const char* json :
-       {kOpenF1, kOpenB1, kNewTabB1, kRenameB1, kUrlB1, kFolderFirstInF1}) {
+  for (const char* json : {kOpenF1, kOpenB1, kNewTabB1, kRenameB1, kUrlB1,
+                           kFolderFirstInF1, kEditorB1, kDeleteB1}) {
     pages_.OnPageMessage(1, json);
   }
   EXPECT_TRUE(host_.log.empty());

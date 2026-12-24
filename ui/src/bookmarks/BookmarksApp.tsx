@@ -269,8 +269,16 @@ function Tree({ rows, selected, list, ...rest }: TreeProps) {
     if (!edit && document.activeElement === document.body) list.current?.focus();
   }, [list, edit]);
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.altKey || event.metaKey || event.shiftKey) return;
     const current = visible.find(({ row }) => row.guid === selected)?.row;
+    if (event.ctrlKey) {
+      // Mac's Command+Delete (BookmarkManagerViewController.swift:57-64).
+      if (event.key === 'Delete' && current) {
+        bridge.send({ type: 'bookmarks_delete', guids: [current.guid] });
+        event.preventDefault();
+      }
+      return;
+    }
     switch (event.key) {
       case 'ArrowDown':
       case 'ArrowUp': {
@@ -436,6 +444,12 @@ export function BookmarksApp({ bridge }: { readonly bridge: Bridge }) {
           }}
           onOpenInNewTab={() => {
             bridge.send({ type: 'bookmarks_open_new_tab', guids: [menuRow.guid] });
+          }}
+          onEdit={() => {
+            bridge.send({ type: 'bookmarks_editor', guid: menuRow.guid });
+          }}
+          onDelete={() => {
+            bridge.send({ type: 'bookmarks_delete', guids: [menuRow.guid] });
           }}
           onClose={closeMenu}
           onGone={focusList}
