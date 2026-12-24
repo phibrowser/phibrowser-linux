@@ -788,6 +788,45 @@ describe.each([
     expect(list.querySelectorAll('.tab-row')).toHaveLength(2);
   });
 
+  // One row, one line and one message, whatever its pages (Mac
+  // SidebarTabListViewController.swift:1533-1537, BrowserState.swift:9588-9591).
+  it.each([
+    ['between two tabs', 410, 2, '315px'],
+    ['the blank area', 550, 0, '351px'],
+    ['the lower half of the divider', 375, 1, '279px'],
+  ])('drops a split bookmark once: %s', (_what, y, before, top) => {
+    const { bridge, list, row, line } = setup(ROWS, together);
+    const { data } = start(row('S'));
+    for (const type of ['dragEnter', 'dragOver'] as const) {
+      expect(drag(type, list, y, data)).toBe(false);
+      expect(list.querySelectorAll('.tab-drop-line')).toHaveLength(1);
+      expect(listLine(list)).toBe(top);
+      expect(line()).toBeNull();
+    }
+    bridge.sent.length = 0;
+    expect(drag('drop', list, y, data)).toBe(false);
+    fireEvent.dragEnd(row('S'), { dataTransfer: data });
+    expect(bridge.sent).toEqual([{ type: 'bm_to_tabs', guid: 'S', before }]);
+    expect(listLine(list)).toBeNull();
+    expect(sidebarDrag()).toBeNull();
+  });
+
+  it.each(['F1', 'S'])('makes no split on the middle of a tab row: %s', (guid) => {
+    const { bridge, list, row } = setup(ROWS, together);
+    const { data } = start(row(guid));
+    for (const [y, before] of [
+      [396, 1],
+      [400, 2],
+    ] as const) {
+      drag('dragOver', list, y, data);
+      expect(listLine(list)).toBe(before === 1 ? '279px' : '315px');
+      expect(list.querySelector('.split-drop-placeholder')).toBeNull();
+    }
+    bridge.sent.length = 0;
+    drag('drop', list, 400, data);
+    expect(bridge.sent).toEqual([{ type: 'bm_to_tabs', guid, before: 2 }]);
+  });
+
   it('is accepted, with no line and no drop, where a tab would join a group', () => {
     const { bridge, emit, list, layout, row } = setup(ROWS, together);
     emit({
@@ -818,7 +857,6 @@ describe.each([
   it.each([
     ['a folder', 'F'],
     ['a closed folder', 'C'],
-    ['a split bookmark', 'S'],
   ])('is not accepted for %s', (_what, guid) => {
     const { bridge, list, row, line } = setup(ROWS, together);
     const { data } = start(row(guid));

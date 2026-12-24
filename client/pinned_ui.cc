@@ -594,7 +594,7 @@ void PinnedBookmarksUi::OnDropBetweenGridAndList(phi_framework::ShellId shell,
       if (bookmarks_ && listed &&
           (action.before_guid.empty() || FindCell(cells, action.before_guid))) {
         bookmarks_->MoveToPinned(where, host_.RawTabs(shell), action.guid,
-                                 action.before_guid);
+                                 action.before_guid, host_.Splits(shell));
       }
     } else if (const PinCell* cell = FindCell(cells, action.guid);
                cell &&

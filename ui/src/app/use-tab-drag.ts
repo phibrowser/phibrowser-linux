@@ -209,8 +209,8 @@ export function useTabDrag(
       const split = row.matches('.split-row');
       startSidebarDrag(event.dataTransfer, { kind: 'tab', id: tabIdOf(row), split });
     };
-    // Of the bookmark rows only a single page becomes a tab: no folder (Mac
-    // :2351-2358) and, for now, no split bookmark; the grid takes the same ones.
+    // Of the bookmark rows a page and a split bookmark, no folder (Mac
+    // :2351-2358); the grid takes the same ones.
     const takes = (dragged: SidebarDrag) =>
       dragged.kind !== 'bookmark' || isPinnable(client.getState().bookmarks?.items, dragged.guid);
     const onOver = (event: DragEvent) => {

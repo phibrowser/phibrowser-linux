@@ -839,8 +839,8 @@ export interface TabPinMessage {
   readonly before_guid: string;
 }
 /**
- * A bookmark row dropped in the pinned grid: the bookmark `guid`, no folder and
- * no split bookmark, is to become a pinned tab before the cell of
+ * A bookmark row dropped in the pinned grid: the bookmark `guid`, no folder, is
+ * to become a pinned tab, a split bookmark one pinned split, before the cell of
  * `before_guid`, or last when that is "". The page shows an empty slot there
  * until its next `pinned` slice.
  */
@@ -1344,10 +1344,10 @@ export interface BmMoveMessage {
   readonly before_guid: string;
 }
 /**
- * A bookmark row dropped in the tab list: the bookmark `guid`, no folder and no
- * split bookmark, is removed and its page is a normal tab before the tab
- * `before`, or after the last one when that is 0. The page keeps no preview: the
- * client's next slices show the list and the section.
+ * A bookmark row dropped in the tab list: the bookmark `guid`, no folder, is
+ * removed and its page is a normal tab, a split bookmark's pages one split,
+ * before the tab `before`, or after the last one when that is 0. The page keeps
+ * no preview: the client's next slices show the list and the section.
  */
 export interface BmToTabsMessage {
   readonly type: 'bm_to_tabs';

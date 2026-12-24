@@ -228,14 +228,21 @@ class BookmarkActions {
   // saved address and title before the unit of the record `before`, or last
   // when that is "", and is deleted; its tab in this Browser stays open as the
   // record's (PinnedActions::PinPage). Any other tab of this Browser marked
-  // with it closes, as Delete closes it. Nothing for a folder, a split
-  // bookmark, one without an address, or one whose tab is a pane of a split
-  // or in a tab group. True when it was moved; when a step is refused nothing
-  // has changed.
+  // with it closes, as Delete closes it. Nothing for a folder, one without an
+  // address, or one whose tab is a pane of a split or in a tab group. True when
+  // it was moved; when a step is refused nothing has changed.
+  // A split bookmark (Mac savePinnedSplitFromBookmark, :9920-9971) becomes one
+  // pinned split of its saved pages (PinnedActions::PinPages) with the layout
+  // of the split bound to it in this Browser, one of `splits`, else the saved
+  // one; that split's panes stay open as the records'. Nothing when that split
+  // has another number of panes, or is not listed yet right after a press. A
+  // pane that left its tab group for this stays out of it when a later step is
+  // refused.
   bool MoveToPinned(const Where& where,
                     const std::vector<TabItem>& tabs,
                     const std::string& guid,
-                    const std::string& before);
+                    const std::string& before,
+                    const std::vector<TabSplit>& splits = {});
   // A row dropped in the tab list (Mac moveBookmarkOut(_:toNormalTabs:),
   // BrowserState.swift:9575-9626): the bookmark's tab in this Browser stays
   // open as a normal tab before the tab `before`, or last when that is 0, not
@@ -244,7 +251,14 @@ class BookmarkActions {
   // closes, as Delete closes it. The bookmark goes last, so that a refused step
   // leaves it: its tab gets the mark back (not its place in the strip, which no
   // list shows for a bookmark's tab), a page just opened closes. Nothing for a
-  // folder, a split bookmark or one without an address. True when it was moved.
+  // folder or one without an address. True when it was moved.
+  // A split bookmark (Mac openSplitBookmarkAsTabs, :9980-10024): the split
+  // bound to it in this Browser goes there whole, bound to nothing any more;
+  // without one its pages open as a new split there. Where Mac deletes the
+  // bookmark whatever becomes of that split, it stays here when the split does
+  // not open (its pages are then normal tabs, as after a press). Nothing right
+  // after a press, while `tabs` does not have the split it opened. A split that
+  // moved is not moved back when the bookmark could not be deleted.
   bool MoveToTabs(const Where& where,
                   const std::vector<TabItem>& tabs,
                   const std::string& guid,
@@ -335,6 +349,28 @@ class BookmarkActions {
   const BoundSplit* LiveSplit(const Where& where,
                               const std::vector<TabItem>& tabs,
                               const std::string& guid) const;
+
+  // Whether a split is bound to `guid` that `tabs` does not have: a press has
+  // just opened it.
+  bool AwaitsSplit(const Where& where,
+                   const std::vector<TabItem>& tabs,
+                   const std::string& guid) const;
+  // Ends the binding of `guid`, to a split `tabs` has, then `then`; when that
+  // is refused the binding is as before. What `then` said.
+  bool WithoutBinding(const Where& where,
+                      const std::vector<TabItem>& tabs,
+                      const std::string& guid,
+                      const std::function<bool()>& then);
+  // MoveToTabs and MoveToPinned of the split bookmark `node`.
+  bool MoveSplitToTabs(const Where& where,
+                       const std::vector<TabItem>& tabs,
+                       const BookmarkNode& node,
+                       int32_t before);
+  bool MoveSplitToPinned(const Where& where,
+                         const std::vector<TabItem>& tabs,
+                         const BookmarkNode& node,
+                         const std::string& before,
+                         const std::vector<TabSplit>& splits);
 
   // Whether `where`'s bindings are saved with the account: not in an
   // Incognito Space (Mac !isIncognito, BrowserState+Bookmark.swift:543),

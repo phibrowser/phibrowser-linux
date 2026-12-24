@@ -572,6 +572,64 @@ TEST_F(PinnedTest, ADraggedBookmarksActiveTabStaysActiveAsTheCells) {
             std::string::npos);
 }
 
+// An open split bookmark dropped in the grid (Mac BrowserState.swift:
+// 9920-9971): one pinned split, its split's panes the cells' where they are.
+TEST_F(PinnedTest, ADraggedSplitBookmarkIsAPinnedSplitWithItsPanes) {
+  source_.pins.records = {Rec("A", "https://a/"), Rec("B", "https://b/")};
+  BookmarkNode mark = Mark("s");
+  mark.panes = {{"https://s2/", "two"}};
+  source_.bookmarks.Tree("default-space") = {mark, Mark("n")};
+  tabs_.windows[100] = ThreeTabs();
+  const ShellId shell = Start();
+  Page(shell, R"({"v":1,"type":"bm_click","guid":"s"})");
+  TabsSnapshot& strip = tabs_.windows[100];
+  for (int32_t id : {9000, 9001}) {
+    TabItem pane;
+    pane.id = id;
+    pane.url = "https://pane/";
+    pane.split_id = "s1";
+    strip.items.push_back(pane);
+  }
+  TabSplit split;
+  split.id = "s1";
+  split.horizontal = true;
+  split.tabs = {9000, 9001};
+  strip.splits = {split};
+  const auto report = [&] {
+    const ViewOf now(100, strip);
+    controller_.OnWindowChanged(now.view,
+                                phi_framework::WindowChangeReason::kTabs);
+    host_.RunTasks();
+  };
+  report();
+  source_.pins.calls.clear();
+  tabs_.calls.clear();
+  const size_t told = PostsWith(shell, "\"pinned\":{");
+  Page(shell, BmPin("s", "B"));
+  // The layout is the open split's.
+  EXPECT_EQ(source_.pins.calls,
+            (std::vector<std::string>{"unit Default default-space horizontal "
+                                      "https://s/ https://s2/ at 1"}));
+  EXPECT_GT(PostsWith(shell, "\"pinned\":{"), told);
+  for (const char* verb :
+       {"open", "close", "activate", "before", "toend", "split", "unsplit"}) {
+    EXPECT_EQ(tabs_.CountCalls(verb), 0) << verb;
+  }
+  report();
+  const std::string cells = LastPage(shell, "\"pinned\"");
+  // One cell: the second record is a pane of the first one's, whose own tab is
+  // written after it.
+  EXPECT_EQ(OrderIn(cells), "A G1 G2 B");
+  const std::string second = ItemIn(cells, "G2");
+  EXPECT_NE(second.find("\"tab\":9001,"), std::string::npos) << cells;
+  EXPECT_NE(second.find("\"tab\":9000,"), std::string::npos) << cells;
+  controller_.OnShellPageReady(shell);
+  const std::string list = LastPage(shell, "\"tabs\"");
+  EXPECT_EQ(list.find("\"id\":9000,"), std::string::npos);
+  EXPECT_EQ(list.find("\"id\":9001,"), std::string::npos);
+  EXPECT_EQ(ItemIn(LastPage(shell, "\"bookmarks\""), "s"), "");
+}
+
 // The page keeps an empty slot until its next pinned slice: it gets one also
 // for what is refused.
 TEST_F(PinnedTest, ADropOfABookmarkThatIsRefusedStillSendsThePinnedSlice) {
@@ -579,9 +637,7 @@ TEST_F(PinnedTest, ADropOfABookmarkThatIsRefusedStillSendsThePinnedSlice) {
   BookmarkNode folder = Mark("f");
   folder.folder = true;
   folder.url.clear();
-  BookmarkNode split = Mark("s");
-  split.panes = {{"https://s2/", "two"}};
-  source_.bookmarks.Tree("default-space") = {folder, Mark("in", "f"), split,
+  source_.bookmarks.Tree("default-space") = {folder, Mark("in", "f"),
                                              Mark("m")};
   tabs_.windows[100] = ThreeTabs();
   Retag(tabs_, 100, 2, "m");
@@ -589,10 +645,9 @@ TEST_F(PinnedTest, ADropOfABookmarkThatIsRefusedStillSendsThePinnedSlice) {
   source_.pins.calls.clear();
   source_.bookmarks.calls.clear();
   tabs_.calls.clear();
-  // Unknown, in a closed folder, a folder, a split bookmark; no such cell.
+  // Unknown, in a closed folder, a folder; no such cell.
   for (const std::string& drop :
-       {BmPin("zz", ""), BmPin("in", ""), BmPin("f", ""), BmPin("s", ""),
-        BmPin("m", "nope")}) {
+       {BmPin("zz", ""), BmPin("in", ""), BmPin("f", ""), BmPin("m", "nope")}) {
     host_.posts.clear();
     Page(shell, drop);
     EXPECT_EQ(OrderIn(LastPage(shell, "\"pinned\"")), "A") << drop;

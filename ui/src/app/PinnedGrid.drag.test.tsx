@@ -444,7 +444,17 @@ describe('dragging a bookmark row over the cells', () => {
     expect(bridge.sent).toEqual([]);
   });
 
-  it.each(['f', 's', 'unlisted'])('does not take %s', (guid) => {
+  // One cell for all its pages (Mac PinnedTabViewController.swift:1836-1856).
+  it('opens one slot for a split bookmark and sends one bm_pin', () => {
+    const { send, data, shown, bridge } = dragged('s');
+    send('dragOver', OVER[1], data);
+    expect(shown()).toBe('A_BCD');
+    expect(send('drop', OVER[1], data)).toBe(false);
+    expect(shown()).toBe('A_BCD');
+    expect(bridge.sent).toEqual([{ type: 'bm_pin', guid: 's', before_guid: 'B' }]);
+  });
+
+  it.each(['f', 'unlisted'])('does not take %s', (guid) => {
     const { send, data, shown, bridge } = dragged(guid);
     for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
       expect(send(type, OVER[1], data)).toBe(true);

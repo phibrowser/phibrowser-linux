@@ -872,11 +872,9 @@ TEST_F(BookmarkTest, ABookmarkWhosePageAUrlRuleSendsElsewhereIsStillRemoved) {
 }
 
 TEST_F(BookmarkTest, ADropInTheTabListOfNoRowOrAtNoPlaceDoesNothing) {
-  BookmarkNode split = Mark("s", "", "https://s/");
-  split.panes = {{"https://s2/", "two"}};
-  source_.bookmarks.Tree("default-space") = {
-      Mark("a", "", "https://a/"), Folder("f", ""),
-      Mark("f1", "f", "https://f1/"), split};
+  source_.bookmarks.Tree("default-space") = {Mark("a", "", "https://a/"),
+                                             Folder("f", ""),
+                                             Mark("f1", "f", "https://f1/")};
   PinRecord pin;
   pin.guid = "P1";
   pin.url = "https://p/";
@@ -900,7 +898,6 @@ TEST_F(BookmarkTest, ADropInTheTabListOfNoRowOrAtNoPlaceDoesNothing) {
       BmToTabs("nope", 2),  // No row.
       BmToTabs("f1", 2),    // Not listed: in a closed folder.
       BmToTabs("f", 2),     // A folder.
-      BmToTabs("s", 2),     // A split bookmark.
       BmToTabs("a", 7),     // No tab.
       BmToTabs("a", 3),     // Its own tab, which is no row of the list.
       BmToTabs("a", 4),     // A pinned tab.
@@ -2021,6 +2018,93 @@ TEST_F(BookmarkTest, APressOpensTheSplitTheRowStandsForItAndCloseClosesIt) {
   Choose(shell, "close_tab");
   EXPECT_EQ(tabs_.calls,
             (std::vector<std::string>{"close 100 9000", "close 100 9001"}));
+}
+
+// ThreeTabs and the split s1 of 9000 and 9001, which a press on the split
+// bookmark sb opened at the end.
+TabsSnapshot ThreeTabsAndTheOpenedSplit() {
+  TabsSnapshot tabs = ThreeTabs();
+  for (int32_t id : {9000, 9001}) {
+    TabItem pane;
+    pane.id = id;
+    pane.url = id == 9000 ? "https://a/" : "https://b/";
+    pane.split_id = "s1";
+    tabs.items.push_back(pane);
+  }
+  TabSplit split;
+  split.id = "s1";
+  split.tabs = {9000, 9001};
+  tabs.splits = {split};
+  return tabs;
+}
+
+// The order of the tabs `ids` in the page's tab list.
+std::vector<int> OrderOf(const std::string& list, std::vector<int> ids) {
+  const auto at = [&list](int id) {
+    return list.find("\"id\":" + std::to_string(id) + ",");
+  };
+  std::erase_if(ids, [&at](int id) { return at(id) == std::string::npos; });
+  std::ranges::sort(ids, {}, at);
+  return ids;
+}
+
+// An open split bookmark dropped in the tab list (Mac BrowserState.swift:
+// 9980-10024): told once when it is done, and the split stands before the tab
+// named once the framework reports it. In another window of the Space the same
+// bookmark's split stays open and becomes a normal one.
+TEST_F(BookmarkTest, ASplitBookmarkDroppedInTheTabListIsASplitThere) {
+  BookmarkNode split = Mark("sb", "", "https://a/");
+  split.panes = {{"https://b/", "B"}};
+  source_.bookmarks.Tree("default-space") = {split,
+                                             Mark("c", "", "https://c/")};
+  const ShellId shell = Start();
+  const ShellId second = SecondWindow(101);
+  Page(shell, "{\"v\":1,\"type\":\"bm_click\",\"guid\":\"sb\"}");
+  tabs_.windows[100] = ThreeTabsAndTheOpenedSplit();
+  ReportTabs(100);
+  Page(second, "{\"v\":1,\"type\":\"bm_click\",\"guid\":\"sb\"}");
+  TabsSnapshot& other = tabs_.windows[101] = ThreeTabsAndTheOpenedSplit();
+  for (size_t i : {3, 4}) {
+    other.items[i].id += 2;
+    other.items[i].split_id = "s2";
+  }
+  other.splits[0].id = "s2";
+  other.splits[0].tabs = {9002, 9003};
+  ReportTabs(101);
+  ASSERT_TRUE(OrderOf(LastPage(shell, "\"tabs\""), {9000, 9001}).empty());
+  ASSERT_TRUE(OrderOf(LastPage(second, "\"tabs\""), {9002, 9003}).empty());
+  tabs_.calls.clear();
+  source_.bookmarks.calls.clear();
+  const size_t posts = host_.posts.size();
+  const size_t rows = PostsWith(shell, "\"bookmarks\"");
+  std::vector<size_t> during;
+  tabs_.on_call = [&](const std::string& call) {
+    if (call.starts_with("before")) {
+      during.push_back(host_.posts.size());
+    }
+  };
+  source_.bookmarks.on_delete = [&] { during.push_back(host_.posts.size()); };
+  Page(shell, BmToTabs("sb", 2));
+  EXPECT_EQ(during, (std::vector<size_t>{posts, posts}));
+  EXPECT_EQ(tabs_.CountCalls("before 100 9000 2"), 1);
+  for (const char* verb :
+       {"open", "close", "tag", "activate", "split", "toend"}) {
+    EXPECT_EQ(tabs_.CountCalls(verb), 0) << verb;
+  }
+  EXPECT_EQ(source_.bookmarks.calls, (std::vector<std::string>{"delete sb"}));
+  EXPECT_EQ(PostsWith(shell, "\"bookmarks\""), rows + 1);
+  // The framework reports the split in its place.
+  std::vector<TabItem>& items = tabs_.windows[100].items;
+  std::rotate(items.begin() + 1, items.begin() + 3, items.end());
+  ReportTabs(100);
+  EXPECT_EQ(OrderOf(LastPage(shell, "\"tabs\""), {1, 2, 3, 9000, 9001}),
+            (std::vector<int>{1, 9000, 9001, 2, 3}));
+  EXPECT_EQ(RowsOf(LastPage(shell, "\"bookmarks\"")),
+            (std::vector<std::string>{"c"}));
+  EXPECT_EQ(OrderOf(LastPage(second, "\"tabs\""), {9002, 9003}),
+            (std::vector<int>{9002, 9003}));
+  EXPECT_EQ(RowsOf(LastPage(second, "\"bookmarks\"")),
+            (std::vector<std::string>{"c"}));
 }
 
 // Ctrl+W on a pane of a split bound to a bookmark closes

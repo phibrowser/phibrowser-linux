@@ -17,6 +17,7 @@
 #include "client/bookmark_tabs.h"
 #include "client/edited_url.h"
 #include "client/menu_specs.h"
+#include "client/pin_store.h"
 #include "client/pinned_actions.h"
 #include "client/space_model.h"
 #include "client/stored_url.h"
@@ -68,6 +69,18 @@ std::set<std::string> Subtree(const std::vector<BookmarkNode>& nodes,
     }
   }
   return inside;
+}
+
+// A split bookmark's saved addresses in slot order (Mac splitPaneURLs,
+// BookmarkModel.swift:926-939).
+std::vector<std::string> SplitUrls(const BookmarkNode& node) {
+  std::vector<std::string> urls;
+  urls.reserve(node.panes.size() + 1);
+  urls.push_back(node.url);
+  for (const SplitPane& pane : node.panes) {
+    urls.push_back(pane.url);
+  }
+  return urls;
 }
 
 }  // namespace
@@ -971,14 +984,18 @@ bool BookmarkActions::MakeAt(
 bool BookmarkActions::MoveToPinned(const Where& where,
                                    const std::vector<TabItem>& tabs,
                                    const std::string& guid,
-                                   const std::string& before) {
+                                   const std::string& before,
+                                   const std::vector<TabSplit>& splits) {
   if (!Usable()) {
     return false;
   }
   const std::vector<BookmarkNode> nodes = Nodes(where);
   const BookmarkNode* node = FindNode(nodes, guid);
-  if (!node || node->folder || !node->panes.empty() || node->url.empty()) {
+  if (!node || node->folder || node->url.empty()) {
     return false;
+  }
+  if (!node->panes.empty()) {
+    return MoveSplitToPinned(where, tabs, *node, before, splits);
   }
   const TabItem* open = TabMarked(tabs, guid);
   // As PinnedActions::Pin refuses a pane; a grouped tab's mark would leave a
@@ -1008,9 +1025,11 @@ bool BookmarkActions::MoveToTabs(const Where& where,
   }
   const std::vector<BookmarkNode> nodes = Nodes(where);
   const BookmarkNode* node = FindNode(nodes, guid);
-  if (!node || node->folder || !node->panes.empty() ||
-      TrimSpaces(node->url).empty()) {
+  if (!node || node->folder || TrimSpaces(node->url).empty()) {
     return false;
+  }
+  if (!node->panes.empty()) {
+    return MoveSplitToTabs(where, tabs, *node, before);
   }
   const auto refused = [this](const char* what) {
     if (problem_) {
@@ -1053,6 +1072,129 @@ bool BookmarkActions::MoveToTabs(const Where& where,
                          : "a bookmark's tab could not be moved");
   }
   return true;
+}
+
+bool BookmarkActions::AwaitsSplit(const Where& where,
+                                  const std::vector<TabItem>& tabs,
+                                  const std::string& guid) const {
+  return !LiveSplit(where, tabs, guid) &&
+         SplitsOf(where.instance).count(guid) > 0;
+}
+
+bool BookmarkActions::WithoutBinding(const Where& where,
+                                     const std::vector<TabItem>& tabs,
+                                     const std::string& guid,
+                                     const std::function<bool()>& then) {
+  const Bindings before = SplitsOf(where.instance);
+  const auto was = bound_[where.instance].extract(guid);
+  Save(where, before, tabs);
+  if (then()) {
+    return true;
+  }
+  if (!was.empty()) {
+    const Bindings without = SplitsOf(where.instance);
+    bound_[where.instance][guid] = was.mapped();
+    Save(where, without, tabs);
+  }
+  return false;
+}
+
+bool BookmarkActions::MoveSplitToTabs(const Where& where,
+                                      const std::vector<TabItem>& tabs,
+                                      const BookmarkNode& node,
+                                      int32_t before) {
+  if (AwaitsSplit(where, tabs, node.guid)) {
+    return false;
+  }
+  const int64_t browser = where.instance;
+  const char* problem = "";
+  const auto refused = [&] {
+    if (problem_) {
+      problem_(std::string(problem) +
+               "; the dropped bookmark stays a bookmark");
+    }
+    return false;
+  };
+  if (const BoundSplit* live = LiveSplit(where, tabs, node.guid)) {
+    // One move takes the whole split along. The binding goes first: Delete
+    // closes the panes of a split that is still bound (Mac BrowserState.swift:
+    // 9888-9898).
+    const int32_t pane =
+        std::ranges::find(tabs, live->split, &TabItem::split_id)->id;
+    const bool done = WithoutBinding(where, tabs, node.guid, [&] {
+      problem = "a bookmark's split could not be moved";
+      if (!(before == 0 ? backend_->MoveTabToEnd(browser, pane)
+                        : backend_->MoveTabBefore(browser, pane, before))) {
+        return false;
+      }
+      problem = "a split bookmark could not be deleted";
+      return Delete(where, tabs, node.guid);
+    });
+    return done || refused();
+  }
+  const std::string made = OpenPagesAsSplit(*backend_, browser, SplitUrls(node),
+                                            node.layout == "horizontal");
+  if (made.empty()) {
+    problem = "a split bookmark's pages could not be opened as a split";
+    return refused();
+  }
+  std::vector<int32_t> panes;
+  TabsSnapshot now;
+  if (backend_->Snapshot(browser, &now)) {
+    for (const TabItem& item : now.items) {
+      if (item.split_id == made) {
+        panes.push_back(item.id);
+      }
+    }
+  }
+  const bool placed =
+      before == 0 || (!panes.empty() &&
+                      backend_->MoveTabBefore(browser, panes.front(), before));
+  if (!placed || !Delete(where, tabs, node.guid)) {
+    for (int32_t pane : panes) {
+      backend_->CloseTab(browser, pane);
+    }
+    problem = placed ? "a split bookmark could not be deleted"
+                     : "a split bookmark's new split could not be placed";
+    return refused();
+  }
+  return true;
+}
+
+bool BookmarkActions::MoveSplitToPinned(const Where& where,
+                                        const std::vector<TabItem>& tabs,
+                                        const BookmarkNode& node,
+                                        const std::string& before,
+                                        const std::vector<TabSplit>& splits) {
+  if (AwaitsSplit(where, tabs, node.guid)) {
+    return false;
+  }
+  // The saved pages; a pane without a title has its address for one (Mac
+  // splitPanes, BookmarkModel.swift:1056-1064).
+  std::vector<PinStore::PinPane> panes = {{node.url, node.title}};
+  for (const SplitPane& pane : node.panes) {
+    panes.push_back({pane.url, pane.title.empty() ? pane.url : pane.title});
+  }
+  bool stacked = node.layout == "horizontal";
+  std::vector<int32_t> open;
+  if (const BoundSplit* live = LiveSplit(where, tabs, node.guid)) {
+    const auto split = std::ranges::find(splits, live->split, &TabSplit::id);
+    // A pane closed or added since: which record a pane is of is not known.
+    if (split == splits.end() || split->tabs.size() != panes.size()) {
+      return false;
+    }
+    stacked = split->horizontal;
+    open = split->tabs;
+  }
+  return !pinned_
+              ->PinPages(where, tabs, panes,
+                         stacked ? "horizontal" : "vertical", before, open,
+                         [&] {
+                           return WithoutBinding(where, tabs, node.guid, [&] {
+                             return Delete(where, tabs, node.guid);
+                           });
+                         })
+              .empty();
 }
 
 bool BookmarkActions::MovePinToBookmarks(const Where& where,
@@ -1121,22 +1263,6 @@ void BookmarkActions::OpenInNewTab(const Where& where,
     backend_->OpenTab(where.instance, node->url);
   }
 }
-
-namespace {
-
-// A split bookmark's saved addresses in slot order (Mac splitPaneURLs,
-// BookmarkModel.swift:926-939).
-std::vector<std::string> SplitUrls(const BookmarkNode& node) {
-  std::vector<std::string> urls;
-  urls.reserve(node.panes.size() + 1);
-  urls.push_back(node.url);
-  for (const SplitPane& pane : node.panes) {
-    urls.push_back(pane.url);
-  }
-  return urls;
-}
-
-}  // namespace
 
 void BookmarkActions::OpenSplitInNewTab(const Where& where,
                                         const std::string& guid) {

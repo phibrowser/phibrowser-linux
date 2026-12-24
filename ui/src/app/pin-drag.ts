@@ -20,14 +20,14 @@ export const PIN_DRAG_TYPE = 'application/x-phi-pin';
 
 /**
  * Whether the grid, and the tab list, take the bookmark row `guid` of `rows`,
- * the section's: a single page with an address, no folder (Mac
- * PinnedTabViewController.swift:1481-1507, BrowserState.swift:9517-9519,
- * :9575-9626). A split bookmark, which Mac pins as a pinned split and opens as
- * two tabs, is not taken yet.
+ * the section's: a page with an address, or the pages of a split bookmark, which
+ * are one pinned split and one split there; no folder (Mac
+ * PinnedTabViewController.swift:1481-1507, BrowserState.swift:9517-9533,
+ * :9575-9626).
  */
 export function isPinnable(rows: readonly BookmarkRowState[] | undefined, guid: string): boolean {
   const row = rows?.find((one) => one.guid === guid);
-  return row !== undefined && !row.folder && !row.panes && row.url !== '';
+  return row !== undefined && !row.folder && row.url !== '';
 }
 
 /** A cell's index, the end of the grid, or no place (nothing changes). */

@@ -53,7 +53,7 @@ describe('isPinnable', () => {
   it.each<[string, boolean]>([
     ['page', true],
     ['folder', false],
-    ['split', false],
+    ['split', true],
     ['blank', false],
     ['unlisted', false],
   ])('%s: %s', (guid, expected) => {

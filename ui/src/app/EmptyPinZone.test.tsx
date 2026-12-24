@@ -368,8 +368,8 @@ describe('a bookmark row dragged with nothing pinned', () => {
     expect(bridge.sent).toEqual([]);
   });
 
-  it('takes a bookmark as the first cell', () => {
-    const { region, send, zone, emit, data, finish, bridge } = opened('bookmark');
+  it.each(['bookmark', 'split bookmark'])('takes a %s as the first cell', (kind) => {
+    const { region, send, zone, emit, data, finish, bridge } = opened(kind);
     expect(send('dragOver', zone()!, ZONE, data)).toBe(false);
     expect(zone()!.dataset['over']).toBe('true');
     expect(send('drop', zone()!, ZONE, data)).toBe(false);
@@ -390,8 +390,8 @@ describe('a bookmark row dragged with nothing pinned', () => {
     expect(closed()).toBe(true);
   });
 
-  it.each(['folder', 'split bookmark'])('takes no %s', (kind) => {
-    const { send, zone, closed, data, finish, bridge } = opened(kind);
+  it('takes no folder', () => {
+    const { send, zone, closed, data, finish, bridge } = opened('folder');
     for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
       expect(send(type, zone()!, ZONE, data)).toBe(true);
       expect(zone()!.dataset['over']).toBeUndefined();

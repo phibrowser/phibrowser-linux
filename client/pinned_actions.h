@@ -192,6 +192,21 @@ class PinnedActions {
                       int32_t open,
                       const std::string& was,
                       const std::function<bool()>& finish);
+  // The same for the pages of a split kept elsewhere (a split bookmark; Mac
+  // savePinnedSplitFromBookmark, BrowserState.swift:9920-9971): `panes`, two to
+  // four in slot order, become one unit with `layout`. `open`, empty for none,
+  // are the panes of its split in this Browser in slot order, one for each of
+  // `panes`: each leaves its tab group, which a refused step does not give
+  // back, and becomes its record's where it is. Nothing is done when the store
+  // keeps no unit that large, or a pane is not in `tabs` or is marked already.
+  // The records' guids, none when none was made.
+  std::vector<std::string> PinPages(const Where& where,
+                                    const std::vector<TabItem>& tabs,
+                                    const std::vector<PinStore::PinPane>& panes,
+                                    const std::string& layout,
+                                    const std::string& before,
+                                    const std::vector<int32_t>& open,
+                                    const std::function<bool()>& finish);
   // What the cell of `guid` stands for when it is kept elsewhere: `url`,
   // trimmed, is its open page's in this Browser, else the saved one, `title`
   // the saved one (Mac movePinnedTabOut, BrowserState.swift:9343-9387: an open

@@ -472,6 +472,79 @@ std::string PinnedActions::PinPage(const Where& where,
   return guid;
 }
 
+std::vector<std::string> PinnedActions::PinPages(
+    const Where& where,
+    const std::vector<TabItem>& tabs,
+    const std::vector<PinStore::PinPane>& panes,
+    const std::string& layout,
+    const std::string& before,
+    const std::vector<int32_t>& open,
+    const std::function<bool()>& finish) {
+  std::optional<size_t> index;
+  if (!store_ || !store_->Usable() || !PlaceBefore(where, before, &index) ||
+      panes.size() > store_->MaxPinUnitPanes() ||
+      (!open.empty() && open.size() != panes.size())) {
+    return {};
+  }
+  std::vector<int32_t> grouped;
+  for (int32_t id : open) {
+    const TabItem* pane = FindTab(tabs, id);
+    if (!pane || !pane->tag.empty()) {
+      return {};
+    }
+    if (!pane->group_id.empty()) {
+      grouped.push_back(id);
+    }
+  }
+  if (!open.empty()) {
+    opening_[where.instance].pinning = {open.begin(), open.end()};
+  }
+  std::vector<std::string> guids;
+  std::vector<int32_t> marked;
+  const auto refused = [&](const char* line) {
+    for (int32_t tab : marked) {
+      backend_->SetTabTag(where.instance, tab, "");
+    }
+    if (!guids.empty()) {
+      store_->RemovePinUnit(guids.front(), where.profile_id, where.space_id);
+    }
+    opening_.erase(where.instance);
+    if (problem_) {
+      problem_(line);
+    }
+    return std::vector<std::string>();
+  };
+  // A marked tab is in no group (Mac BrowserState.swift:9958-9959).
+  for (int32_t tab : grouped) {
+    if (!backend_->RemoveTabFromGroup(where.instance, tab)) {
+      return refused("a pane of a split bookmark could not leave its group");
+    }
+  }
+  guids = store_->CreatePinUnit(where.profile_id, where.space_id, panes, layout,
+                                index);
+  if (guids.size() != panes.size()) {
+    return refused("the store refused a pinned split for a bookmark");
+  }
+  for (size_t i = 0; i < open.size(); ++i) {
+    if (!backend_->SetTabTag(where.instance, open[i], guids[i])) {
+      return refused("a pane of a split bookmark could not be marked");
+    }
+    marked.push_back(open[i]);
+  }
+  if (!finish()) {
+    return refused("a split bookmark could not be deleted; it is not pinned");
+  }
+  // No remarked_ entry: the panes had no mark, and no mark is what they have
+  // again once they are unpinned.
+  for (int32_t tab : open) {
+    Bound(where.instance, tab);
+    // The records are new: they take the icons the panes already show.
+    ForgetSeen(where.instance, tab);
+  }
+  opening_.erase(where.instance);
+  return guids;
+}
+
 std::optional<PinnedActions::Page> PinnedActions::PageOf(
     const Where& where,
     const std::vector<TabItem>& tabs,

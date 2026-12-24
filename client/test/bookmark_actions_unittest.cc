@@ -841,8 +841,8 @@ TEST(BookmarkActionsTest, WhatCannotBePinnedIsNotMovedToTheGrid) {
     EXPECT_TRUE(f.store.calls.empty()) << guid;
   };
   PinFixture f;
-  // Unknown, a folder, a split bookmark, no address, a pane's, a group's.
-  for (const char* guid : {"zz", "f", "s", "e", "c", "d"}) {
+  // Unknown, a folder, no address, a pane's, a group's.
+  for (const char* guid : {"zz", "f", "e", "c", "d"}) {
     refused(f, guid, "");
   }
   refused(f, "a", "nope");
@@ -2415,8 +2415,8 @@ TEST(BookmarkActionsTest, AClosedBookmarkDroppedAmongTheTabsOpensThere) {
 }
 
 TEST(BookmarkActionsTest, ARowThatIsNoPageIsNotMovedToTheTabs) {
-  // Unknown, a folder, a split bookmark, no address, another Space's.
-  for (const char* guid : {"nope", "", "F", "S1", "E", "O"}) {
+  // Unknown, a folder, no address, another Space's.
+  for (const char* guid : {"nope", "", "F", "E", "O"}) {
     SCOPED_TRACE(guid);
     ToTabs f;
     EXPECT_FALSE(f.Drop(guid, 12));
@@ -2506,6 +2506,436 @@ TEST(BookmarkActionsTest, AnotherTabOfABookmarkMovedToTheTabsCloses) {
   EXPECT_FALSE(refused.actions.MoveToTabs(At(), tabs, "A", 12));
   EXPECT_EQ(refused.all,
             (Lines{"tag 7 13 ", "before 7 13 12", "delete A", "tag 7 13 A"}));
+}
+
+// A split bookmark dropped in the tab list (Mac openSplitBookmarkAsTabs,
+// BrowserState.swift:9980-10024). `Open` presses S1: its split s1 of 9000 and
+// 9001 is up, reported and bound to it.
+struct SplitToTabs : ToTabs {
+  void Open() {
+    actions.Click(At(), Tabs(), "S1");
+    tabs = Plus(Tabs(), Panes("s1", {9000, 9001}, 9001));
+    actions.View(At(), tabs, "S");
+    Forget();
+  }
+  void Forget() {
+    all.clear();
+    store.calls.clear();
+  }
+  bool DropSplit(int32_t before) {
+    return actions.MoveToTabs(At(), tabs, "S1", before);
+  }
+  // The strip has the split that a closed one's drop makes.
+  void WillOpen(const std::vector<int32_t>& ids) {
+    backend.windows[7].items = Plus(Tabs(), Panes("s1", ids));
+  }
+  std::vector<TabItem> tabs = Tabs();
+};
+
+// The split leaves the row and goes to its place whole, by one move of one of
+// its panes; the bookmark goes last. Nothing is opened, selected or closed.
+TEST(BookmarkActionsTest, AnOpenSplitBookmarkDroppedAmongTheTabsMovesItsSplit) {
+  const struct {
+    int32_t before;
+    Lines calls;
+  } cases[] = {{12, {"before 7 9000 12", "delete S1"}},
+               {0, {"toend 7 9000", "delete S1"}}};
+  for (const auto& drop : cases) {
+    SCOPED_TRACE(drop.before);
+    SplitToTabs f;
+    f.Open();
+    ASSERT_EQ(f.store.split_bindings, (Saved{{"s1", "S1"}}));
+    EXPECT_TRUE(f.DropSplit(drop.before));
+    EXPECT_EQ(f.all, drop.calls);
+    EXPECT_FALSE(f.Has("S1"));
+    EXPECT_TRUE(f.actions.SplitsOf(7).empty());
+    EXPECT_TRUE(f.store.split_bindings.empty());
+    EXPECT_TRUE(f.problems.empty());
+    // Its panes are the normal list's from the next list on, also from one
+    // older than the drop.
+    EXPECT_EQ(Ids(f.actions.View(At(), f.tabs, "S").normal),
+              (std::vector<int32_t>{11, 12, 9000, 9001}));
+  }
+}
+
+// Its pages open as a new split in the saved order and layout, which goes to
+// the place; it is bound to nothing.
+TEST(BookmarkActionsTest, AClosedSplitBookmarkDroppedAmongTheTabsOpensThere) {
+  const Lines opens = {"open 7 https://s/", "open 7 https://pane/",
+                       "split 7 9001 9000", "snapshot 7"};
+  for (const int32_t before : {12, 0}) {
+    SCOPED_TRACE(before);
+    SplitToTabs f;
+    f.WillOpen({9000, 9001});
+    EXPECT_TRUE(f.DropSplit(before));
+    Lines want = opens;
+    if (before != 0) {
+      want.push_back("before 7 9000 12");
+    }
+    want.push_back("delete S1");
+    EXPECT_EQ(f.all, want);
+    EXPECT_FALSE(f.Has("S1"));
+    EXPECT_TRUE(f.actions.SplitsOf(7).empty());
+    EXPECT_TRUE(f.store.split_bindings.empty());
+  }
+  SplitToTabs three;
+  three.store.Tree("S") = {SplitMark(
+      "S1", {"https://s/", "https://t/", "https://u/"}, "horizontal")};
+  three.WillOpen({9000, 9001, 9002});
+  EXPECT_TRUE(three.DropSplit(12));
+  EXPECT_EQ(three.all, (Lines{"open 7 https://s/", "open 7 https://t/",
+                              "split 7 9001 9000", "layout 7 s1 horizontal",
+                              "open 7 https://u/", "join 7 s1 9002 2",
+                              "snapshot 7", "before 7 9000 12", "delete S1"}));
+}
+
+TEST(BookmarkActionsTest, ASplitBookmarksMoveToTheTabsThatFailsIsTakenBack) {
+  const Lines opens = {"open 7 https://s/", "open 7 https://pane/",
+                       "split 7 9001 9000"};
+  struct Case {
+    const char* what;
+    bool open;
+    int32_t before;
+    void (*fail)(SplitToTabs&);
+    Lines calls;  // After `opens` for a closed one.
+  };
+  const Case cases[] = {
+      {"no move",
+       true,
+       12,
+       [](SplitToTabs& f) { f.backend.moves_before_succeed = false; },
+       {"before 7 9000 12"}},
+      {"no move to the end",
+       true,
+       0,
+       [](SplitToTabs& f) { f.backend.moves_to_end_succeed = false; },
+       {"toend 7 9000"}},
+      {"no delete",
+       true,
+       12,
+       [](SplitToTabs& f) { f.store.fail_delete = true; },
+       {"before 7 9000 12", "delete S1"}},
+      // The pages that opened stay, as after a press whose split fails.
+      {"no split",
+       false,
+       12,
+       [](SplitToTabs& f) { f.backend.splits_succeed = false; },
+       {}},
+      {"no place",
+       false,
+       12,
+       [](SplitToTabs& f) { f.backend.moves_before_succeed = false; },
+       {"snapshot 7", "before 7 9000 12", "close 7 9000", "close 7 9001"}},
+      {"no delete of a closed one",
+       false,
+       12,
+       [](SplitToTabs& f) { f.store.fail_delete = true; },
+       {"snapshot 7", "before 7 9000 12", "delete S1", "close 7 9000",
+        "close 7 9001"}},
+  };
+  for (const Case& drop : cases) {
+    SCOPED_TRACE(drop.what);
+    SplitToTabs f;
+    Lines want = drop.calls;
+    if (drop.open) {
+      f.Open();
+    } else {
+      f.WillOpen({9000, 9001});
+      want.insert(want.begin(), opens.begin(), opens.end());
+    }
+    drop.fail(f);
+    EXPECT_FALSE(f.DropSplit(drop.before));
+    EXPECT_EQ(f.all, want);
+    EXPECT_TRUE(f.Has("S1"));
+    const BookmarkActions::Bindings bound =
+        drop.open ? BookmarkActions::Bindings{{"S1", "s1"}}
+                  : BookmarkActions::Bindings{};
+    EXPECT_EQ(f.actions.SplitsOf(7), bound);
+    EXPECT_EQ(f.store.split_bindings,
+              drop.open ? (Saved{{"s1", "S1"}}) : Saved{});
+    ASSERT_EQ(f.problems.size(), 1u);
+    EXPECT_EQ(f.problems[0].find("https"), std::string::npos);
+    EXPECT_EQ(f.problems[0].find("t-"), std::string::npos);
+    if (drop.open) {
+      // As before the drop: once its split is gone, the binding ends.
+      f.actions.View(At(), SplitToTabs::Tabs(), "S");
+      EXPECT_TRUE(f.actions.SplitsOf(7).empty());
+    }
+  }
+}
+
+// The press opened the split and the window's list does not have it yet: its
+// pages are not opened a second time.
+TEST(BookmarkActionsTest, ASplitBookmarkDroppedBeforeItsSplitIsListedStays) {
+  SplitToTabs f;
+  f.actions.Click(At(), f.tabs, "S1");
+  f.Forget();
+  EXPECT_FALSE(f.DropSplit(12));
+  EXPECT_TRUE(f.all.empty());
+  EXPECT_TRUE(f.Has("S1"));
+  EXPECT_EQ(f.actions.SplitsOf(7).count("S1"), 1u);
+}
+
+// A split bookmark dropped in the pinned grid (Mac savePinnedSplitFromBookmark,
+// BrowserState.swift:9920-9971). `Open` presses s: its split s1 of 9000 and
+// 9001 is up, reported and bound to it.
+struct SplitToGrid : PinFixture {
+  void Open(bool horizontal = false) {
+    actions.Click(At(), PinTabs(), "s");
+    tabs = Plus(PinTabs(), Panes("s1", {9000, 9001}, 9001));
+    splits = {Split({9000, 9001}, horizontal)};
+    splits[0].id = "s1";
+    actions.View(At(), tabs, "S");
+    backend.calls.clear();
+    store.calls.clear();
+    pins.calls.clear();
+  }
+  bool DropSplit(const char* before) {
+    return actions.MoveToPinned(At(), tabs, "s", before, splits);
+  }
+  std::vector<TabItem> tabs = PinTabs();
+  std::vector<TabSplit> splits;
+};
+
+// One unit of the saved pages, not of what the panes show now; the open panes
+// are its records' where they are.
+TEST(BookmarkActionsTest, AnOpenSplitBookmarkMovedToTheGridIsAPinnedSplit) {
+  SplitToGrid f;
+  f.Open();
+  Lines at_delete;
+  f.store.on_delete = [&] { at_delete = f.backend.calls; };
+  EXPECT_TRUE(f.DropSplit("P4"));
+  EXPECT_EQ(f.pins.calls,
+            (Lines{"unit P S vertical https://s1/ https://s2/ at 3"}));
+  EXPECT_EQ(at_delete, (Lines{"tag 7 9000 G1", "tag 7 9001 G2"}));
+  EXPECT_EQ(f.backend.calls, (Lines{"tag 7 9000 G1", "tag 7 9001 G2",
+                                    "keep 7 9000", "keep 7 9001"}));
+  EXPECT_EQ(f.store.calls, (Lines{"delete s"}));
+  ASSERT_EQ(GuidsOf(f.pins.records), "P1 P2 P3 G1 G2 P4");
+  EXPECT_EQ(f.pins.records[3].unit, (Lines{"G1", "G2"}));
+  EXPECT_EQ(f.pins.records[3].title, "t-s");
+  EXPECT_EQ(f.pins.records[4].title, "two");
+  EXPECT_FALSE(f.Has("s"));
+  EXPECT_TRUE(f.actions.SplitsOf(7).empty());
+  EXPECT_TRUE(f.store.split_bindings.empty());
+  EXPECT_TRUE(f.problems.empty());
+  // Unpinned later, the panes are normal tabs: nothing gives them back.
+  EXPECT_EQ(f.pinned.View(At(), f.tabs).cells[3].tab, 0);
+}
+
+TEST(BookmarkActionsTest, ASplitBookmarkMovedToTheGridGoesBeforeTheUnitNamed) {
+  const struct {
+    const char* before;
+    const char* place;
+  } places[] = {{"", ""}, {"P1", " at 0"}, {"P3", " at 1"}};
+  for (const auto& place : places) {
+    SplitToGrid f;
+    f.Open();
+    EXPECT_TRUE(f.DropSplit(place.before));
+    EXPECT_EQ(f.pins.calls,
+              (Lines{std::string("unit P S vertical https://s1/ https://s2/") +
+                     place.place}));
+  }
+}
+
+// The open split's layout wins over the saved one (:9928-9931); without one it
+// is side by side. A pane without a title has its address for one (Mac
+// BookmarkModel.swift:1056-1064).
+TEST(BookmarkActionsTest, APinnedSplitOfABookmarkTakesTheLayoutShown) {
+  const struct {
+    bool open;
+    bool stacked;
+    const char* saved;
+    const char* layout;
+  } cases[] = {{true, true, "vertical", "horizontal"},
+               {true, false, "horizontal", "vertical"},
+               {false, false, "horizontal", "horizontal"},
+               {false, false, "", "vertical"}};
+  for (const auto& one : cases) {
+    SCOPED_TRACE(std::string(one.saved) + (one.open ? " open" : " closed"));
+    SplitToGrid f;
+    for (BookmarkNode& node : f.store.Tree("S")) {
+      if (node.guid == "s") {
+        node.layout = one.saved;
+        node.panes[0].title = "";
+      }
+    }
+    if (one.open) {
+      f.Open(one.stacked);
+    }
+    EXPECT_TRUE(f.DropSplit(""));
+    ASSERT_EQ(f.pins.records.size(), 6u);
+    EXPECT_EQ(f.pins.records[4].layout, one.layout);
+    EXPECT_EQ(f.pins.records[5].title, "https://s2/");
+  }
+}
+
+TEST(BookmarkActionsTest, AClosedSplitBookmarkMovedToTheGridOpensNothing) {
+  SplitToGrid f;
+  EXPECT_TRUE(f.DropSplit("P4"));
+  EXPECT_EQ(f.pins.calls,
+            (Lines{"unit P S vertical https://s1/ https://s2/ at 3"}));
+  EXPECT_TRUE(f.backend.calls.empty());
+  EXPECT_EQ(f.store.calls, (Lines{"delete s"}));
+}
+
+// A split that was put in a tab group while it was the bookmark's leaves it
+// first (:9958-9959).
+TEST(BookmarkActionsTest, AGroupedSplitOfABookmarkLeavesItsGroupToBePinned) {
+  SplitToGrid f;
+  f.Open();
+  for (TabItem& tab : f.tabs) {
+    if (tab.split_id == "s1") {
+      tab.group_id = "g1";
+    }
+  }
+  EXPECT_TRUE(f.DropSplit(""));
+  EXPECT_EQ(
+      f.backend.calls,
+      (Lines{"group_remove 7 9000", "group_remove 7 9001", "tag 7 9000 G1",
+             "tag 7 9001 G2", "keep 7 9000", "keep 7 9001"}));
+  SplitToGrid stays;
+  stays.Open();
+  stays.tabs.back().group_id = "g1";
+  stays.backend.removals_from_group_succeed = false;
+  EXPECT_FALSE(stays.DropSplit(""));
+  EXPECT_EQ(stays.backend.calls, (Lines{"group_remove 7 9001"}));
+  EXPECT_TRUE(stays.pins.calls.empty());
+  EXPECT_TRUE(stays.Has("s"));
+  EXPECT_EQ(stays.problems.size(), 1u);
+}
+
+TEST(BookmarkActionsTest, ASplitBookmarkThatCannotBePinnedIsLeftAlone) {
+  struct Case {
+    const char* what;
+    void (*spoil)(SplitToGrid&);
+  };
+  const Case cases[] = {
+      {"more panes than a unit takes",
+       [](SplitToGrid& f) {
+         f.pins.max_unit_panes = 2;
+         f.store.Tree("S") = {
+             SplitMark("s", {"https://s1/", "https://s2/", "https://s3/"})};
+       }},
+      {"a pane was closed",
+       [](SplitToGrid& f) {
+         f.store.Tree("S") = {
+             SplitMark("s", {"https://s1/", "https://s2/", "https://s3/"})};
+         f.Open();
+       }},
+      {"a pane has a mark",
+       [](SplitToGrid& f) {
+         f.Open();
+         f.tabs.back().tag = "other";
+       }},
+      {"the press's split is not listed yet",
+       [](SplitToGrid& f) {
+         f.actions.Click(At(), f.tabs, "s");
+         f.backend.calls.clear();
+         f.store.calls.clear();
+       }},
+      {"the split is in no list of splits",
+       [](SplitToGrid& f) {
+         f.Open();
+         f.splits.clear();
+       }},
+  };
+  for (const Case& one : cases) {
+    SCOPED_TRACE(one.what);
+    SplitToGrid f;
+    one.spoil(f);
+    EXPECT_FALSE(f.DropSplit(""));
+    EXPECT_TRUE(f.pins.calls.empty());
+    EXPECT_TRUE(f.backend.calls.empty());
+    EXPECT_TRUE(f.store.calls.empty());
+    EXPECT_TRUE(f.Has("s"));
+  }
+  SplitToGrid nowhere;
+  nowhere.Open();
+  EXPECT_FALSE(nowhere.DropSplit("nope"));
+  EXPECT_TRUE(nowhere.pins.calls.empty());
+  EXPECT_TRUE(nowhere.backend.calls.empty());
+}
+
+TEST(BookmarkActionsTest, ARefusedStepOfASplitsMoveToTheGridChangesNothing) {
+  const std::string unit = "unit P S vertical https://s1/ https://s2/ at 3";
+  struct Case {
+    const char* what;
+    void (*fail)(SplitToGrid&);
+    bool made;
+    Lines tags;
+    Lines store;
+  };
+  const Case cases[] = {
+      {"no unit",
+       [](SplitToGrid& f) { f.pins.unit_succeeds = false; },
+       false,
+       {},
+       {}},
+      {"no second mark",
+       [](SplitToGrid& f) {
+         f.backend.on_call = [&f](const std::string& call) {
+           f.backend.actions_succeed = call != "tag 7 9001 G2";
+         };
+       },
+       true,
+       {"tag 7 9000 G1", "tag 7 9001 G2", "tag 7 9000 "},
+       {}},
+      {"no delete",
+       [](SplitToGrid& f) { f.store.fail_delete = true; },
+       true,
+       {"tag 7 9000 G1", "tag 7 9001 G2", "tag 7 9000 ", "tag 7 9001 "},
+       {"delete s"}},
+  };
+  for (const Case& one : cases) {
+    SCOPED_TRACE(one.what);
+    SplitToGrid f;
+    f.Open();
+    one.fail(f);
+    EXPECT_FALSE(f.DropSplit("P4"));
+    EXPECT_EQ(f.pins.calls,
+              one.made ? (Lines{unit, "remove unit G1"}) : (Lines{unit}));
+    EXPECT_EQ(f.backend.calls, one.tags);  // No pane is kept loaded.
+    EXPECT_EQ(f.store.calls, one.store);
+    EXPECT_EQ(GuidsOf(f.pins.records), "P1 P2 P3 P4");
+    EXPECT_TRUE(f.Has("s"));
+    EXPECT_EQ(f.actions.SplitsOf(7), (BookmarkActions::Bindings{{"s", "s1"}}));
+    EXPECT_EQ(f.store.split_bindings, (Saved{{"s1", "s"}}));
+    EXPECT_TRUE(f.pinned.Binding(7, f.tabs).empty());
+    ASSERT_EQ(f.problems.size(), 1u);
+    EXPECT_EQ(f.problems[0].find("http"), std::string::npos);
+    EXPECT_EQ(f.problems[0].find("t-"), std::string::npos);
+  }
+}
+
+// The new records have no icons yet: the ones the panes show, seen before
+// while the split was the bookmark's, are kept with them.
+TEST(BookmarkActionsTest, APinnedSplitOfABookmarkTakesTheIconsItsPanesShow) {
+  SplitToGrid f;
+  f.Open();
+  for (TabItem& tab : f.tabs) {
+    if (tab.split_id == "s1") {
+      tab.url = tab.id == 9000 ? "https://s1/" : "https://s2/";
+      tab.favicon = 3;
+      f.backend.favicons[tab.id] = SolidFavicon(16, 16, 5);
+    }
+  }
+  const auto save = [&] {
+    const PinnedView view = f.pinned.View(At(), f.tabs);
+    f.pinned.SaveFavicons(
+        At(), view,
+        BookmarkActions::LiveIcons(f.actions.View(At(), view.normal, "S")));
+  };
+  save();
+  EXPECT_TRUE(f.DropSplit(""));
+  for (TabItem& tab : f.tabs) {
+    if (tab.split_id == "s1") {
+      tab.tag = tab.id == 9000 ? "G1" : "G2";
+    }
+  }
+  save();
+  EXPECT_EQ(f.pins.favicons.count("G1"), 1u);
+  EXPECT_EQ(f.pins.favicons.count("G2"), 1u);
 }
 
 // A cell dropped in the section (Mac movePinnedTabOut(pinnedGuid:toBookmark:
