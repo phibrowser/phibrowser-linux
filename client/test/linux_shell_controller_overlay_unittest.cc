@@ -14,6 +14,7 @@
 
 #include "base/values.h"
 #include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
+#include "client/layout_mode.h"
 #include "client/linux_shell_controller.h"
 #include "client/overlay_content.h"
 #include "client/overlay_json.h"
@@ -125,6 +126,70 @@ TEST_F(OverlayWiringTest, TheContentAreaPlacesTheNotice) {
   ASSERT_EQ(port_.shows.size(), 1u);
   EXPECT_EQ(port_.shows[0].rect.x, 1000 - OverlayManager::kNoticeWidth -
                                        OverlayManager::kNoticeMargin);
+}
+
+// Where the window has the corner island (a page-drawn frame with a window
+// button on the right, Performance, no fullscreen) the notice strip starts
+// below it; everywhere else it stays where it was.
+class NoticeIslandTest : public OverlayWiringTest {
+ protected:
+  void SetUp() override {
+    Start();
+    controller_.OnShellPageMessage(
+        shell_,
+        R"({"v":1,"type":"content_rect","x":260,"y":40,"width":740,"height":560})");
+  }
+  int NoticeTop() { return port_.shows.back().rect.y; }
+  void Frame(uint32_t state, const char* layout) {
+    controller_.OnShellFrame(shell_, state, layout);
+    host_.RunTasks();
+  }
+};
+
+constexpr int kNoticeTopWithoutIsland = 40 + 12;
+constexpr int kNoticeTopWithIsland = 40 + 36 + 12;
+
+TEST_F(NoticeIslandTest, ANoticeStartsBelowTheIslandOfAPageDrawnFrame) {
+  Frame(0, ":minimize,maximize,close");
+  controller_.overlay().ShowNotice(shell_, {"hi", 0});
+  ASSERT_EQ(port_.shows.size(), 1u);
+  EXPECT_EQ(NoticeTop(), kNoticeTopWithIsland);
+}
+
+TEST_F(NoticeIslandTest, WithoutTheIslandTheNoticeKeepsItsPlace) {
+  const struct {
+    uint32_t state;
+    const char* layout;
+  } without[] = {
+      {phi_framework::kShellFrameFullscreen, ":minimize,maximize,close"},
+      {phi_framework::kShellFrameContentFullscreen, ":close"},
+      {phi_framework::kShellFrameSystem, ":minimize,maximize,close"},
+      {0, "close,minimize,maximize:"},
+  };
+  Frame(0, ":minimize,maximize,close");
+  controller_.overlay().ShowNotice(shell_, {"hi", 0});
+  ASSERT_EQ(NoticeTop(), kNoticeTopWithIsland);
+  for (const auto& frame : without) {
+    SCOPED_TRACE(std::to_string(frame.state) + " " + frame.layout);
+    Frame(frame.state, frame.layout);
+    EXPECT_EQ(NoticeTop(), kNoticeTopWithoutIsland);
+    // Maximized and tiled windows have the island too.
+    Frame(phi_framework::kShellFrameMaximized | phi_framework::kShellFrameTiled,
+          ":close");
+    EXPECT_EQ(NoticeTop(), kNoticeTopWithIsland);
+  }
+}
+
+TEST_F(NoticeIslandTest, TheLayoutModeMovesAShownNotice) {
+  Frame(0, ":minimize,maximize,close");
+  controller_.overlay().ShowNotice(shell_, {"hi", 0});
+  ASSERT_EQ(NoticeTop(), kNoticeTopWithIsland);
+  controller_.SetLayoutMode(LayoutMode::kBalanced);
+  host_.RunTasks();
+  EXPECT_EQ(NoticeTop(), kNoticeTopWithoutIsland);
+  controller_.SetLayoutMode(LayoutMode::kPerformance);
+  host_.RunTasks();
+  EXPECT_EQ(NoticeTop(), kNoticeTopWithIsland);
 }
 
 TEST_F(OverlayWiringTest, LosingTheActivationClosesAMenuNotADialog) {

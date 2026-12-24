@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
+#include "client/corner_island.h"
 
 namespace phi_client {
 
@@ -50,12 +51,6 @@ struct PeekLayout {
 
 // The card's corner radius (Mac PeekPanelController.swift:312).
 inline constexpr int32_t kPeekCornerRadius = 12;
-
-// The height of the framework's corner island, the window buttons of the
-// right side over the content area's top right (kIslandCell,
-// chrome/browser/phinomenon/linux_shell/corner_island_state.h; shell header
-// rule 36).
-inline constexpr int32_t kCornerIslandHeight = 36;
 
 // Mac's layoutOnAnchor and paneInsetX (PeekPanelController.swift:1171-1219)
 // for the content area `content` (Mac's page card) and `size`. With

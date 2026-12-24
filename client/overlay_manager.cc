@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
+#include "client/corner_island.h"
 #include "client/overlay_content.h"
 #include "client/overlay_json.h"
 #include "client/overlay_port.h"
@@ -370,8 +371,11 @@ OverlayRect OverlayManager::NoticeRect(const Shell& state) const {
   if (area.width <= 0) {
     return {0, 0, kNoticeWidth, kNoticeHeight};
   }
+  // Below the window buttons where there are some: the overlay is stacked
+  // over them and takes every press inside the strip.
+  const int clearance = state.corner_island ? kCornerIslandHeight : 0;
   return {std::max(0, area.x + area.width - kNoticeWidth - kNoticeMargin),
-          area.y + kNoticeMargin, kNoticeWidth, kNoticeHeight};
+          area.y + clearance + kNoticeMargin, kNoticeWidth, kNoticeHeight};
 }
 
 OverlayRect OverlayManager::ToastRect(const Shell& state) const {
@@ -1324,6 +1328,20 @@ void OverlayManager::SetContentArea(phi_framework::ShellId shell,
       state.fog_id != 0 || state.pill_id != 0 || state.card_id != 0 ||
       state.overview_id != 0 || !deliveries.empty()) {
     Finish(shell, deliveries);
+  }
+}
+
+void OverlayManager::SetCornerIsland(phi_framework::ShellId shell,
+                                     bool corner_island) {
+  Shell& state = State(shell);
+  if (state.corner_island == corner_island) {
+    return;
+  }
+  state.corner_island = corner_island;
+  // A notice shown is placed again; with nothing open there is nothing to
+  // show (the new place is used when the next one comes).
+  if (!state.notices.empty()) {
+    Finish(shell, {});
   }
 }
 

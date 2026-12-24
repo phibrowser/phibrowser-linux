@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
+#include "client/corner_island.h"
 #include "client/overlay_content.h"
 #include "client/overlay_port.h"
 
@@ -461,6 +462,9 @@ class OverlayManager {
   // The page area of the shell (SetShellContentRect's rectangle): where
   // notices sit. A change closes an open downloads popup (kResize).
   void SetContentArea(phi_framework::ShellId shell, const OverlayRect& area);
+  // Whether the Phi window has the corner island (the window buttons over the
+  // content area's top right): notices start below it.
+  void SetCornerIsland(phi_framework::ShellId shell, bool corner_island);
   // What SetContentArea was given last; empty before.
   OverlayRect ContentArea(phi_framework::ShellId shell) const;
 
@@ -641,6 +645,8 @@ class OverlayManager {
     OverlayRect idle_rect;
     OverlayMargin idle_margin;
     OverlayRect content_area;
+    // The window has the corner island: notices start below it.
+    bool corner_island = false;
     bool has_modal = false;
     Modal modal;
     // The menu over the extensions popup (OpenMenuOverExtensions); id 0 for

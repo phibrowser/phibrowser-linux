@@ -15,6 +15,7 @@
 
 #include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
 
+#include "client/corner_island.h"
 #include "client/shell_json.h"
 
 namespace phi_client {

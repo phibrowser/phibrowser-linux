@@ -1234,6 +1234,9 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // The live window of `shell`, null for a dead or unknown id. Never kept
   // across a host call.
   Window* FindWindow(phi_framework::ShellId shell);
+  // The window's corner island came or went: what starts below it (the
+  // Peek's strip, the notices) follows. Callers look the window up again.
+  void SetCornerIsland(phi_framework::ShellId shell, bool corner_island);
   // The live window the instance `window_id` was attached to, or null.
   Window* WindowOfInstance(int64_t window_id);
   // Records a window for a shell the host just made; it is the most recently

@@ -689,6 +689,86 @@ TEST_F(OverlayManagerTest, ANoticeShowsInItsOwnCornerWithoutTheKeyboard) {
   EXPECT_TRUE(Has(posts, MakeOverlayLayout(rect.x, rect.y)));
 }
 
+// Where the window has the corner island (the window buttons over the content
+// area's top right) the strip starts below it, as the Peek's does.
+TEST_F(OverlayManagerTest, WithTheCornerIslandANoticeStartsBelowIt) {
+  manager_.SetCornerIsland(kShell, true);
+  const uint32_t id =
+      manager_.ShowNotice(kShell, {"Saved", 4000}, answers_.Callback());
+  ASSERT_EQ(port_.shows.size(), 1u);
+  const OverlayRect rect{
+      1000 - OverlayManager::kNoticeWidth - OverlayManager::kNoticeMargin,
+      40 + 36 + OverlayManager::kNoticeMargin, OverlayManager::kNoticeWidth,
+      OverlayManager::kNoticeHeight};
+  EXPECT_EQ(port_.shows[0].rect, rect);
+  EXPECT_EQ(port_.shows[0].regions, (std::vector<OverlayRect>{rect}));
+  const std::vector<std::string> posts = TakePosts();
+  EXPECT_TRUE(
+      Has(posts, MakeOverlayOpenNotice(id, {"Saved", 4000}, rect.x, rect.y)));
+  EXPECT_TRUE(Has(posts, MakeOverlayLayout(rect.x, rect.y)));
+}
+
+TEST_F(OverlayManagerTest, WithoutTheCornerIslandANoticeKeepsItsPlace) {
+  manager_.SetCornerIsland(kShell, true);
+  manager_.SetCornerIsland(kShell, false);
+  manager_.ShowNotice(kShell, {"Saved", 0}, {});
+  ASSERT_EQ(port_.shows.size(), 1u);
+  EXPECT_EQ(port_.shows[0].rect.y, 40 + OverlayManager::kNoticeMargin);
+}
+
+TEST_F(OverlayManagerTest, TheIslandComingOrGoingMovesAShownNoticeOnce) {
+  const uint32_t id = manager_.ShowNotice(kShell, {"Saved", 0}, {});
+  ASSERT_EQ(port_.shows.size(), 1u);
+  TakePosts();
+  manager_.SetCornerIsland(kShell, true);
+  ASSERT_EQ(port_.shows.size(), 2u);
+  EXPECT_EQ(port_.shows.back().rect.y, 40 + 36 + 12);
+  EXPECT_EQ(port_.shows.back().regions.size(), 1u);
+  EXPECT_EQ(port_.shows.back().regions[0].y, 40 + 36 + 12);
+  std::vector<std::string> posts = TakePosts();
+  EXPECT_TRUE(
+      Has(posts, MakeOverlayLayout(port_.shows.back().rect.x, 40 + 36 + 12)));
+  EXPECT_FALSE(Has(posts, MakeOverlayClose(id)));
+  // The same flag again does nothing.
+  manager_.SetCornerIsland(kShell, true);
+  EXPECT_EQ(port_.shows.size(), 2u);
+  EXPECT_TRUE(TakePosts().empty());
+  manager_.SetCornerIsland(kShell, false);
+  ASSERT_EQ(port_.shows.size(), 3u);
+  EXPECT_EQ(port_.shows.back().rect.y, 40 + 12);
+}
+
+TEST_F(OverlayManagerTest, TheIslandFlagWithNothingOpenShowsNothing) {
+  manager_.SetCornerIsland(kShell, true);
+  manager_.SetCornerIsland(kShell, false);
+  EXPECT_TRUE(port_.shows.empty());
+  EXPECT_TRUE(port_.posts.empty());
+}
+
+TEST_F(OverlayManagerTest, OneWindowsIslandDoesNotMoveAnothersNotice) {
+  manager_.SetContentArea(kOther, {260, 40, 740, 560});
+  manager_.OnOverlayReady(kOther);
+  manager_.ShowNotice(kOther, {"n", 0}, {});
+  ASSERT_EQ(port_.shows.size(), 1u);
+  const OverlayRect before = port_.shows[0].rect;
+  manager_.SetCornerIsland(kShell, true);
+  EXPECT_EQ(port_.shows.size(), 1u);
+  manager_.ShowNotice(kShell, {"m", 0}, {});
+  EXPECT_EQ(port_.shows.back().rect.y, before.y + 36);
+  EXPECT_EQ(port_.shows[0].rect, before);
+}
+
+TEST_F(OverlayManagerTest, TheMovedNoticeAndAToastAreHeldByOneWindow) {
+  manager_.SetCornerIsland(kShell, true);
+  manager_.SetToasts(kShell, "[1]");
+  manager_.ShowNotice(kShell, {"n", 0}, {});
+  const FakeOverlayPort::ShowCall& call = port_.shows.back();
+  // Notice 608, 88, 380 x 160; toast 664, 520, 320 x 64.
+  EXPECT_EQ(call.regions.size(), 2u);
+  EXPECT_LE(call.rect.y, 88);
+  EXPECT_GE(call.rect.y + call.rect.height, 584);
+}
+
 TEST_F(OverlayManagerTest, TheNoticesCloseButtonAndTimeoutEndItAndHide) {
   const uint32_t id =
       manager_.ShowNotice(kShell, {"Saved", 4000}, answers_.Callback());
@@ -1837,6 +1917,17 @@ TEST_F(OverlayManagerTest, TheInputPanelsMarginHoldsTheNoticeAndTheToasts) {
   EXPECT_EQ(port_.shows.back().rect, (OverlayRect{270, 80, 460, 57}));
   EXPECT_EQ(port_.shows.back().margin,
             (OverlayMargin{50, 30, 1004 - 730, 614 - 137}));
+}
+
+TEST_F(OverlayManagerTest, TheInputPanelsMarginReachesTheMovedNotice) {
+  manager_.SetCornerIsland(kShell, true);
+  manager_.OpenInputPanel(kShell, SamplePanel(), {});
+  manager_.ShowNotice(kShell, {"Saved", 0}, {});
+  // Notice 608, 88, 380 x 160 (right 988, bottom 248); panel box 270, 80,
+  // 460 x 57 (right 730, bottom 137).
+  EXPECT_EQ(port_.shows.back().rect, (OverlayRect{270, 80, 460, 57}));
+  EXPECT_EQ(port_.shows.back().margin,
+            (OverlayMargin{50, 30, 988 - 730, 248 - 137}));
 }
 
 // The panel's height changes with its suggestions: the margin follows so

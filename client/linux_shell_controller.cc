@@ -281,9 +281,10 @@ constexpr int kSidebarWidthWriteDelayMs = 300;
 constexpr int32_t kHandoffReplaceMs = 500;
 
 // Whether the Phi window of `state` has the corner island (shell header rule
-// 36), which a shown Peek's strip starts below. Minimized and a held pointer
-// lock hide it too, but do not move the strip. Under Balanced the client
-// switches the island off (rule 62): the page draws the buttons itself.
+// 36), which a shown Peek's strip and the notices start below. Minimized and
+// a held pointer lock hide it too, but do not move the strip. Under Balanced
+// the client switches the island off (rule 62): the page draws the buttons
+// itself.
 bool HasCornerIsland(const ShellState& state) {
   const bool balanced =
       state.has_layout_mode && state.layout_mode == LayoutMode::kBalanced;
@@ -4048,6 +4049,12 @@ bool LinuxShellController::OnNewTabRequest(phi_framework::ShellId shell,
   return true;
 }
 
+void LinuxShellController::SetCornerIsland(phi_framework::ShellId shell,
+                                           bool corner_island) {
+  overlay_manager_.SetCornerIsland(shell, corner_island);
+  peek_->OnCornerIsland(shell, corner_island);
+}
+
 void LinuxShellController::OnShellFrame(phi_framework::ShellId shell,
                                         uint32_t state,
                                         const char* button_layout_utf8) {
@@ -4095,7 +4102,7 @@ void LinuxShellController::OnShellFrame(phi_framework::ShellId shell,
     WriteRestoreRecordIfStateChanged(*window, was_maximized, was_fullscreen);
     // A page's fullscreen alone may have changed.
     if (const Window* kept = FindWindow(shell)) {
-      peek_->OnCornerIsland(shell, HasCornerIsland(kept->state));
+      SetCornerIsland(shell, HasCornerIsland(kept->state));
     }
     return;
   }
@@ -4142,7 +4149,7 @@ void LinuxShellController::OnShellFrame(phi_framework::ShellId shell,
   }
   // Last, with the frame stored: the Peek's calls may re-enter too.
   if (const Window* kept = FindWindow(id)) {
-    peek_->OnCornerIsland(id, HasCornerIsland(kept->state));
+    SetCornerIsland(id, HasCornerIsland(kept->state));
   }
   if (maximize_again) {
     // From a task: the framework stores the frame it told only once this call
@@ -7713,13 +7720,14 @@ void LinuxShellController::SetLayoutMode(LayoutMode mode) {
       continue;
     }
     // The corner island is Performance's (rule 62); it hides at once,
-    // before the page draws the buttons itself. A Peek's strip follows.
+    // before the page draws the buttons itself. The Peek's strip and the
+    // notices follow.
     host_->SetShellIslandEnabled(shell, mode != LayoutMode::kBalanced);
     window = FindWindow(shell);
     if (!window) {
       continue;
     }
-    peek_->OnCornerIsland(shell, HasCornerIsland(window->state));
+    SetCornerIsland(shell, HasCornerIsland(window->state));
     window = FindWindow(shell);
     if (!window) {
       continue;
