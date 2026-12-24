@@ -121,12 +121,15 @@ export function TabList({
       <span>{t('sidebar.newTabRow.title')}</span>
     </button>
   );
+  // Without bookmarks too, as Mac's separator row, which is there with the New Tab
+  // row (SidebarTabListViewController.swift:926-931). With bookmarks and no tab row
+  // there is none here.
+  const divider =
+    showBookmarks && bookmarks !== undefined && (!bookmarks.shown || (tabs?.items.length ?? 0) > 0);
   return (
     <div ref={listRef} className="tab-list" data-drag-over={over ? 'true' : undefined}>
       {showBookmarks && <BookmarkSection client={client} />}
-      {showBookmarks && bookmarks?.shown === true && (tabs?.items.length ?? 0) > 0 ? (
-        <div className="bm-divider" role="separator" />
-      ) : null}
+      {divider ? <div className="bm-divider" role="separator" /> : null}
       {atTop && newTabRow}
       <div
         className="tab-rows"

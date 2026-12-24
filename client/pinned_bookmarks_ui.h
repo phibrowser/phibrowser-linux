@@ -309,7 +309,8 @@ class PinnedBookmarksUi {
   void OnPinDroppedOnBookmarks(phi_framework::ShellId shell,
                                const PageAction& action);
   // The row of `action.parent` such a drop goes before, "" for its end; none
-  // when the section shows no such place.
+  // when the section shows no such place. The top level is one with no row
+  // listed too: a folded section, or a Space without bookmarks.
   std::optional<std::string> DropPlace(phi_framework::ShellId shell,
                                        const PageAction& action);
   // Closes the open tabs of one cell's records, every pane of a pinned split

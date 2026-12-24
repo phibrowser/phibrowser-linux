@@ -345,7 +345,8 @@ function Row({ client, row, indicators, editing, dropTarget, onEdited }: RowProp
  * TabListViewController.swift:925-938, SpaceRootCellView.swift,
  * BookmarkCellView.swift): a header row with the Space's name (no plus, a
  * click folds or unfolds the section), then the tree, whose rows can be dragged
- * within it. Nothing at all while the Space has no bookmark or folder.
+ * within it. Nothing to see or announce while the Space has no bookmark or folder:
+ * only where a first one is dropped.
  */
 export function BookmarkSection({ client }: { readonly client: ClientStore }) {
   const state = useSyncExternalStore(client.subscribe, () => client.getState().bookmarks);
@@ -384,10 +385,25 @@ export function BookmarkSection({ client }: { readonly client: ClientStore }) {
 
   const { sectionRef, lineTop, lineLevel, into } = useBookmarkDrag(
     client,
-    state?.shown === true,
+    state?.shown,
     state?.expanded ? items : undefined,
   );
-  if (!state?.shown) return null;
+  if (!state) return null;
+  const dropLine =
+    lineTop === null ? null : (
+      <div
+        className="bm-drop-line"
+        aria-hidden="true"
+        style={{ '--bm-level': lineLevel, top: `${String(lineTop)}px` } as React.CSSProperties}
+      />
+    );
+  if (!state.shown) {
+    return (
+      <div ref={sectionRef as React.RefObject<HTMLDivElement | null>} className="bm-empty">
+        {dropLine}
+      </div>
+    );
+  }
   const toggle = () => {
     client.send({ type: 'bm_root_toggle' });
   };
@@ -402,6 +418,7 @@ export function BookmarkSection({ client }: { readonly client: ClientStore }) {
         role="button"
         tabIndex={0}
         aria-expanded={state.expanded}
+        data-drop-target={into === '' ? 'true' : undefined}
         // On the click, as the folders.
         onClick={toggle}
         onKeyDown={(event) => {
@@ -439,13 +456,7 @@ export function BookmarkSection({ client }: { readonly client: ClientStore }) {
           ))}
         </div>
       ) : null}
-      {lineTop === null ? null : (
-        <div
-          className="bm-drop-line"
-          aria-hidden="true"
-          style={{ '--bm-level': lineLevel, top: `${String(lineTop)}px` } as React.CSSProperties}
-        />
-      )}
+      {dropLine}
     </section>
   );
 }

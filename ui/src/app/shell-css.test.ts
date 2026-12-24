@@ -134,7 +134,9 @@ describe('shell.css', () => {
 
   // Mac BookmarkCellView.swift:1427-1453: the active row's fill and shadow.
   it('draws the folder a bookmark would go into as the row of the current page', () => {
-    expect(rule('.bm-row[data-drop-target]')).toBe(rule(".bm-row[aria-selected='true']"));
+    expect(rule('.bm-header[data-drop-target],\n.bm-row[data-drop-target]')).toBe(
+      rule(".bm-row[aria-selected='true']"),
+    );
   });
 
   it('gives the Space strip and the address bar rows 32 high (Mac SidebarHeaderView.swift:60, SpacesStripView.sidebarHeight)', () => {

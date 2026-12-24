@@ -37,6 +37,7 @@ export interface LaidBookmark extends Span {
 }
 
 export interface BookmarkLayout {
+  /** Null in a Space without bookmarks. */
   readonly header: Span | null;
   /** Every row drawn, in order. */
   readonly rows: readonly LaidBookmark[];
@@ -52,7 +53,8 @@ interface Place {
 
 /**
  * Where a drop goes: a line between two rows, at the `level` of the rows it
- * lands among, or `into` a closed folder, which shows no line but itself.
+ * lands among, or `into` a closed folder, which shows no line but itself; `into`
+ * with `parent` '' is the folded section, marked at its header.
  * `moves` is false at the row's own place.
  */
 export type BookmarkSlot = Place & { readonly moves: boolean } & (
@@ -110,6 +112,19 @@ function slotOver(rows: readonly LaidBookmark[], index: number, y: number): Book
 }
 
 const holds = (span: Span | null, y: number) => span !== null && span.top <= y && y < span.bottom;
+const middle = (span: Span) => (span.top + span.bottom) / 2;
+
+/**
+ * Where what comes from outside lands in a section that lists no row: into a
+ * folded one on its header, which is marked, and last under it (Mac
+ * SidebarTabListViewController.swift:1924-1928, :4781-4799); in a Space without
+ * bookmarks above the divider (:3384-3394), the whole line inside the list.
+ */
+function slotWithoutRows({ header, divider }: BookmarkLayout, y: number): BookmarkSlot | null {
+  if (holds(header, y)) return { kind: 'into', parent: '', before: '', moves: true };
+  if (!divider || !holds(divider, y) || y >= middle(divider)) return null;
+  return line('', '', header ? header.bottom : divider.top + 1, 1);
+}
 
 /**
  * Where the row `source` lands with the pointer at `y`, or null where it
@@ -131,12 +146,13 @@ export function bookmarkSlot(
   const from = source === null ? null : rows.findIndex((row) => row.guid === source);
   const first = rows[0];
   const last = rows[rows.length - 1];
-  if (from === -1 || !first || !last) return null;
+  if (from === -1) return null;
+  if (!first || !last) return slotWithoutRows(layout, y);
   let slot: BookmarkSlot | null;
   if (holds(header, y)) {
     slot = line('', first.guid, first.top, 1);
   } else if (divider && holds(divider, y)) {
-    if (y >= (divider.top + divider.bottom) / 2) return null;
+    if (y >= middle(divider)) return null;
     slot = line('', '', last.bottom, 1);
   } else {
     const over = rows.findIndex((row) => holds(row, y));

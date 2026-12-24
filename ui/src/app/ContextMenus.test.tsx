@@ -404,10 +404,28 @@ describe('the bookmark section in the tab list', () => {
     expect(document.querySelector('.bm-divider')).toBeNull();
   });
 
-  it('adds no divider while the Space has no bookmark', () => {
-    setup();
+  // Mac's separator row is there whether or not the Space has bookmarks
+  // (SidebarTabListViewController.swift:926-931).
+  it('leaves the divider alone while the Space has no bookmark', () => {
+    const { bridge } = setup();
+    // Not before the client has said so.
     expect(document.querySelector('.bm-divider')).toBeNull();
+    act(() => {
+      bridge.emit({
+        type: 'state',
+        state: { bookmarks: { shown: false, title: 'S', expanded: true, items: [] } },
+      });
+    });
+    const divider = document.querySelector('.bm-divider')!;
+    const newTab = screen.getByRole('button', { name: 'New Tab' });
+    expect(divider.compareDocumentPosition(newTab) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(document.querySelector('.bookmarks')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Bookmarks' })).toBeNull();
+    // Mac's list has its New Tab row even without a tab.
+    act(() => {
+      bridge.emit({ type: 'state', state: { tabs: { items: [] } } });
+    });
+    expect(document.querySelector('.bm-divider')).not.toBeNull();
   });
 });
 

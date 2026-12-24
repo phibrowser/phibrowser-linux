@@ -270,7 +270,7 @@ export interface BookmarkPaneLive {
   readonly agent?: true;
 }
 
-/** The Space's bookmark section: nothing at all when `shown` is false. */
+/** The Space's bookmark section: when `shown` is false only the divider under it. */
 export interface BookmarksState {
   readonly shown: boolean;
   /** The Space's name, on the header row. */
@@ -868,11 +868,13 @@ export interface BmPinMessage {
  * A tab row dropped in the bookmark section: `id` becomes a bookmark in the
  * folder `parent` ('' for the top level), before that folder's row
  * `before_guid` or, when that is '', after its last one; `first` with an empty
- * `before_guid` puts it before all of them (a closed folder's rows are not
- * listed). The page keeps no preview: the client's next slices show the row,
+ * `before_guid` puts it before all of them (the rows of a closed folder and of a
+ * folded section are not listed). In a Space without bookmarks it is the first
+ * one. The page keeps no preview: the client's next slices show the row,
  * with the tab as its own, and the tab list without it. A split row names its
- * first pane: the split becomes one split bookmark, open, and the page sends no
- * `first` for it (on Mac it goes last in a closed folder, a tab first).
+ * first pane: the split becomes one split bookmark, open, and the page sends
+ * `first` for it only on the header of a folded section (on Mac it goes last in a
+ * closed folder, a tab first).
  */
 export interface TabBookmarkMessage {
   readonly type: 'tab_bookmark';

@@ -44,18 +44,19 @@ function measure(section: Element): BookmarkLayout {
 /**
  * The bookmark section as the source and the target of a bookmark row's drag and
  * as the target of a tab row's, a tab group's and a pinned cell's that
- * isBookmarkable lets in (HTML5 drag and drop); `rows` are the rows drawn,
- * undefined for no section or a folded one. Returns the ref for the section's
- * element, where to draw the drop line in it (null for none) with the level it is
- * indented to, and the closed folder the drop would go into. Only the section's
- * own drop acts, by one `bm_move`, `tab_bookmark`, `group_bookmark` or
- * `pin_bookmark`; the rows change with the client's next slice. No folder opens
- * while the pointer rests on it (Mac
+ * isBookmarkable lets in (HTML5 drag and drop); `shown` is false for a Space
+ * without bookmarks, undefined until the client has said; `rows` are the rows
+ * drawn, undefined for no section or a folded one. Returns the ref for the
+ * section's element or what stands for it, where to draw the drop line in it (null
+ * for none) with the level it is indented to, and the closed folder the drop would
+ * go into, '' for the folded section. Only the section's own drop acts, by one
+ * `bm_move`, `tab_bookmark`, `group_bookmark` or `pin_bookmark`; the rows change
+ * with the client's next slice. No folder opens while the pointer rests on it (Mac
  * SidebarTabListViewController.swift:4292-4301).
  */
 export function useBookmarkDrag(
   client: ClientStore,
-  shown: boolean,
+  shown: boolean | undefined,
   rows: readonly BookmarkRowState[] | undefined,
 ): {
   readonly sectionRef: RefObject<HTMLElement | null>;
@@ -82,7 +83,7 @@ export function useBookmarkDrag(
     const section = sectionRef.current;
     // The divider is outside the section, so the list around both is the target.
     const list = section?.parentElement;
-    if (!shown || !section || !list) return undefined;
+    if (!section || !list) return undefined;
     let pressedControl = false;
     const show = (next: BookmarkSlot | null) => {
       slot.current = next;
@@ -147,13 +148,20 @@ export function useBookmarkDrag(
       // Mac: a tab, a tab group or a pinned tab dropped on a closed folder is its
       // first row, a bookmark or a split its last (BookmarkSectionController.swift:
       // 180-183, SidebarTabListViewController.swift:2884-2886,
-      // BookmarkModel.swift:909-918, LocalStore+Bookmark.swift:2467-2470).
+      // BookmarkModel.swift:909-918, LocalStore+Bookmark.swift:2467-2470). On the
+      // folded header a split goes first too (SidebarTabListViewController.swift:
+      // 4784, :2683-2689, :4814-4834).
       const first = kind === 'into' && ({ first: true } as const);
       if (dragged.kind === 'bookmark') {
         client.send({ type: 'bm_move', guid: dragged.guid, ...place });
       } else if (dragged.kind === 'tab') {
         const { id, split } = dragged;
-        client.send({ type: 'tab_bookmark', id, ...place, ...(!split && first) });
+        client.send({
+          type: 'tab_bookmark',
+          id,
+          ...place,
+          ...((!split || parent === '') && first),
+        });
       } else if (dragged.kind === 'group') {
         client.send({ type: 'group_bookmark', guid: dragged.id, ...place, ...first });
       } else {
@@ -179,6 +187,8 @@ export function useBookmarkDrag(
       list.removeEventListener('dragover', onOver);
       list.removeEventListener('dragleave', onLeave);
       list.removeEventListener('drop', onDrop);
+      // Another element stands for the section now: the place was in the old one.
+      show(null);
     };
   }, [client, shown]);
   // A row no longer listed (deleted, or its folder closed, in another window):

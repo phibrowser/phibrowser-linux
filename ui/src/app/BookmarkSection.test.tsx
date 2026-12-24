@@ -59,6 +59,10 @@ describe('bookmark section', () => {
   it('shows nothing for a section the client says is not shown', () => {
     setup(section([], { shown: false }));
     expect(document.querySelector('.bookmarks')).toBeNull();
+    // What stands for it as a drop target says nothing.
+    const { attributes, childNodes } = document.querySelector('.bm-empty')!;
+    expect([...attributes].map(({ name }) => name)).toEqual(['class']);
+    expect(childNodes).toHaveLength(0);
   });
 
   it('has a header row with the Space name, then the rows', () => {

@@ -2345,6 +2345,11 @@ body {
   flex-direction: column;
 }
 
+/* Stands for the section in a Space without bookmarks: only a drop line is in it. */
+.bm-empty {
+  position: relative;
+}
+
 .bm-rows {
   display: flex;
   flex-direction: column;
@@ -2404,8 +2409,10 @@ body {
   outline-offset: -1px;
 }
 
-/* The closed folder a dragged row would go into looks the same (Mac
-   BookmarkCellView.swift:1427-1453). */
+/* The closed folder a dragged row would go into looks the same, and the header of
+   a folded section (Mac BookmarkCellView.swift:1427-1453, SpaceRootCellView.swift:
+   227-230). */
+.bm-header[data-drop-target],
 .bm-row[data-drop-target] {
   color: var(--row-selected-text);
   background: var(--row-selected);

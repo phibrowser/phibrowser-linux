@@ -81,7 +81,8 @@ function setup(items: readonly BookmarkRowState[] = ROWS, together = false) {
   const list = container.querySelector<HTMLElement>('.tab-list')!;
   const layout = () => {
     let top = SECTION_TOP;
-    const section = list.querySelector('.bookmarks')!;
+    // Without a bookmark an element of no height stands for the section.
+    const section = list.querySelector('.bookmarks, .bm-empty')!;
     for (const row of section.querySelectorAll('.bm-header, .bm-row')) {
       box(row, top);
       top += 36;
@@ -100,11 +101,14 @@ function setup(items: readonly BookmarkRowState[] = ROWS, together = false) {
   const row = (guid: string) => list.querySelector<HTMLElement>(`[data-guid="${guid}"]`)!;
   const tab = (id: number) => list.querySelector<HTMLElement>(`[data-tab-id="${String(id)}"]`)!;
   const line = () => {
-    const found = list.querySelector<HTMLElement>('.bookmarks > .bm-drop-line');
+    const found = list.querySelector<HTMLElement>('.bm-drop-line');
     return found ? [found.style.top, found.style.getPropertyValue('--bm-level')] : null;
   };
   const targets = () =>
-    Array.from(list.querySelectorAll('[data-drop-target]'), (el) => el.getAttribute('data-guid'));
+    Array.from(
+      list.querySelectorAll('[data-drop-target]'),
+      (el) => el.getAttribute('data-guid') ?? el.className,
+    );
   utils.bridge.sent.length = 0;
   return { ...utils, show, list, layout, row, tab, line, targets };
 }
@@ -593,23 +597,6 @@ describe.each([
     expect(sidebarDrag()).toBeNull();
   });
 
-  it('shows and sends nothing over a folded section', () => {
-    const { bridge, emit, list, layout, tab, line, targets } = setup(ROWS, together);
-    emit({ bookmarks: { shown: true, title: 'Work', expanded: false, items: [] } });
-    layout();
-    const header = list.querySelector('.bm-header')!;
-    const { data } = start(tab(2));
-    for (const y of [104, 130]) {
-      expect(drag('dragOver', header, y, data)).toBe(false);
-      expect(line()).toBeNull();
-      expect(targets()).toEqual([]);
-    }
-    bridge.sent.length = 0;
-    drag('drop', header, 130, data);
-    expect(bridge.sent).toEqual([]);
-    expect(sidebarDrag()).toBeNull();
-  });
-
   it.each(['leaving the list', 'an end without a drop', 'its tab closing'])(
     'shows nothing more after %s',
     (what) => {
@@ -754,18 +741,6 @@ describe.each([
       expect(listLine(list)).toBeNull();
     }
     expect(drag('drop', row('A'), 140, data)).toBe(false);
-    expect(bridge.sent).toEqual([]);
-    expect(ends).toEqual([undefined]);
-  });
-
-  it('shows and sends nothing over a folded section', () => {
-    const { bridge, emit, list, layout, line, data, ends } = withPins();
-    emit({ bookmarks: { shown: true, title: 'Work', expanded: false, items: [] } });
-    layout();
-    const header = list.querySelector('.bm-header')!;
-    expect(drag('dragOver', header, 130, data)).toBe(false);
-    expect(line()).toBeNull();
-    drag('drop', header, 130, data);
     expect(bridge.sent).toEqual([]);
     expect(ends).toEqual([undefined]);
   });
@@ -955,5 +930,227 @@ describe.each([
     expect(bridge.sent).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
     expect(frame).not.toHaveBeenCalled();
+  });
+});
+
+/*
+ * Mac: a folded section is a target on its header, which is marked, and in the
+ * gap under it (SidebarTabListViewController.swift:1919-1939, :4781-4842); a
+ * Space without bookmarks has only the gap above the separator, which is always
+ * there (:926-931, :3384-3394). On the header every kind goes first, a split too
+ * (:4784, :2683-2689, :4816).
+ */
+describe.each([
+  ['the section listens first', true],
+  ['the list listens first', false],
+])('a section that lists no row (%s)', (_order, together) => {
+  const listLine = (list: Element) => list.querySelector('.tab-drop-line');
+  const HEADER = ['bm-header'];
+  const DIVIDER_TOP = { folded: 136, empty: 100 } as const;
+  /** The line's place: centred under the header, or inside the list's edge. */
+  const LINE = { folded: ['35px', '1'], empty: ['0px', '1'] } as const;
+
+  /** The tab 1, the split 2 3, the group g of 4, and the cells P and U, a pinned split. */
+  function withoutRows(state: 'folded' | 'empty') {
+    const utils = setup(ROWS, together);
+    const cell = (guid: string): PinnedCell => ({
+      guid,
+      title: guid,
+      url: `https://${guid.toLowerCase()}.example/`,
+      icon: '',
+      tab: 0,
+      active: false,
+      unloaded: false,
+      favicon: 0,
+      stored: 0,
+    });
+    utils.emit({
+      bookmarks: { shown: state === 'folded', title: 'Work', expanded: false, items: [] },
+      pinned: { items: [cell('P'), { ...cell('U'), panes: [cell('U2')] }] },
+      tabs: {
+        items: [
+          makeTab(1),
+          makeTab(2, { split: 's' }),
+          makeTab(3, { split: 's' }),
+          makeTab(4, { group: 'g' }),
+        ],
+        groups: [{ id: 'g', title: 'Work', color: 'blue', collapsed: false }],
+        splits: [{ id: 's', layout: 'vertical', tabs: [2, 3] }],
+      },
+    });
+    utils.layout();
+    const begin = (kind: string) => {
+      const source = {
+        tab: '[data-tab-id="1"]',
+        split: '.split-row',
+        'grouped tab': '[data-tab-id="4"]',
+        group: '.tab-group-header',
+      }[kind];
+      if (source !== undefined) {
+        const { data } = start(utils.list.querySelector(source)!);
+        utils.bridge.sent.length = 0;
+        return data;
+      }
+      utils.bridge.sent.length = 0;
+      const data = new Transfer();
+      const guid = kind === 'cell' ? 'P' : 'U';
+      startSidebarDrag(data as unknown as DataTransfer, { kind: 'pin', guid });
+      return data;
+    };
+    const { list } = utils;
+    const shown = () => [utils.line(), utils.targets(), listLine(list)];
+    return { ...utils, begin, shown, divider: list.querySelector('.bm-divider')! };
+  }
+
+  const KINDS = [
+    ['tab', { type: 'tab_bookmark', id: 1 }],
+    ['split', { type: 'tab_bookmark', id: 2 }],
+    ['grouped tab', { type: 'tab_bookmark', id: 4 }],
+    ['group', { type: 'group_bookmark', guid: 'g' }],
+    ['cell', { type: 'pin_bookmark', guid: 'P' }],
+  ] as const;
+
+  it.each(KINDS)('folded, marks its header and takes a %s there as its first row', (kind, sent) => {
+    const { bridge, list, begin, shown } = withoutRows('folded');
+    const header = list.querySelector('.bm-header')!;
+    const data = begin(kind);
+    for (const y of [101, 135]) {
+      for (const type of ['dragEnter', 'dragOver'] as const) {
+        data.dropEffect = 'none';
+        expect(drag(type, header, y, data)).toBe(false);
+        expect(data.dropEffect).toBe('move');
+        expect(shown()).toEqual([null, HEADER, null]);
+      }
+    }
+    expect(header.getAttribute('aria-expanded')).toBe('false');
+    drag('drop', header, 135, data);
+    expect(bridge.sent).toEqual([{ ...sent, parent: '', before_guid: '', first: true }]);
+    expect(shown()).toEqual([null, [], null]);
+    expect(sidebarDrag()).toBeNull();
+  });
+
+  it.each(
+    (['folded', 'empty'] as const).flatMap((state) =>
+      KINDS.map(([kind, sent]) => [state, kind, sent] as const),
+    ),
+  )('%s, takes a %s on the upper half of the divider only', (state, kind, sent) => {
+    const { bridge, begin, shown, divider } = withoutRows(state);
+    const top = DIVIDER_TOP[state];
+    let data = begin(kind);
+    for (const type of ['dragEnter', 'dragOver'] as const) {
+      expect(drag(type, divider, top + 13, data)).toBe(false);
+      expect(shown()).toEqual([LINE[state], [], null]);
+    }
+    drag('drop', divider, top + 13, data);
+    expect(bridge.sent).toEqual([{ ...sent, parent: '', before_guid: '' }]);
+    expect(shown()).toEqual([null, [], null]);
+    expect(sidebarDrag()).toBeNull();
+    data = begin(kind);
+    drag('dragOver', divider, top + 5, data);
+    expect(drag('dragOver', divider, top + 14, data)).toBe(false);
+    expect(shown()).toEqual([null, [], null]);
+    drag('drop', divider, top + 14, data);
+    expect(bridge.sent).toEqual([]);
+    expect(sidebarDrag()).toBeNull();
+  });
+
+  it.each(['folded', 'empty'] as const)("%s, takes no pinned split's cell", (state) => {
+    const { bridge, list, begin, shown, divider } = withoutRows(state);
+    const header = list.querySelector('.bm-header');
+    const data = begin('pinned split');
+    for (const [over, y] of [
+      [header, 120],
+      [divider, DIVIDER_TOP[state] + 5],
+    ] as const) {
+      if (!over) continue;
+      expect(drag('dragOver', over, y, data)).toBe(false);
+      expect(shown()).toEqual([null, [], null]);
+    }
+    drag('drop', divider, DIVIDER_TOP[state] + 5, data);
+    expect(bridge.sent).toEqual([]);
+  });
+
+  it.each([
+    ['folded', 120, null, HEADER],
+    ['folded', 140, LINE.folded, []],
+    ['empty', 105, LINE.empty, []],
+  ] as const)(
+    '%s, shows nothing more once the drag left or ended (y %i)',
+    (state, y, shownLine, marked) => {
+      const { bridge, list, tab, begin, line, targets } = withoutRows(state);
+      const row = tab(4);
+      const under = row.getBoundingClientRect().top + 30;
+      const leave: Record<string, (data: Transfer) => void> = {
+        'for the tab rows': (data) => drag('dragOver', row, under, data),
+        'the list': (data) => drag('dragLeave', list, 700, data),
+        // Escape ends the drag without a drop.
+        'by Escape': (data) => fireEvent.dragEnd(tab(1), { dataTransfer: data }),
+      };
+      for (const go of Object.values(leave)) {
+        const data = begin('tab');
+        drag('dragOver', list, y, data);
+        expect([line(), targets()]).toEqual([shownLine, marked]);
+        go(data);
+        expect([line(), targets()]).toEqual([null, []]);
+        endSidebarDrag();
+      }
+      expect(bridge.sent).toEqual([]);
+    },
+  );
+
+  // On Wayland nothing follows while the pointer rests: what was shown for the
+  // other state would stay, and the drop would go there.
+  it.each([
+    ['the first bookmark comes', 'empty', 105, true],
+    ['the last bookmark goes', 'folded', 140, false],
+    ['the last bookmark goes from under the header mark', 'folded', 120, false],
+  ] as const)('forgets the place when %s from another window', (_what, state, y, now) => {
+    const { bridge, emit, list, begin, shown } = withoutRows(state);
+    const data = begin('tab');
+    drag('dragOver', list, y, data);
+    expect(shown()).not.toEqual([null, [], null]);
+    emit({ bookmarks: { shown: now, title: 'Work', expanded: now, items: now ? [A] : [] } });
+    expect(shown()).toEqual([null, [], null]);
+    fireEvent.dragEnd(list.querySelector('[data-tab-id="1"]')!, { dataTransfer: data });
+    expect(bridge.sent).toEqual([]);
+  });
+
+  it.each(['folded', 'empty'] as const)('%s, takes no file or link', (state) => {
+    const { bridge, list, shown } = withoutRows(state);
+    for (const type of ['Files', 'text/uri-list']) {
+      const data = new Transfer();
+      data.setData(type, '');
+      for (const y of [105, 140]) {
+        expect(drag('dragOver', list, y, data)).toBe(true);
+        expect(shown()).toEqual([null, [], null]);
+        expect(drag('drop', list, y, data)).toBe(true);
+      }
+    }
+    expect(bridge.sent).toEqual([]);
+  });
+});
+
+describe('a window that shows no bookmarks', () => {
+  it('has no divider and no place for a bookmark', () => {
+    const { client, bridge, emit } = makeClient();
+    const { container } = render(<TabList client={client} showBookmarks={false} />);
+    emit({
+      bookmarks: { shown: false, title: 'Work', expanded: true, items: [] },
+      tabs: { items: [makeTab(1), makeTab(2)] },
+    });
+    const list = container.querySelector<HTMLElement>('.tab-list')!;
+    expect(list.querySelector('.bm-divider, .bm-empty')).toBeNull();
+    box(container, 100, 500);
+    box(list, 100, 500);
+    [...list.querySelectorAll('.tab-row, .new-tab-row')].forEach((row, index) => {
+      box(row, 100 + index * 36);
+    });
+    const { data } = start(list.querySelector('[data-tab-id="2"]')!);
+    bridge.sent.length = 0;
+    drag('dragOver', list, 102, data);
+    expect(list.querySelector('.bm-drop-line')).toBeNull();
+    drag('drop', list, 102, data);
+    // The list's own first place.
+    expect(bridge.sent).toEqual([{ type: 'tab_move', id: 2, before: 1 }]);
   });
 });

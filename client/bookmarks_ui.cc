@@ -149,9 +149,10 @@ std::optional<std::string> PinnedBookmarksUi::DropPlace(
     const PageAction& action) {
   const PinnedActions::Where where = WhereOf(shell);
   const BookmarkSection& section = Find(shell)->bookmarks;
-  // Only a place the page was last told of: a folded section lists no row, not
-  // even a top level to drop at.
-  if (where.instance == 0 || !section.shown || !section.expanded ||
+  // Only a place the page was last told of. The top level always is one: with
+  // the section folded, and in a Space without bookmarks (Mac
+  // SidebarTabListViewController.swift:3384-3394, :4781-4799).
+  if (where.instance == 0 || !HasBookmarks(shell) ||
       !IsPlaceOf(section, action.parent, action.before_guid)) {
     return std::nullopt;
   }

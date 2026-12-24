@@ -171,8 +171,47 @@ describe('where a dragged bookmark row lands', () => {
       [430, null],
       [-5, null],
     ]);
-    // A folded section lists no row.
-    check(null, [[10, null]], { ...LAYOUT, rows: [] });
+  });
+
+  // Mac SidebarTabListViewController.swift:1924-1928, :4781-4799.
+  it('takes what comes from outside on a folded header and under it', () => {
+    const folded = { ...LAYOUT, rows: [], divider: { top: 36, bottom: 64 } };
+    check(
+      null,
+      [
+        [-5, null],
+        [0, into('')],
+        [35, into('')],
+        [36, line('', '', 36, 1, true)],
+        [49, line('', '', 36, 1, true)],
+        [50, null],
+        [70, null],
+      ],
+      folded,
+    );
+    check(
+      'A',
+      [10, 40].map((y): Case => [y, null]),
+      folded,
+    );
+  });
+
+  // Mac SidebarTabListViewController.swift:3384-3394.
+  it('takes it above the divider of a Space without bookmarks', () => {
+    const empty = { header: null, rows: [], divider: { top: 100, bottom: 128 } };
+    check(
+      null,
+      [
+        [99, null],
+        [100, line('', '', 101, 1, true)],
+        [113, line('', '', 101, 1, true)],
+        [114, null],
+        [130, null],
+      ],
+      empty,
+    );
+    check('A', [[105, null]], empty);
+    check(null, [[105, null]], { ...empty, divider: null });
   });
 
   it('lands nowhere when the dragged row is not listed', () => {

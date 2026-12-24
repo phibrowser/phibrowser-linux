@@ -395,7 +395,7 @@ TEST_F(IncognitoWindowTest, ATabDroppedOnBookmarksFromItDoesNothing) {
   const ShellId incognito = Incognito(300);
   const size_t calls = source_.bookmarks.calls.size();
   Page(incognito,
-       R"({"v":1,"type":"tab_bookmark","id":1,"parent":"","before_guid":"a"})");
+       R"({"v":1,"type":"tab_bookmark","id":1,"parent":"","before_guid":""})");
   EXPECT_EQ(source_.bookmarks.calls.size(), calls);
   EXPECT_EQ(tabs_.CountCalls("tag "), 0);
 }
@@ -421,7 +421,7 @@ TEST_F(IncognitoWindowTest, ATabGroupDroppedOnBookmarksFromItDoesNothing) {
   const size_t calls = source_.bookmarks.calls.size();
   Page(
       incognito,
-      R"({"v":1,"type":"group_bookmark","guid":"g1","parent":"","before_guid":"a"})");
+      R"({"v":1,"type":"group_bookmark","guid":"g1","parent":"","before_guid":""})");
   EXPECT_EQ(source_.bookmarks.calls.size(), calls);
   EXPECT_EQ(tabs_.CountCalls("group_ungroup"), 0);
   EXPECT_EQ(tabs_.CountCalls("tag "), 0);
@@ -443,7 +443,7 @@ TEST_F(IncognitoWindowTest, APinnedTabDroppedOnBookmarksFromItDoesNothing) {
   const size_t calls = source_.bookmarks.calls.size();
   Page(
       incognito,
-      R"({"v":1,"type":"pin_bookmark","guid":"P","parent":"","before_guid":"a"})");
+      R"({"v":1,"type":"pin_bookmark","guid":"P","parent":"","before_guid":""})");
   EXPECT_EQ(source_.bookmarks.calls.size(), calls);
   EXPECT_EQ(source_.pins.records.size(), 1u);
 }

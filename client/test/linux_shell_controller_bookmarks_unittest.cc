@@ -686,8 +686,10 @@ TEST_F(BookmarkTest, ADroppedGroupThatNamesNoGroupOrPlaceDoesNothing) {
   nothing(GroupBookmark("g1", "", ""));
   tabs_.windows[100] = ThreeTabsGrouped({2, 3});
   ReportTabs(100);
+  // Folded, only the top level is left.
   Page(shell, R"({"v":1,"type":"bm_root_toggle"})");
-  nothing(GroupBookmark("g1", "", ""));  // Folded: no place is listed.
+  nothing(GroupBookmark("g1", "shut", ""));
+  nothing(GroupBookmark("g1", "", "b"));
 }
 
 // A tab group moved in the list goes by the rows the list shows: an open
@@ -849,31 +851,6 @@ TEST_F(BookmarkTest, ADroppedTabThatNamesNoTabOrPlaceDoesNothing) {
     source_.bookmarks.calls.clear();
   }
   EXPECT_EQ(PostsWith(shell, "\"bookmarks\""), told);
-}
-
-TEST_F(BookmarkTest, ASectionThatIsNotShownTakesNoTab) {
-  const ShellId shell = Start();
-  Page(shell, TabBookmark(3, "", ""));
-  EXPECT_TRUE(source_.bookmarks.calls.empty());
-  EXPECT_EQ(tabs_.CountCalls("tag "), 0);
-}
-
-// Its rows are not listed: nothing there is a place for a drop.
-TEST_F(BookmarkTest, AFoldedSectionTakesNoTab) {
-  source_.bookmarks.Tree("default-space") = {Mark("a", "", "https://a/")};
-  source_.bookmarks.collapsed = {"default-space"};
-  const ShellId shell = Start();
-  Page(shell, TabBookmark(3, "", ""));
-  Page(shell, TabBookmark(3, "", "", true));
-  TabsSnapshot& strip = tabs_.windows[100];
-  strip.items[1].split_id = strip.items[2].split_id = "s1";
-  strip.splits.emplace_back();
-  strip.splits[0].id = "s1";
-  strip.splits[0].tabs = {2, 3};
-  ReportTabs(100);
-  Page(shell, TabBookmark(3, "", ""));
-  EXPECT_TRUE(source_.bookmarks.calls.empty());
-  EXPECT_EQ(tabs_.CountCalls("tag "), 0);
 }
 
 // The store refused: the tab stays in the list and nothing is sent.
@@ -1282,21 +1259,11 @@ TEST_F(BookmarkTest, ADroppedCellThatNamesNoCellOrPlaceIsShownAgain) {
     refused(drop);
   }
   EXPECT_EQ(PostsWith(shell, "\"bookmarks\""), told);
-  // A folded section lists no row, not even a top level to drop at.
+  // A folded section lists no row: only the top level is left.
   Page(shell, R"({"v":1,"type":"bm_root_toggle"})");
   source_.bookmarks.calls.clear();
-  refused(PinBookmark("P", "", ""));
-  refused(PinBookmark("P", "", "", true));
-}
-
-TEST_F(BookmarkTest, ASectionThatIsNotShownTakesNoCell) {
-  source_.pins.records = {Pin("P")};
-  const ShellId shell = Start();
-  const size_t cells = PostsWith(shell, "\"pinned\"");
-  Page(shell, PinBookmark("P", "", ""));
-  EXPECT_TRUE(source_.bookmarks.calls.empty());
-  EXPECT_EQ(source_.pins.records.size(), 1u);
-  EXPECT_EQ(PostsWith(shell, "\"pinned\""), cells + 1);
+  refused(PinBookmark("P", "open", ""));
+  refused(PinBookmark("P", "", "b"));
 }
 
 TEST_F(BookmarkTest, ACellDroppedWhileNoBrowserIsPresentedIsShownAgain) {
@@ -2293,6 +2260,140 @@ TEST_F(BookmarkTest, ADroppedSplitIsTheLastRowOfAClosedFolder) {
   Page(shell, R"({"v":1,"type":"bm_click","guid":"k"})");
   EXPECT_EQ(RowsOf(LastPage(shell, "\"bookmarks\"")),
             (std::vector<std::string>{"k", "k1", "B1"}));
+}
+
+// A folded section lists no row and is a place all the same: before all its
+// rows or after them (Mac SidebarTabListViewController.swift:4781-4842). It
+// stays folded.
+TEST_F(BookmarkTest, AFoldedSectionTakesATabAsItsFirstOrItsLastRow) {
+  source_.bookmarks.Tree("default-space") = {Folder("k", ""),
+                                             Mark("k1", "k", "https://k1/"),
+                                             Mark("a", "", "https://a/")};
+  source_.bookmarks.collapsed = {"default-space"};
+  const ShellId shell = Start();
+  Page(shell, TabBookmark(3, "", "", true));
+  Page(shell, TabBookmark(2, "", ""));
+  EXPECT_EQ(
+      source_.bookmarks.calls,
+      (std::vector<std::string>{"create default-space [] https://t3/ | T3",
+                                "move B1 [] before k",
+                                "create default-space [] https://two/ | T2"}));
+  EXPECT_EQ(tabs_.CountCalls("close"), 0);
+  ReportTabs(100);
+  const std::string folded = LastPage(shell, "\"bookmarks\"");
+  EXPECT_NE(folded.find("\"expanded\":false,\"items\":[]"), std::string::npos)
+      << folded;
+  EXPECT_EQ(OrderOf(LastPage(shell, "\"tabs\""), {1, 2, 3}),
+            (std::vector<int>{1}));
+  Page(shell, R"({"v":1,"type":"bm_root_toggle"})");
+  EXPECT_EQ(RowsOf(LastPage(shell, "\"bookmarks\"")),
+            (std::vector<std::string>{"B1", "k", "a", "B2"}));
+}
+
+TEST_F(BookmarkTest, AFoldedSectionTakesASplitAsItsFirstRow) {
+  source_.bookmarks.Tree("default-space") = {Mark("a", "", "https://a/")};
+  source_.bookmarks.collapsed = {"default-space"};
+  tabs_.windows[100] = ThreeTabsWithASplit();
+  const ShellId shell = Start();
+  Page(shell, TabBookmark(1, "", "", true));
+  EXPECT_EQ(OrderOf(LastPage(shell, "\"tabs\""), {1, 2, 3}),
+            (std::vector<int>{3}));
+  EXPECT_NE(LastPage(shell, "\"bookmarks\"").find("\"expanded\":false"),
+            std::string::npos);
+  Page(shell, R"({"v":1,"type":"bm_root_toggle"})");
+  EXPECT_EQ(RowsOf(LastPage(shell, "\"bookmarks\"")),
+            (std::vector<std::string>{"B1", "a"}));
+}
+
+TEST_F(BookmarkTest, AFoldedSectionTakesAGroupAndACellAsItsFirstRow) {
+  source_.bookmarks.Tree("default-space") = {Mark("a", "", "https://a/")};
+  source_.bookmarks.collapsed = {"default-space"};
+  source_.pins.records = {Pin("P")};
+  tabs_.windows[100] = ThreeTabsGrouped({2, 3});
+  const ShellId shell = Start();
+  Page(shell, GroupBookmark("g1", "", "", true));
+  Page(shell, PinBookmark("P", "", "", true));
+  EXPECT_TRUE(source_.pins.records.empty());
+  EXPECT_NE(LastPage(shell, "\"bookmarks\"").find("\"expanded\":false"),
+            std::string::npos);
+  Page(shell, R"({"v":1,"type":"bm_root_toggle"})");
+  EXPECT_EQ(RowsOf(LastPage(shell, "\"bookmarks\"")),
+            (std::vector<std::string>{"B4", "F1", "a"}));
+}
+
+TEST_F(BookmarkTest, AFoldedSectionTakesNoTabAtARowItDoesNotList) {
+  source_.bookmarks.Tree("default-space") = {Folder("k", ""),
+                                             Mark("a", "", "https://a/")};
+  source_.bookmarks.collapsed = {"default-space"};
+  const ShellId shell = Start();
+  for (const std::string& drop :
+       {TabBookmark(3, "k", ""), TabBookmark(3, "k", "", true),
+        TabBookmark(3, "", "a"), TabBookmark(3, "nope", "")}) {
+    SCOPED_TRACE(drop);
+    Page(shell, drop);
+    EXPECT_TRUE(source_.bookmarks.calls.empty());
+    EXPECT_EQ(tabs_.CountCalls("tag "), 0);
+  }
+}
+
+// In a Space without bookmarks a drop makes the first one, and the section is
+// there (Mac SidebarTabListViewController.swift:3384-3394, :2984-2988).
+class FirstBookmarkTest : public BookmarkTest {
+ protected:
+  // Drops `drop` and expects the row `guid` alone.
+  void ExpectFirst(ShellId shell, const std::string& drop, const char* guid) {
+    EXPECT_NE(LastPage(shell, "\"bookmarks\"").find("\"shown\":false"),
+              std::string::npos);
+    Page(shell, drop);
+    const std::string state = LastPage(shell, "\"bookmarks\"");
+    EXPECT_NE(state.find("\"shown\":true"), std::string::npos) << state;
+    EXPECT_EQ(RowsOf(state), std::vector<std::string>{guid});
+  }
+};
+
+TEST_F(FirstBookmarkTest, IsMadeOfADroppedTab) {
+  const ShellId shell = Start();
+  ExpectFirst(shell, TabBookmark(3, "", ""), "B1");
+  EXPECT_EQ(tabs_.CountCalls("tag 100 3 B1"), 1);
+}
+
+TEST_F(FirstBookmarkTest, IsMadeOfADroppedSplit) {
+  tabs_.windows[100] = ThreeTabsWithASplit();
+  ExpectFirst(Start(), TabBookmark(1, "", ""), "B1");
+  EXPECT_EQ(source_.bookmarks.split_bindings,
+            (std::map<std::string, std::string>{{"s1", "B1"}}));
+}
+
+TEST_F(FirstBookmarkTest, IsTheFolderOfADroppedGroup) {
+  tabs_.windows[100] = ThreeTabsGrouped({2, 3});
+  ExpectFirst(Start(), GroupBookmark("g1", "", ""), "F1");
+}
+
+TEST_F(FirstBookmarkTest, IsMadeOfADroppedCell) {
+  source_.pins.records = {Pin("P")};
+  ExpectFirst(Start(), PinBookmark("P", "", ""), "B1");
+  EXPECT_TRUE(source_.pins.records.empty());
+}
+
+TEST_F(FirstBookmarkTest, IsNotMadeWhenTheStoreRefuses) {
+  source_.pins.records = {Pin("P")};
+  tabs_.windows[100] = ThreeTabsGrouped({2, 3});
+  const ShellId shell = Start();
+  source_.bookmarks.fail_bookmarks = true;
+  for (const std::string& drop :
+       {TabBookmark(1, "", ""), GroupBookmark("g1", "", ""),
+        PinBookmark("P", "", "")}) {
+    SCOPED_TRACE(drop);
+    source_.bookmarks.calls.clear();
+    Page(shell, drop);
+    EXPECT_FALSE(source_.bookmarks.calls.empty());
+    EXPECT_TRUE(source_.bookmarks.Tree("default-space").empty());
+    EXPECT_EQ(tabs_.CountCalls("tag "), 0);
+    EXPECT_EQ(tabs_.CountCalls("group_ungroup"), 0);
+    EXPECT_EQ(source_.pins.records.size(), 1u);
+  }
+  EXPECT_NE(LastPage(shell, "\"bookmarks\"").find("\"shown\":false"),
+            std::string::npos);
 }
 
 // A group that holds a split (Mac BrowserState.swift:9213-9335): the name
