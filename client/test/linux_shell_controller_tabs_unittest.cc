@@ -1049,6 +1049,135 @@ TEST_F(TabsControllerTest, AMoveToTheEndOfAListOfItselfDoesNothing) {
   EXPECT_TRUE(backend_.calls.empty());
 }
 
+// What a drop did to the strip: the calls without the reads of it.
+std::vector<std::string> Acts(const FakeTabBackend& backend) {
+  std::vector<std::string> acts = backend.calls;
+  std::erase_if(acts, [](const std::string& call) {
+    return call.starts_with("snapshot ");
+  });
+  return acts;
+}
+
+std::string Split(int32_t id, int32_t target, int32_t slot) {
+  return R"({"v":1,"type":"tab_split","id":)" + std::to_string(id) +
+         R"(,"target":)" + std::to_string(target) + R"(,"slot":)" +
+         std::to_string(slot) + "}";
+}
+
+// A tab row dropped on the middle of another (tab_split): the framework's split
+// takes its panes in strip order, so the dragged tab is put on its side first
+// (Mac SidebarTabListViewController.swift:2711-2722, tabs_proxy.cc
+// TabsProxy::CreateSplit lines them up around the target).
+TEST_F(TabsControllerTest, ATabDroppedOnATabGoesToItsSideAndMakesASplit) {
+  const ShellId shell = OpenWithTwoTabs(TabsToMove());
+  const std::string w = std::to_string(kWindow);
+  Send(shell, Split(102, 103, 0));
+  Send(shell, Split(101, 103, 1));
+  // Already right after it: nothing to move.
+  Send(shell, Split(103, 102, 1));
+  const std::vector<std::string> expected = {
+      "before " + w + " 102 103", "split " + w + " 102 103",
+      "after " + w + " 101 103 ", "split " + w + " 101 103",
+      "split " + w + " 103 102"};
+  EXPECT_EQ(expected, Acts(backend_));
+}
+
+// Mac addTabToSplit clamps the slot (BrowserState+Split.swift:1116-1137).
+TEST_F(TabsControllerTest, ATabDroppedOnASplitJoinsItAtTheSlot) {
+  const ShellId shell = OpenWithTwoTabs(TabsToMove());
+  const std::string w = std::to_string(kWindow);
+  Send(shell, Split(101, 106, 0));
+  Send(shell, Split(101, 106, 1));
+  Send(shell, Split(101, 107, 2));  // Any pane names the split.
+  Send(shell, Split(101, 106, 9));
+  const std::vector<std::string> expected = {
+      "join " + w + " s1 101 0", "join " + w + " s1 101 1",
+      "join " + w + " s1 101 2", "join " + w + " s1 101 2"};
+  EXPECT_EQ(expected, Acts(backend_));
+}
+
+TEST_F(TabsControllerTest, ASplitDropTheListDoesNotAllowDoesNothing) {
+  const ShellId shell = OpenWithTwoTabs(TabsToMove());
+  Send(shell, Split(999, 103, 0));
+  Send(shell, Split(101, 999, 0));
+  Send(shell, Split(101, 101, 0));
+  Send(shell, Split(104, 103, 0));  // A group's member, as either of the two.
+  Send(shell, Split(101, 104, 0));
+  Send(shell, Split(104, 105, 0));
+  Send(shell, Split(106, 103, 0));  // A pane is in a split already.
+  Send(shell, Split(106, 107, 0));
+  Send(shell, Split(101, 103, 2));  // A tab has two sides.
+  EXPECT_TRUE(Acts(backend_).empty());
+}
+
+// The most panes a split holds (Mac BrowserState+Split.swift:111, :162).
+TEST_F(TabsControllerTest, ASplitOfFourTakesNoTab) {
+  TabsSnapshot snapshot = TabsToMove();
+  snapshot.items[1].split_id = "s1";
+  snapshot.items[2].split_id = "s1";
+  snapshot.splits[0].tabs = {102, 103, 106, 107};
+  const ShellId shell = OpenWithTwoTabs(snapshot);
+  Send(shell, Split(101, 106, 1));
+  EXPECT_TRUE(Acts(backend_).empty());
+}
+
+TEST_F(TabsControllerTest, ASplitInAGroupTakesNoTabFromOutsideIt) {
+  TabsSnapshot snapshot = TabsToMove();
+  snapshot.items[5].group_id = "g2";
+  snapshot.items[6].group_id = "g2";
+  const ShellId shell = OpenWithTwoTabs(snapshot);
+  Send(shell, Split(101, 106, 1));
+  EXPECT_TRUE(Acts(backend_).empty());
+}
+
+// The strip may be ahead of the list the page drew.
+TEST_F(TabsControllerTest, ASplitDropAsksTheStripAsItIsNow) {
+  const ShellId shell = OpenWithTwoTabs(TabsToMove());
+  const TabsSnapshot listed = TabsToMove();
+  TabsSnapshot gone = listed;
+  gone.items.erase(gone.items.begin() + 2);
+  TabsSnapshot split = listed;
+  split.items[2].split_id = "s9";
+  TabsSnapshot grouped = listed;
+  grouped.items[2].group_id = "g1";
+  for (const TabsSnapshot& now : {gone, split, grouped}) {
+    backend_.windows[kWindow] = now;
+    Send(shell, Split(101, 103, 0));
+    Send(shell, Split(101, 103, 1));
+    Send(shell, Split(103, 101, 0));
+    // Into a split.
+    Send(shell, Split(103, 106, 1));
+  }
+  EXPECT_TRUE(Acts(backend_).empty());
+}
+
+TEST_F(TabsControllerTest, ARefusedMoveMakesNoSplit) {
+  const ShellId shell = OpenWithTwoTabs(TabsToMove());
+  backend_.moves_before_succeed = false;
+  backend_.moves_after_succeed = false;
+  Send(shell, Split(102, 103, 0));
+  Send(shell, Split(101, 103, 1));
+  EXPECT_EQ(2u, Acts(backend_).size());
+  EXPECT_EQ(0, backend_.CountCalls("split "));
+}
+
+// The page hears of the move and the split with the framework's next report.
+TEST_F(TabsControllerTest, ASplitDropPostsNothingItself) {
+  const ShellId shell = OpenWithTwoTabs(TabsToMove());
+  const size_t before = host_.posts.size();
+  int splits = 0;
+  backend_.on_call = [&](const std::string& call) {
+    if (call.starts_with("split ")) {
+      ++splits;
+      EXPECT_EQ(before, host_.posts.size());
+    }
+  };
+  Send(shell, Split(102, 103, 0));
+  backend_.on_call = nullptr;
+  EXPECT_EQ(1, splits);
+  EXPECT_EQ(before, host_.posts.size());
+}
+
 // Drops into a tab group: A, the group g1 (F, G), B, J, the group g2 (K and L,
 // a split) and D, in strip order.
 TabsSnapshot GroupDrops() {

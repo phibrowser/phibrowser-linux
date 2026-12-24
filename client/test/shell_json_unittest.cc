@@ -959,6 +959,7 @@ TEST(ShellJsonTest, SaysWhichPageActionsAreTheUsersAct) {
       PageActionKind::kFeedbackButton,
       PageActionKind::kTabRemoveFromSplit,
       PageActionKind::kTabMove,
+      PageActionKind::kTabSplit,
       PageActionKind::kTabPin,
       PageActionKind::kTabBookmark,
       PageActionKind::kSpaceMove,
@@ -1150,6 +1151,36 @@ TEST_F(PageActionTest, TabMoveIsRefusedWithAGroupThatIsNoName) {
       R"({"v":1,"type":"tab_move","id":101,"before":102,"group":5})");
   ExpectRejected(
       R"({"v":1,"type":"tab_move","id":101,"before":102,"group":null})");
+}
+
+// A tab row dropped on the middle of another row: the tab, the row's tab and
+// the place among the panes.
+TEST_F(PageActionTest, TabSplitCarriesTheTabItsTargetAndTheSlot) {
+  ASSERT_TRUE(
+      Parse(R"({"v":1,"type":"tab_split","id":101,"target":103,"slot":1})"));
+  EXPECT_EQ(PageActionKind::kTabSplit, action_.kind);
+  EXPECT_EQ(101, action_.id);
+  EXPECT_EQ(103, action_.target_tab);
+  EXPECT_EQ(1, action_.slot);
+  ASSERT_TRUE(
+      Parse(R"({"v":1,"type":"tab_split","id":101,"target":103,"slot":0})"));
+  EXPECT_EQ(0, action_.slot);
+}
+
+TEST_F(PageActionTest, TabSplitNeedsThreePlainIntegers) {
+  ExpectRejected(R"({"v":1,"type":"tab_split","target":103,"slot":1})");
+  ExpectRejected(R"({"v":1,"type":"tab_split","id":101,"slot":1})");
+  ExpectRejected(R"({"v":1,"type":"tab_split","id":101,"target":103})");
+  for (const char* wrong : {"-1", "1.5", "\"1\"", "null", "true"}) {
+    const std::string value(wrong);
+    ExpectRejected(R"({"v":1,"type":"tab_split","id":)" + value +
+                   R"(,"target":103,"slot":1})");
+    ExpectRejected(R"({"v":1,"type":"tab_split","id":101,"target":)" + value +
+                   R"(,"slot":1})");
+    ExpectRejected(
+        R"({"v":1,"type":"tab_split","id":101,"target":103,"slot":)" + value +
+        "}");
+  }
 }
 
 // A drag in the Space strip: the Space and the one it is to stand before, ""

@@ -65,6 +65,29 @@ describe('shell.css', () => {
     }
   });
 
+  // Mac SideTabView.swift:194-210, :1010-1062.
+  it("draws the place of a new pane in the half on the pointer's side", () => {
+    // Never the element under the pointer: it goes while the drag is over it,
+    // and the drag's leave event would go with it.
+    expect(rule('.split-drop-placeholder')).toContain('pointer-events: none');
+    // As wide as a pane, whose padding counts beside the shared width.
+    const pane = rule('.split-segment');
+    for (const declaration of ['flex: 1 1 0', 'padding: 0 4px', 'border-radius: 6px']) {
+      expect(pane).toContain(declaration);
+      expect(rule('.split-drop-placeholder')).toContain(declaration);
+    }
+    const halves = rule('.tab-row[data-split-drop]::before,\n.tab-row > .split-drop-placeholder');
+    expect(halves).toContain('width: calc(50% - 2px)');
+    expect(halves).toContain('padding: 0;');
+    expect(rule(".tab-row[data-split-drop='left']")).toContain('padding-left: calc(50% + 8px)');
+    expect(rule(".tab-row[data-split-drop='right']")).toContain('padding-right: calc(50% + 6px)');
+    // Collapsed as without the pointer, not taken from the keyboard.
+    const close = rule('.tab-row[data-split-drop] > .tab-close');
+    expect(close).toContain('width: 0');
+    expect(close).toContain('opacity: 0');
+    expect(rule('.tab-row[data-split-drop] > .agent-badge')).toContain('display: none');
+  });
+
   // Mac BookmarkCellView.swift:1427-1453: the active row's fill and shadow.
   it('draws the folder a bookmark would go into as the row of the current page', () => {
     expect(rule('.bm-row[data-drop-target]')).toBe(rule(".bm-row[aria-selected='true']"));

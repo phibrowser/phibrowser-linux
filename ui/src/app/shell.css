@@ -2778,6 +2778,85 @@ body {
   margin-right: calc(var(--split-close-inset) + var(--split-close-width) + 1px);
 }
 
+/*
+ * Where a dragged tab would stand as a pane (Mac SideTabView.swift:1010-1062);
+ * in a split row one more column as wide as a pane (SidebarCellViews.swift:
+ * 1310-1354).
+ */
+.split-drop-placeholder {
+  display: grid;
+  flex: 1 1 0;
+  place-items: center;
+  min-width: 0;
+
+  /* A pane's own: without it the column is narrower than the panes. */
+  padding: 0 4px;
+  border-radius: 6px;
+  color: color-mix(in srgb, var(--muted) 65%, transparent);
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+
+  /* It goes while the drag is over it: as the drag's target it would take the
+     event of the drag's leaving with it. */
+  pointer-events: none;
+}
+
+/*
+ * A tab row a dragged tab would make a split with (Mac SideTabView.swift:
+ * 194-210, :250-328): the row's contents take the half away from the pointer,
+ * on the hover fill, the placeholder the other half, 4px between them; no close
+ * button and no badge. The row keeps its box: the drag measures it.
+ */
+.tab-row[data-split-drop] {
+  isolation: isolate;
+  background: none;
+  box-shadow: none;
+  outline: none;
+}
+
+.tab-row[data-split-drop='left'] {
+  padding-left: calc(50% + 8px);
+}
+
+.tab-row[data-split-drop='right'] {
+  padding-right: calc(50% + 6px);
+}
+
+.tab-row[data-split-drop]::before,
+.tab-row > .split-drop-placeholder {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: calc(50% - 2px);
+  padding: 0;
+  border-radius: 8px;
+}
+
+.tab-row[data-split-drop]::before {
+  z-index: -1;
+  background: var(--row-hover);
+  content: '';
+}
+
+.tab-row[data-split-drop='left']::before,
+.tab-row[data-split-drop='right'] > .split-drop-placeholder {
+  right: 0;
+}
+
+.tab-row[data-split-drop='right']::before,
+.tab-row[data-split-drop='left'] > .split-drop-placeholder {
+  left: 0;
+}
+
+.tab-row[data-split-drop] > .tab-close {
+  width: 0;
+  margin-left: -8px;
+  opacity: 0;
+}
+
+.tab-row[data-split-drop] > .agent-badge {
+  display: none;
+}
+
 /* The header's close button shows on hover or when the header has the keyboard (as .tab-close). */
 .tab-group-close {
   display: grid;

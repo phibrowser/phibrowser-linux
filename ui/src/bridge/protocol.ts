@@ -816,6 +816,19 @@ export interface TabMoveMessage {
   readonly group?: string;
 }
 /**
+ * A tab row dropped on the middle of another row: `id`, a tab in no group and no
+ * split, is to stand beside the row's tab `target` in a new split, on its left
+ * (`slot` 0) or its right (1); on a split row, named by its first pane, `id` is
+ * to join that split as its pane `slot`, 0 before the first. The page draws
+ * neither: the client's next tabs slice does.
+ */
+export interface TabSplitMessage {
+  readonly type: 'tab_split';
+  readonly id: number;
+  readonly target: number;
+  readonly slot: number;
+}
+/**
  * A tab row dropped in the pinned grid: `id` is to be pinned before the cell
  * of `before_guid`, or last when that is "". The page shows an empty slot
  * there until its next `pinned` slice.
@@ -1421,6 +1434,7 @@ export type PageMessage =
   | TabSetMutedMessage
   | TabReopenMessage
   | TabMoveMessage
+  | TabSplitMessage
   | TabPinMessage
   | TabBookmarkMessage
   | BmPinMessage

@@ -107,7 +107,7 @@ export function TabList({
     client.subscribe,
     () => client.getState().new_tabs_at_top === true,
   );
-  const { listRef, lineTop, inGroup, over } = useTabDrag(client, tabs?.items);
+  const { listRef, lineTop, inGroup, splitAt, over } = useTabDrag(client, tabs?.items);
   const newTabRow = (
     <button
       type="button"
@@ -144,6 +144,13 @@ export function TabList({
                 tab={unit.tab}
                 showUnloaded={showUnloaded}
                 draggable={dragsAlone(unit.tab)}
+                splitSide={
+                  splitAt?.target === unit.tab.id
+                    ? splitAt.slot === 0
+                      ? 'left'
+                      : 'right'
+                    : undefined
+                }
               />
             ) : (
               <SplitRow
@@ -153,6 +160,7 @@ export function TabList({
                 panes={unit.panes}
                 showUnloaded={showUnloaded}
                 draggable={segment.group === null}
+                dropSlot={splitAt?.target === unit.panes[0]?.id ? splitAt?.slot : undefined}
               />
             ),
           );

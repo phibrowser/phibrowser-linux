@@ -1281,6 +1281,7 @@ describe('page -> client fixtures', () => {
     tab_set_muted: { type: 'tab_set_muted', id: 102, muted: true },
     tab_move: { type: 'tab_move', id: 101, before: 103 },
     tab_move_group: { type: 'tab_move', id: 101, before: 103, group: '7D3E' },
+    tab_split: { type: 'tab_split', id: 101, target: 103, slot: 1 },
     tab_pin: { type: 'tab_pin', id: 101, before_guid: '4F2A-2' },
     tab_bookmark: { type: 'tab_bookmark', id: 101, parent: 'F-1', before_guid: 'B-2' },
     tab_bookmark_first: {

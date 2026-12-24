@@ -9264,6 +9264,9 @@ void LinuxShellController::HandleAction(phi_framework::ShellId shell,
                          action.id, action.before, action.group);
       }
       break;
+    case PageActionKind::kTabSplit:
+      SplitByDrop(instance, action.id, action.target_tab, action.slot);
+      break;
     case PageActionKind::kTabNew:
     case PageActionKind::kTabReopen:
     case PageActionKind::kFocusContent:

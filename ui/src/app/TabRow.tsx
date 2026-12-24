@@ -5,7 +5,7 @@ import { memo } from 'react';
 import type { ClientStore, Tab } from '../bridge';
 import { t } from './i18n';
 import { AgentBadge } from './AgentBadge';
-import { CloseIcon, GlobeIcon, SpeakerIcon } from './icons';
+import { CloseIcon, GlobeIcon, OpenAsSplitIcon, SpeakerIcon } from './icons';
 import { PhiDefaultIcon } from './PhiDefaultIcon';
 import { keepPageKeyboard } from './press-keyboard';
 import { usesPhiDefaultIcon } from './phi-default-icon';
@@ -18,6 +18,20 @@ interface TabRowProps {
   readonly showUnloaded: boolean;
   /** The row can be dragged to another place in the list (the list handles the drag). */
   readonly draggable?: boolean;
+  /** The side a dragged tab would take beside this one, while it is over the row's middle. */
+  readonly splitSide?: 'left' | 'right' | undefined;
+}
+
+/**
+ * Where a dragged tab would stand as a pane (Mac SideTabView.swift:1010-1062):
+ * beside a tab row's contents, or as one more column of a split row.
+ */
+export function SplitDropPlaceholder() {
+  return (
+    <span className="split-drop-placeholder" aria-hidden="true">
+      <OpenAsSplitIcon />
+    </span>
+  );
 }
 
 /**
@@ -111,7 +125,7 @@ export function TabMuteButton({
  * every snapshot, so the memo compares by value: a change in one tab does not
  * re-render the other rows.
  */
-function TabRowView({ client, tab, showUnloaded, draggable = false }: TabRowProps) {
+function TabRowView({ client, tab, showUnloaded, draggable = false, splitSide }: TabRowProps) {
   const title = displayTitle(tab);
   const select = () => {
     client.send({ type: 'tab_select', id: tab.id });
@@ -130,6 +144,7 @@ function TabRowView({ client, tab, showUnloaded, draggable = false }: TabRowProp
       tabIndex={0}
       draggable={draggable}
       data-tab-id={tab.id}
+      data-split-drop={splitSide}
       data-loading={tab.loading ? 'true' : undefined}
       data-unloaded={tab.unloaded && showUnloaded ? 'true' : undefined}
       // Mac selects on mouse down (SidebarTabListViewController.swift:463-472),
@@ -180,6 +195,7 @@ function TabRowView({ client, tab, showUnloaded, draggable = false }: TabRowProp
         <CloseIcon />
       </button>
       {tab.agent ? <AgentBadge /> : null}
+      {splitSide && <SplitDropPlaceholder />}
     </div>
   );
 }
@@ -190,5 +206,6 @@ export const TabRow = memo(
     prev.client === next.client &&
     prev.showUnloaded === next.showUnloaded &&
     prev.draggable === next.draggable &&
+    prev.splitSide === next.splitSide &&
     sameTab(prev.tab, next.tab),
 );

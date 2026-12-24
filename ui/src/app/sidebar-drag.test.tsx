@@ -56,7 +56,7 @@ const GAP: Point = [8 + 73, 120];
 const BAND: Point = [30, 100 + 98 + 3];
 const rowAt = (index: number, part: 'upper' | 'lower'): Point => [
   100,
-  300 + index * 36 + (part === 'upper' ? 8 : 28),
+  300 + index * 36 + (part === 'upper' ? 4 : 32),
 ];
 const BLANK: Point = [100, 700];
 const OUTSIDE: Point = [600, 400];
@@ -438,6 +438,17 @@ describe('a pinned cell dragged over the tab list', () => {
     bridge.sent.length = 0;
     send('drop', list, rowAt(1, 'upper'), data);
     expect(bridge.sent).toEqual([]);
+  });
+
+  it("lands by a tab row's halves on its middle too: only a tab makes a split", () => {
+    const { bridge, list, cell, line, send, start } = setup('AB');
+    const data = start(cell('A'));
+    // 16 px down the first row, 300 to 336.
+    expect(send('dragOver', list, [60, 316], data)).toBe(false);
+    expect(line()).toBe('-1px');
+    expect(list.querySelector('.split-drop-placeholder')).toBeNull();
+    send('drop', list, [60, 316], data);
+    expect(bridge.sent).toEqual([{ type: 'pin_unpin', guid: 'A', before: 1 }]);
   });
 
   it('takes the New Tab row out of its stuck place while it is over the list', () => {

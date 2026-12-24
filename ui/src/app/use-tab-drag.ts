@@ -15,12 +15,14 @@ import {
 } from './sidebar-drag';
 import {
   dropSlot,
+  splitDrop,
   type DropLayout,
   type DropSlot,
   type DropTarget,
   type DropTargetKind,
   type DropUnit,
   type Span,
+  type SplitDrop,
 } from './tab-drag';
 
 /** A row the list lets the pointer drag (TabRow and SplitRow draw the attribute). */
@@ -63,8 +65,14 @@ function measure(
 ): DropLayout {
   const units: DropUnit[] = [];
   const targets: DropTarget[] = [];
-  const add = (kind: DropTargetKind, element: Element, unit = -1) => {
-    targets.push({ kind, unit, ...span(element) });
+  const add = (
+    kind: DropTargetKind,
+    element: Element,
+    unit = -1,
+    row: Pick<DropTarget, 'tab' | 'panes'> = {},
+  ) => {
+    const { left, right } = element.getBoundingClientRect();
+    targets.push({ kind, unit, left, right, ...span(element), ...row });
   };
   const newTab = list.querySelector(':scope > .new-tab-row');
   if (newTab) {
@@ -81,12 +89,7 @@ function measure(
       if (!head) continue;
       add('group-header', head, index);
       for (const member of members) {
-        targets.push({
-          kind: 'group-member',
-          unit: index,
-          tab: tabIdOf(member),
-          ...span(member),
-        });
+        add('group-member', member, index, { tab: tabIdOf(member) });
       }
       const last = members[members.length - 1] ?? head;
       const first = Number(element.getAttribute('data-first-tab'));
@@ -98,13 +101,11 @@ function measure(
       });
       continue;
     }
-    const kind = element.matches('.split-row')
-      ? 'split'
-      : element.matches(DRAGGABLE_ROW)
-        ? 'tab'
-        : 'other';
-    add(kind, element, index);
-    units.push({ first: tabIdOf(element), ...span(element) });
+    const tab = tabIdOf(element);
+    if (element.matches('.split-row'))
+      add('split', element, index, { tab, panes: Number(element.getAttribute('data-panes')) });
+    else add(element.matches(DRAGGABLE_ROW) ? 'tab' : 'other', element, index, { tab });
+    units.push({ first: tab, ...span(element) });
   }
   return { units, targets };
 }
@@ -137,14 +138,15 @@ export function insideList(list: Element, event: MouseEvent): boolean {
  * SidebarTabListViewController.swift:1748-1756) and as the target of one, of a
  * pinned cell's or of a bookmark row's (HTML5 drag and drop): the ref for the
  * list's element, where to draw the drop line in it (null for none), whether
- * that is a place in a tab group, and whether the drag is over the
- * list (the New Tab row then sits in the list instead of sticking to its edge:
+ * that is a place in a tab group, the row that shows the place of a new pane
+ * instead (null for none), and whether the drag is over the list (the New Tab row then sits in the list instead of sticking to its edge:
  * Mac SidebarTabListViewController.swift:6163-6176 calling :5155-5166 removes
  * the floating New Tab cell while a drag is over the list and puts it back when
- * the drag leaves or ends). Only the list's own drop acts, by one `tab_move`
- * or, for a pinned cell (Mac :461, :1515-1518), one `pin_unpin`, for a bookmark
- * (Mac :1533-1537) one `bm_to_tabs`: a web page that accepts the drag makes
- * dragend say "move" as well. The list is a region, not
+ * the drag leaves or ends). Only the list's own drop acts, by one `tab_move`,
+ * by one `tab_split` on the middle of a row (Mac :2705-2741) or, for a pinned
+ * cell (Mac :461, :1515-1518), one `pin_unpin`, for a bookmark (Mac :1533-1537)
+ * one `bm_to_tabs`: a web page that accepts the drag makes dragend say "move" as
+ * well. The list is a region, not
  * a control: listeners, not React props.
  */
 export function useTabDrag(
@@ -154,19 +156,23 @@ export function useTabDrag(
   readonly listRef: RefObject<HTMLDivElement | null>;
   readonly lineTop: number | null;
   readonly inGroup: boolean;
+  readonly splitAt: SplitDrop | null;
   readonly over: boolean;
 } {
   const listRef = useRef<HTMLDivElement>(null);
-  const slot = useRef<DropSlot | null>(null);
+  /** What a drop does now: the line's slot, or the split a row shows. */
+  const landing = useRef<DropSlot | SplitDrop | null>(null);
   const [lineTop, setLineTop] = useState<number | null>(null);
   const [inGroup, setInGroup] = useState(false);
+  const [splitAt, setSplitAt] = useState<SplitDrop | null>(null);
   const [over, setOver] = useState(false);
   useEffect(
     () =>
       onSidebarDragEnd(() => {
-        slot.current = null;
+        landing.current = null;
         setLineTop(null);
         setInGroup(false);
+        setSplitAt(null);
         setOver(false);
       }),
     [],
@@ -175,11 +181,18 @@ export function useTabDrag(
     const list = listRef.current;
     if (!list) return undefined;
     let pressedControl = false;
-    const show = (next: DropSlot | null) => {
-      slot.current = next;
+    // The line or the row's preview, never both.
+    const show = (next: DropSlot | SplitDrop | null) => {
+      landing.current = next;
+      const pane = next && 'target' in next ? next : null;
+      const slot = next && 'before' in next ? next : null;
       // 2 px high, centred on the edge between the two rows.
-      setLineTop(next ? next.lineY - list.getBoundingClientRect().top - 1 : null);
-      setInGroup(next?.group !== undefined);
+      setLineTop(slot ? slot.lineY - list.getBoundingClientRect().top - 1 : null);
+      setInGroup(slot?.group !== undefined);
+      // The same object while nothing changes: no new drawing for each update.
+      setSplitAt((shown) =>
+        shown?.target === pane?.target && shown?.slot === pane?.slot ? shown : pane,
+      );
     };
     // Mac: a press on the row's close button is the button's own
     // (SideTabView.swift:58, an NSButton, :425), so it starts no drag.
@@ -221,7 +234,10 @@ export function useTabDrag(
       // Of what can be dragged here only a single tab's row joins a group.
       const joins = dragged.kind === 'tab' && !dragged.split;
       const layout = measure(list, dragged.kind, client.getState().tabs?.items);
-      show(dropSlot(layout, event.clientY, source, joins));
+      show(
+        splitDrop(layout, event.clientX, event.clientY, source) ??
+          dropSlot(layout, event.clientY, source, joins),
+      );
     };
     // Fired between the list's own children too: only a point outside it
     // ends the line (a drag that leaves the page leaves at 0, 0).
@@ -238,11 +254,19 @@ export function useTabDrag(
       // one leaves the drag for it to end.
       if (isOverBookmarks(list, event, dragged.kind)) return;
       event.preventDefault();
-      if (!slot.current) {
+      if (!landing.current) {
         endSidebarDrag();
         return;
       }
-      const { before, group } = slot.current;
+      if ('target' in landing.current) {
+        const { target, slot } = landing.current;
+        // Only a tab's row gets one (splitDrop).
+        if (dragged.kind === 'tab')
+          client.send({ type: 'tab_split', id: dragged.id, target, slot });
+        endSidebarDrag('list');
+        return;
+      }
+      const { before, group } = landing.current;
       if (dragged.kind === 'tab')
         client.send({ type: 'tab_move', id: dragged.id, before, ...(group && { group }) });
       else if (dragged.kind === 'pin')
@@ -280,5 +304,5 @@ export function useTabDrag(
     const tab = items?.find(({ id }) => id === dragged.id);
     if (!tab || (dragged.split && tab.split === undefined)) endSidebarDrag();
   }, [items]);
-  return { listRef, lineTop, inGroup, over };
+  return { listRef, lineTop, inGroup, splitAt, over };
 }

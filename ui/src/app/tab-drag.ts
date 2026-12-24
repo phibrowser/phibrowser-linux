@@ -6,6 +6,7 @@
  * the list judges a drop by its own drop event, never by dragend's dropEffect,
  * which a web page that accepts the drag sets as well).
  */
+import { MAX_SPLIT_PANES } from '../bridge/protocol';
 
 /**
  * The one type a tab row's drag carries in its dataTransfer, with an empty
@@ -35,8 +36,9 @@ export interface DropUnit extends Span {
 
 /**
  * What the pointer can be over. An ungrouped tab row and a split row take a
- * drop by halves, a group header in its upper half, the New Tab row (at the
- * top of the tab rows or at their bottom) as the slot next to it. The lower
+ * drop by halves; on their middle a tab makes a split instead (splitDrop). A
+ * group header takes one in its upper half, the New Tab row (at the top of the
+ * tab rows or at their bottom) as the slot next to it. The lower
  * half of a header and a member join the group, which only a single tab's row
  * does; a drop on the bookmark section would make a bookmark: nothing lands
  * there. `divider` is the one under that section while a bookmark is dragged,
@@ -59,8 +61,13 @@ export interface DropTarget extends Span {
   readonly kind: DropTargetKind;
   /** The index in `units` of the unit it belongs to; -1 for none. */
   readonly unit: number;
-  /** A group member's tab id (a split row's first pane). */
+  /** The horizontal extent of the row's box. */
+  readonly left: number;
+  readonly right: number;
+  /** The tab id of a tab row, a group's too (a split row's first pane). */
   readonly tab?: number;
+  /** How many panes a split row has. */
+  readonly panes?: number;
 }
 
 export interface DropLayout {
@@ -78,6 +85,52 @@ export interface DropSlot {
   readonly group?: string;
   /** Where the line is drawn: the edge between two rows, or below the last. */
   readonly lineY: number;
+}
+
+/** A drop on the middle of a row: the dragged tab stands beside its tab or tabs. */
+export interface SplitDrop {
+  /** The row's tab id (a split row's first pane). */
+  readonly target: number;
+  /** The dragged tab's place among the panes: 0 before the first. */
+  readonly slot: number;
+}
+
+/**
+ * What a row's upper and lower edge, its margin included (Span), keep of a split
+ * drop, for a drop before and after the row. Mac's number for a split row (SidebarTabListViewController
+ * .swift:3441); a tab row's band is AppKit's own there.
+ */
+const SPLIT_DROP_EDGE = 8;
+
+/** The row under the pointer. */
+function targetAt({ targets }: DropLayout, y: number): DropTarget | undefined {
+  return targets.find(({ top, bottom }) => top <= y && y < bottom);
+}
+
+/**
+ * The split the tab `source` makes with the pointer at `x`, `y`, or null where
+ * it makes none and dropSlot decides. Only the row of a tab in no group and no
+ * split does, on the middle of another such row or of a split row with room, in
+ * no group either (Mac SidebarTabListViewController.swift:3417-3480,
+ * BrowserState+Split.swift:1142-1150). On a tab its left half is the place left
+ * of it (:3482-3490); on a split row the nearest boundary of a pane is the slot
+ * (TabViewModel.swift:22-34).
+ */
+export function splitDrop(
+  layout: DropLayout,
+  x: number,
+  y: number,
+  source: number | null,
+): SplitDrop | null {
+  if (!layout.targets.some(({ kind, tab }) => kind === 'tab' && tab === source)) return null;
+  const over = targetAt(layout, y);
+  if (over?.tab === undefined || over.tab === source) return null;
+  if (y < over.top + SPLIT_DROP_EDGE || y >= over.bottom - SPLIT_DROP_EDGE) return null;
+  const across = (x - over.left) / (over.right - over.left);
+  if (over.kind === 'tab') return { target: over.tab, slot: across < 0.5 ? 0 : 1 };
+  const { panes = MAX_SPLIT_PANES } = over;
+  if (over.kind !== 'split' || panes >= MAX_SPLIT_PANES) return null;
+  return { target: over.tab, slot: Math.max(0, Math.min(panes, Math.round(across * panes))) };
 }
 
 function inUpperHalf(over: DropTarget, y: number): boolean {
@@ -171,7 +224,7 @@ export function dropSlot(
   if (source !== null && !listed) return null;
   const from = units[own]?.group === undefined ? own : -1;
   let to: number;
-  const over = targets.find((target) => target.top <= y && y < target.bottom);
+  const over = targetAt(layout, y);
   if (over) {
     const slot = slotOver(over, y, units.length);
     if (slot === null) return joins ? slotInGroup(layout, over, y, source) : null;

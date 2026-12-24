@@ -154,6 +154,62 @@ void LinuxShellController::SplitWithCurrent(int64_t instance, int32_t tab) {
   }
 }
 
+void LinuxShellController::SplitByDrop(int64_t instance,
+                                       int32_t tab,
+                                       int32_t target,
+                                       int32_t slot) {
+  Window* window = WindowOfInstance(instance);
+  if (!window || tab == target) {
+    return;
+  }
+  // In no group and no split: Mac asks for one group of both and for no split
+  // of the dragged tab (SidebarTabListViewController.swift:3430-3435,
+  // BrowserState+Split.swift:1142-1150); a drop on a group's rows is a move.
+  const auto alone = [](const TabItem* item) {
+    return item && item->group_id.empty() && item->split_id.empty();
+  };
+  // As the strip is now: the list the page drew may lag it, and a move beside a
+  // tab that has since joined a split or a group ends elsewhere.
+  const auto alone_now = [&](int32_t id) {
+    TabsSnapshot now;
+    return tab_backend_->Snapshot(instance, &now) &&
+           alone(FindTab(now.items, id));
+  };
+  const TabItem* over = FindTab(window->state.tabs, target);
+  if (!over || !alone(FindTab(window->state.tabs, tab))) {
+    return;
+  }
+  if (!over->split_id.empty()) {
+    const std::vector<TabSplit>& splits = window->state.splits;
+    const auto split = std::ranges::find(splits, over->split_id, &TabSplit::id);
+    if (split == splits.end() || split->tabs.size() >= kMaxSplitPanes ||
+        !over->group_id.empty()) {
+      return;
+    }
+    // Copied: a call may re-enter and replace the list.
+    const std::string id = split->id;
+    const int32_t last = static_cast<int32_t>(split->tabs.size());
+    if (alone_now(tab)) {
+      tab_backend_->AddTabToSplit(instance, id, tab, std::clamp(slot, 0, last));
+    }
+    return;
+  }
+  if (!alone(over) || slot < 0 || slot > 1 || !alone_now(tab) ||
+      !alone_now(target)) {
+    return;
+  }
+  // The framework's split takes the panes in strip order and keeps the first
+  // tab it is given active: the dragged one goes to its side first (Mac's
+  // createSplit lines both up around the target in one call,
+  // SidebarTabListViewController.swift:2717-2722).
+  const bool placed =
+      slot == 0 ? tab_backend_->MoveTabBefore(instance, tab, target)
+                : PlaceRightAfter(*tab_backend_, instance, tab, target);
+  if (placed) {
+    tab_backend_->CreateSplit(instance, tab, target, false);
+  }
+}
+
 void LinuxShellController::OpenAsSplit(int64_t instance, int32_t tab) {
   Window* window = WindowOfInstance(instance);
   const TabItem* item = window ? FindTab(window->state.tabs, tab) : nullptr;

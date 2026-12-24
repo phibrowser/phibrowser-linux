@@ -2625,5 +2625,22 @@ TEST_F(AgentRowBadgeTest, TheUsersSpaceHasNoBadgeFromTheAgentTask) {
   EXPECT_TRUE(Badged(first_).empty());
 }
 
+// A tab's row dropped on another's: a drag, which Mac's lock does not stop
+// (SidebarTabListViewController.swift:3417-3439 asks for no agent).
+TEST_F(AgentRowBadgeTest, ATabDroppedOnATabMakesASplitUnderTheLockToo) {
+  Watch();
+  ASSERT_TRUE(FogShown(first_));
+  AgentTabs(301);
+  tabs_.calls.clear();
+  Page(first_,
+       "{\"v\":1,\"type\":\"tab_split\",\"id\":301,\"target\":300,\"slot\":0}");
+  // The acts without the reads of the strip.
+  std::erase_if(tabs_.calls, [](const std::string& call) {
+    return call.starts_with("snapshot ");
+  });
+  EXPECT_EQ(tabs_.calls, (std::vector<std::string>{"before 300 301 300",
+                                                   "split 300 301 300"}));
+}
+
 }  // namespace
 }  // namespace phi_client

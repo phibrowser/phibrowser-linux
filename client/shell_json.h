@@ -257,6 +257,9 @@ enum class PageActionKind {
   // id, before, group (optional): a tab row or a split row dragged to another
   // place in the list, a tab row also into a tab group.
   kTabMove,
+  // id, target, slot: a tab row dropped on the middle of another tab's row or
+  // of a split row, to stand beside it in a split.
+  kTabSplit,
   // id, before_guid: a tab row dragged into the pinned grid.
   kTabPin,
   // id, parent, before_guid, first: a tab row dropped in the bookmark section.
@@ -271,7 +274,7 @@ enum class PageActionKind {
 struct PageAction {
   PageActionKind kind = PageActionKind::kTabNew;
   int32_t id = 0;      // kTabSelect, kTabClose, kTabSetMuted, kTabMove,
-                       // kTabPin, kTabBookmark.
+                       // kTabSplit, kTabPin, kTabBookmark.
   bool muted = false;  // kTabSetMuted.
   // kTabMove, kPinUnpin, kBmToTabs: the tab that `id`, or what `guid`'s cell or
   // bookmark becomes, is to stand before, 0 for after the last tab of the list.
@@ -279,6 +282,10 @@ struct PageAction {
   // kTabMove: the tab group the tab is to stand in, `before` a member of it, or
   // 0 for after its last one; "" for a place outside every group.
   std::string group;
+  // kTabSplit: the tab of the row dropped on (any pane of a split row), and the
+  // place `id` takes among the panes: 0 before the first.
+  int32_t target_tab = 0;
+  int32_t slot = 0;
   // kPinMove, kTabPin, kBmPin: the record whose cell `guid`'s, or the new one,
   // is to stand before, "" for after the last cell. kBmMove, kTabBookmark,
   // kPinBookmark: the row of `parent` that `guid`, or the new bookmark, is to

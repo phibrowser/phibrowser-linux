@@ -282,6 +282,26 @@ TEST_F(PinnedTest, SplitWithCurrentOnAPinnedTabMakesItANormalTabFirst) {
   EXPECT_EQ(source_.pins.records, records);
 }
 
+// A pinned cell's tab is open but has no row: a drop on a row names neither
+// it as the target nor it as the dragged tab.
+TEST_F(PinnedTest, APinnedCellsTabIsNoPartOfASplitDrop) {
+  source_.pins.records = {Rec("A", "https://a/")};
+  tabs_.windows[100] = ThreeTabs();
+  Retag(tabs_, 100, 1, "A");
+  const ShellId shell = Start();
+  tabs_.calls.clear();
+  Page(shell,
+       "{\"v\":1,\"type\":\"tab_split\",\"id\":2,\"target\":1,\"slot\":0}");
+  Page(shell,
+       "{\"v\":1,\"type\":\"tab_split\",\"id\":1,\"target\":2,\"slot\":0}");
+  EXPECT_EQ(0, tabs_.CountCalls("before "));
+  EXPECT_EQ(0, tabs_.CountCalls("split "));
+  // The rows themselves do.
+  Page(shell,
+       "{\"v\":1,\"type\":\"tab_split\",\"id\":3,\"target\":2,\"slot\":0}");
+  EXPECT_EQ(1, tabs_.CountCalls("split 100 3 2"));
+}
+
 // With no normal tab there is no top to go before: the end of the strip.
 TEST_F(PinnedTest, SplitWithNewTabOnTheOnlyTabWhichIsPinned) {
   source_.pins.records = {Rec("A", "https://a/")};

@@ -648,6 +648,7 @@ TEST(ProtocolFixturesTest, PageToClientFixturesAreTheOnesTheClientKnows) {
                                    "tab_set_muted",
                                    "tab_move",
                                    "tab_move_group",
+                                   "tab_split",
                                    "tab_pin",
                                    "bm_click",
                                    "bm_root_toggle",
@@ -793,6 +794,11 @@ TEST(ProtocolFixturesTest, TabActionFixturesAreRead) {
   EXPECT_EQ(101, action.id);
   EXPECT_EQ(103, action.before);
   EXPECT_EQ("7D3E", action.group);
+  action = ReadAction("tab_split");
+  EXPECT_EQ(PageActionKind::kTabSplit, action.kind);
+  EXPECT_EQ(101, action.id);
+  EXPECT_EQ(103, action.target_tab);
+  EXPECT_EQ(1, action.slot);
   action = ReadAction("tab_pin");
   EXPECT_EQ(PageActionKind::kTabPin, action.kind);
   EXPECT_EQ(101, action.id);

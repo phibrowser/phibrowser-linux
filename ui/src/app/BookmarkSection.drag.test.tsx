@@ -538,11 +538,11 @@ describe.each([
     const { bridge, list, row, tab, line } = setup(ROWS, together);
     const { data } = start(tab(1));
     drag('dragOver', row('A'), 140, data);
-    drag('dragOver', tab(2), 440, data);
+    drag('dragOver', tab(2), 448, data);
     expect(line()).toBeNull();
     expect(listLine(list)).not.toBeNull();
     bridge.sent.length = 0;
-    drag('drop', tab(2), 440, data);
+    drag('drop', tab(2), 448, data);
     expect(bridge.sent).toEqual([{ type: 'tab_move', id: 1, before: 0 }]);
     expect(sidebarDrag()).toBeNull();
   });

@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include "chrome/browser/phinomenon/phi_framework/phi_framework_api.h"
 #include "client/client_delegate.h"
 #include "client/command_host.h"
 #include "client/test/framework_driver.h"
@@ -262,6 +263,29 @@ TEST_F(IncognitoBrowsersTest, AnIncognitoSpacesTabHasNoMoveToSpace) {
   const std::string menu = LastMenu(first_);
   ASSERT_FALSE(menu.empty());
   EXPECT_FALSE(HasItem(menu, "move_to_space"));
+}
+
+// Mac's drop on a tab's row asks nothing about Incognito
+// (SidebarTabListViewController.swift:3417-3439): the guard is for bookmarks.
+TEST_F(IncognitoBrowsersTest, ATabDroppedOnATabMakesASplitThereToo) {
+  Start();
+  controller_.OnShellActivated(first_);
+  NewIncognitoSpace(first_, 100);
+  tabs_.windows[200] = ThreeTabs();
+  Arrives(200);
+  ASSERT_EQ(PresentedIn(first_), 200);
+  ViewOf view(200, tabs_.windows[200]);
+  controller_.OnWindowChanged(view.view,
+                              phi_framework::WindowChangeReason::kTabs);
+  tabs_.calls.clear();
+  Page(first_,
+       "{\"v\":1,\"type\":\"tab_split\",\"id\":3,\"target\":1,\"slot\":0}");
+  // The acts without the reads of the strip.
+  std::erase_if(tabs_.calls, [](const std::string& call) {
+    return call.starts_with("snapshot ");
+  });
+  EXPECT_EQ(tabs_.calls,
+            (std::vector<std::string>{"before 200 3 1", "split 200 3 1"}));
 }
 
 }  // namespace

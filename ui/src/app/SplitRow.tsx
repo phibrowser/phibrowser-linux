@@ -1,7 +1,7 @@
 // Copyright 2026 Phinomenon Inc.
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
-import { memo, useEffect, useState } from 'react';
+import { Fragment, memo, useEffect, useState } from 'react';
 import type { ClientStore, Tab } from '../bridge';
 import { t } from './i18n';
 import { AgentBadge } from './AgentBadge';
@@ -15,12 +15,14 @@ import {
   stopMouseDown,
   type SplitRowData,
 } from './tab-rows';
-import { TabFavicon, TabMuteButton } from './TabRow';
+import { SplitDropPlaceholder, TabFavicon, TabMuteButton } from './TabRow';
 
 interface SplitRowProps extends SplitRowData {
   readonly client: ClientStore;
   /** The row can be dragged as one, whichever segment is pressed. */
   readonly draggable: boolean;
+  /** The place among the panes a dragged tab would take, while it is over the row's middle. */
+  readonly dropSlot?: number | undefined;
 }
 
 /**
@@ -45,7 +47,7 @@ interface SplitRowProps extends SplitRowData {
  * Enter or Space on the row acts as Mac's row action does: the active pane,
  * else the first (SidebarItem.swift:128-132).
  */
-function SplitRowView({ client, panes, showUnloaded, draggable }: SplitRowProps) {
+function SplitRowView({ client, panes, showUnloaded, draggable, dropSlot }: SplitRowProps) {
   const active = panes.some((pane) => pane.active);
   const [hovered, setHovered] = useState(false);
   const [altDown, setAltDown] = useState(false);
@@ -98,55 +100,58 @@ function SplitRowView({ client, panes, showUnloaded, draggable }: SplitRowProps)
         if (target) select(target);
       }}
     >
-      {panes.map((pane) => (
-        // Not a keyboard stop of its own: the row is (Mac's segments take
-        // presses only; the row's action is SidebarItem.swift:128-132).
-        // eslint-disable-next-line jsx-a11y/no-static-element-interactions
-        <div
-          key={pane.id}
-          className="split-segment"
-          data-tab-id={pane.id}
-          data-active={pane.active ? 'true' : undefined}
-          data-unloaded={pane.unloaded && showUnloaded ? 'true' : undefined}
-          aria-label={displayTitle(pane) || t('linux.app.tabRow.untitledName')}
-          // Mac selects on mouse down, as a tab row does.
-          onMouseDown={(event) => {
-            keepPageKeyboard(client, event);
-            if (event.button === 0) select(pane);
-          }}
-          onContextMenu={(event) => {
-            askTabMenu(client, panes[0]?.id ?? pane.id, event);
-          }}
-          onDoubleClick={(event) => {
-            reportDoubleClick(client, pane.id, event);
-          }}
-        >
-          <TabFavicon tab={pane} showUnloaded={showUnloaded} />
-          <TabMuteButton client={client} tab={pane} />
-          <span className="tab-title">
-            <span className="tab-title-text">{displayTitle(pane)}</span>
-          </span>
-          {/* A keyboard stop of its own, as a tab row's close button is. */}
-          <button
-            type="button"
-            className="tab-close split-close"
-            aria-label={t(
-              removes
-                ? 'sidebar.splitTab.removePaneButtonAccessibilityLabel'
-                : 'sidebar.splitTab.closePaneButtonAccessibilityLabel',
-            )}
-            onMouseDown={stopMouseDown}
-            onClick={(event) => {
-              client.send({
-                type: event.altKey ? 'tab_remove_from_split' : 'tab_close',
-                id: pane.id,
-              });
+      {panes.map((pane, index) => (
+        <Fragment key={pane.id}>
+          {dropSlot === index && <SplitDropPlaceholder />}
+          {/* Not a keyboard stop of its own: the row is (Mac's segments take
+              presses only; the row's action is SidebarItem.swift:128-132). */}
+          {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
+          <div
+            className="split-segment"
+            data-tab-id={pane.id}
+            data-active={pane.active ? 'true' : undefined}
+            data-unloaded={pane.unloaded && showUnloaded ? 'true' : undefined}
+            aria-label={displayTitle(pane) || t('linux.app.tabRow.untitledName')}
+            // Mac selects on mouse down, as a tab row does.
+            onMouseDown={(event) => {
+              keepPageKeyboard(client, event);
+              if (event.button === 0) select(pane);
+            }}
+            onContextMenu={(event) => {
+              askTabMenu(client, panes[0]?.id ?? pane.id, event);
+            }}
+            onDoubleClick={(event) => {
+              reportDoubleClick(client, pane.id, event);
             }}
           >
-            {removes ? <RemoveFromSplitIcon /> : <CloseIcon />}
-          </button>
-        </div>
+            <TabFavicon tab={pane} showUnloaded={showUnloaded} />
+            <TabMuteButton client={client} tab={pane} />
+            <span className="tab-title">
+              <span className="tab-title-text">{displayTitle(pane)}</span>
+            </span>
+            {/* A keyboard stop of its own, as a tab row's close button is. */}
+            <button
+              type="button"
+              className="tab-close split-close"
+              aria-label={t(
+                removes
+                  ? 'sidebar.splitTab.removePaneButtonAccessibilityLabel'
+                  : 'sidebar.splitTab.closePaneButtonAccessibilityLabel',
+              )}
+              onMouseDown={stopMouseDown}
+              onClick={(event) => {
+                client.send({
+                  type: event.altKey ? 'tab_remove_from_split' : 'tab_close',
+                  id: pane.id,
+                });
+              }}
+            >
+              {removes ? <RemoveFromSplitIcon /> : <CloseIcon />}
+            </button>
+          </div>
+        </Fragment>
       ))}
+      {dropSlot === panes.length && <SplitDropPlaceholder />}
       {/* One badge for the row while any pane is driven (Mac
           SidebarCellViews.swift:1046-1063, highestPriority). */}
       {panes.some((pane) => pane.agent) ? <AgentBadge /> : null}
@@ -157,5 +162,8 @@ function SplitRowView({ client, panes, showUnloaded, draggable }: SplitRowProps)
 export const SplitRow = memo(
   SplitRowView,
   (prev, next) =>
-    prev.client === next.client && prev.draggable === next.draggable && sameSplitRow(prev, next),
+    prev.client === next.client &&
+    prev.draggable === next.draggable &&
+    prev.dropSlot === next.dropSlot &&
+    sameSplitRow(prev, next),
 );

@@ -98,6 +98,12 @@ struct TopLevel {
   // "id".
   int32_t before = 0;
   bool before_valid = false;
+  // "target" (the tab a dragged tab is dropped on) and "slot" (its place among
+  // the panes): as "id".
+  int32_t target = 0;
+  bool target_valid = false;
+  int32_t slot = 0;
+  bool slot_valid = false;
   // Every other member whose last occurrence was true or false (the overlay
   // page's "prevent_inline", "switch_tab" and "checked", the page's "left"
   // and "footer").
@@ -254,6 +260,15 @@ void ReadTopLevelMember(const std::string& key,
   }
   if (key == "before") {
     top->before_valid = ReadInteger(value, INT32_MAX, &top->before);
+    return;
+  }
+  // As a string it is an extension's: with the other strings.
+  if (key == "target" && !value.is_string()) {
+    top->target_valid = ReadInteger(value, INT32_MAX, &top->target);
+    return;
+  }
+  if (key == "slot") {
+    top->slot_valid = ReadInteger(value, INT32_MAX, &top->slot);
     return;
   }
   if (key == "group") {
@@ -2044,6 +2059,7 @@ bool IsUserAct(PageActionKind kind) {
     case PageActionKind::kFeedbackButton:
     case PageActionKind::kTabRemoveFromSplit:
     case PageActionKind::kTabMove:
+    case PageActionKind::kTabSplit:
     case PageActionKind::kTabPin:
     case PageActionKind::kTabBookmark:
     case PageActionKind::kSpaceMove:
@@ -2097,6 +2113,7 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
       {"tab_new", PageActionKind::kTabNew, false, false, false},
       {"tab_set_muted", PageActionKind::kTabSetMuted, true, true, false},
       {"tab_move", PageActionKind::kTabMove, true, false, false},
+      {"tab_split", PageActionKind::kTabSplit, true, false, false},
       {"tab_pin", PageActionKind::kTabPin, true, false, false},
       {"tab_bookmark", PageActionKind::kTabBookmark, true, false, false},
       {"tab_reopen", PageActionKind::kTabReopen, false, false, false},
@@ -2305,6 +2322,8 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
          !top.bools.count("collapsed")) ||
         (type.kind == PageActionKind::kSpaceCard && !SpaceCard(top)) ||
         (needs_before(type.kind) && !top.before_valid) ||
+        (type.kind == PageActionKind::kTabSplit &&
+         !(top.target_valid && top.slot_valid)) ||
         (names_group && group->second.empty()) ||
         (needs_before_guid(type.kind) && !top.strings.count("before_guid")) ||
         (needs_parent(type.kind) && !top.strings.count("parent")) ||
@@ -2325,6 +2344,10 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
     result.muted = type.needs_muted && top.muted;
     if (needs_before(type.kind)) {
       result.before = top.before;
+    }
+    if (type.kind == PageActionKind::kTabSplit) {
+      result.target_tab = top.target;
+      result.slot = top.slot;
     }
     if (names_group) {
       result.group = group->second;

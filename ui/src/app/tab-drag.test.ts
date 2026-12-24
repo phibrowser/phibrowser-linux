@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
 import { describe, expect, it } from 'vitest';
-import { dropSlot, type DropLayout, type DropTarget, type DropUnit } from './tab-drag';
+import { dropSlot, splitDrop, type DropLayout, type DropTarget, type DropUnit } from './tab-drag';
 
 /*
  * Layouts in the list's coordinates, each box a row's margin box (the 32 px
@@ -26,11 +26,11 @@ function group(id: string, first: number, top: number, bottom: number): DropUnit
 }
 
 function member(tab: number, index: number, top: number): DropTarget {
-  return { kind: 'group-member', unit: index, tab, top, bottom: top + 36 };
+  return { kind: 'group-member', unit: index, tab, top, bottom: top + 36, left: 20, right: 240 };
 }
 
 function target(kind: DropTarget['kind'], index: number, top: number, bottom = top + 36) {
-  return { kind, unit: index, top, bottom };
+  return { kind, unit: index, top, bottom, left: 0, right: 240 };
 }
 
 /** A B C D, ungrouped (ids 101 to 104), and the New Tab row after them. */
@@ -264,5 +264,108 @@ describe('where a dragged tab lands', () => {
       targets: [target('tab', 0, 0), target('tab', 1, 50)],
     };
     expect(dropSlot(holed, 40, 102)).toBeNull();
+  });
+});
+
+/*
+ * On the middle of a row (Mac SidebarTabListViewController.swift:3417-3490,
+ * TabViewModel.swift:22-34): a tab row's two sides, a split row's slots by its
+ * panes' boundaries; 8 px at each edge of a row stay the reorder's (:3441).
+ * Rows from x 0 to 240: A (101), a split of two (102, 103), B (104), a split of
+ * three (105 to 107), a split of four (108 to 111), an open group (112, and the
+ * split 113, 114), a pane drawn as a row (115), C (116).
+ */
+describe('where a dragged tab makes a split', () => {
+  const at = (
+    kind: DropTarget['kind'],
+    index: number,
+    top: number,
+    tab: number,
+    panes?: number,
+  ) => ({
+    ...target(kind, index, top),
+    tab,
+    ...(panes !== undefined && { panes }),
+  });
+  const ROWS: DropLayout = {
+    units: [
+      unit(101, 0),
+      unit(102, 36),
+      unit(104, 72),
+      unit(105, 108),
+      unit(108, 144),
+      group('g', 112, 180, 288),
+      unit(115, 288),
+      unit(116, 324),
+    ],
+    targets: [
+      target('new-tab-bottom', -1, 360),
+      at('tab', 0, 0, 101),
+      at('split', 1, 36, 102, 2),
+      at('tab', 2, 72, 104),
+      at('split', 3, 108, 105, 3),
+      at('split', 4, 144, 108, 4),
+      target('group-header', 5, 180),
+      member(112, 5, 216),
+      { ...member(113, 5, 252), panes: 2 },
+      at('other', 6, 288, 115),
+      at('tab', 7, 324, 116),
+    ],
+  };
+
+  it.each([
+    ['a tab, its left half', 0, 90, { target: 104, slot: 0 }],
+    ['a tab, just left of its middle', 119, 90, { target: 104, slot: 0 }],
+    ['a tab, its middle', 120, 90, { target: 104, slot: 1 }],
+    ['a tab, its right edge', 239, 90, { target: 104, slot: 1 }],
+    ['a tab, the first px of the band', 10, 80, { target: 104, slot: 0 }],
+    ['a tab, the last px of the band', 10, 99, { target: 104, slot: 0 }],
+    ['a pair, before the first pane', 59, 54, { target: 102, slot: 0 }],
+    ['a pair, after the first pane', 60, 54, { target: 102, slot: 1 }],
+    ['a pair, before the second pane', 179, 54, { target: 102, slot: 1 }],
+    ['a pair, after the second pane', 180, 54, { target: 102, slot: 2 }],
+    ['three panes, first', 10, 126, { target: 105, slot: 0 }],
+    ['three panes, second', 80, 126, { target: 105, slot: 1 }],
+    ['three panes, third', 160, 126, { target: 105, slot: 2 }],
+    ['three panes, last', 230, 126, { target: 105, slot: 3 }],
+    ['a point left of a split row', -5, 54, { target: 102, slot: 0 }],
+    ['a point right of a split row', 300, 54, { target: 102, slot: 2 }],
+  ])('%s', (_name, x, y, drop) => {
+    expect(splitDrop(ROWS, x, y, 101)).toEqual(drop);
+  });
+
+  it.each([
+    ["a tab's upper edge", 79],
+    ["a tab's lower edge", 100],
+    ["a split's upper edge", 43],
+    ["a split's lower edge", 64],
+    ['a split of four', 162],
+    ['its own row', 18],
+    ["a group's header", 198],
+    ["a group's tab", 234],
+    ["a group's split row", 270],
+    ["a split's pane drawn as a row", 306],
+    ['the New Tab row', 378],
+    ['the blank area', 500],
+  ])('is none over %s', (_name, y) => {
+    expect(splitDrop(ROWS, 60, y, 101)).toBeNull();
+  });
+
+  it.each([
+    ["a group's member", 112],
+    ['a split row', 102],
+    ['a pinned cell or a bookmark', null],
+    ['a tab no longer listed', 999],
+  ])('takes a lone tab outside every group only: none for %s', (_name, source) => {
+    expect(splitDrop(ROWS, 60, 90, source)).toBeNull();
+    expect(splitDrop(ROWS, 60, 126, source)).toBeNull();
+  });
+
+  it('is none under a row drawn over the target', () => {
+    const stuck = {
+      ...ROWS,
+      targets: [target('new-tab-bottom', -1, 72), ...ROWS.targets.slice(1)],
+    };
+    expect(splitDrop(stuck, 60, 90, 101)).toBeNull();
   });
 });

@@ -8,7 +8,15 @@
  * lands is tab-drag.test.ts; this is the list's handling of the events.
  */
 
-import { cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ShellState, Tab } from '../bridge';
 import { endSidebarDrag, sidebarDrag } from './sidebar-drag';
@@ -81,10 +89,11 @@ function drag(
   target: Element,
   y: number,
   data: Transfer,
+  x = 100,
 ) {
   const event = createEvent[type](target, { dataTransfer: data });
   Object.defineProperty(event, 'clientY', { value: y });
-  Object.defineProperty(event, 'clientX', { value: 100 });
+  Object.defineProperty(event, 'clientX', { value: x });
   return fireEvent(target, event);
 }
 
@@ -240,7 +249,7 @@ describe('dragging a tab row', () => {
   it('keeps the line while the pointer moves between rows and drops it outside the list', () => {
     const { row, line, list } = setup();
     const { data } = start(row(4));
-    drag('dragOver', row(1), 10, data);
+    drag('dragOver', row(1), 4, data);
     expect(line()).not.toBeNull();
     // dragleave fires between a list's children: still inside.
     drag('dragLeave', row(1), 30, data);
@@ -818,5 +827,177 @@ describe('dropping a tab at the edges of the list', () => {
     expect(over()).toBe('true');
     fireEvent.dragEnd(row(2), { dataTransfer: data });
     expect(over()).toBeNull();
+  });
+});
+
+/*
+ * A lone tab's row on the middle of another row (Mac SidebarTabListViewController
+ * .swift:2010-2025, :2705-2741): the boxes, 240 wide: 1 at 0, 2 at 36, the split
+ * 3 | 4 at 72, 5 at 108, the split 6 | 7 | 8 | 9 at 144, the header at 180, 10 at
+ * 216, the New Tab row at 252.
+ */
+describe('dropping a tab on the middle of a row', () => {
+  const pane = (id: number, split: string) => makeTab(id, { split });
+  const TABS = [
+    makeTab(1),
+    makeTab(2, { audible: true }),
+    pane(3, 's'),
+    pane(4, 's'),
+    makeTab(5),
+    ...[6, 7, 8, 9].map((id) => pane(id, 'full')),
+    makeTab(10, { group: 'g' }),
+  ];
+  const SLICE = {
+    splits: [
+      { id: 's', layout: 'vertical' as const, tabs: [3, 4] },
+      { id: 'full', layout: 'vertical' as const, tabs: [6, 7, 8, 9] },
+    ],
+    groups: [{ id: 'g', title: '', color: 'blue' as const, collapsed: false }],
+  };
+  const open = () => {
+    const utils = setup(TABS, SLICE);
+    const { list } = utils;
+    /** Each preview: the row it is in and where. */
+    const previews = () =>
+      Array.from(list.querySelectorAll('.split-drop-placeholder'), (mark) => {
+        const at = mark.parentElement!;
+        return at.matches('.tab-row')
+          ? [at.getAttribute('aria-label'), at.getAttribute('data-split-drop')]
+          : [
+              at.getAttribute('aria-label'),
+              Array.from(at.querySelectorAll('.split-segment, .split-drop-placeholder')).indexOf(
+                mark,
+              ),
+            ];
+      });
+    return { ...utils, previews };
+  };
+
+  it.each([
+    ['left', 60, 0],
+    ['right', 180, 1],
+  ])("shows and makes a split on a tab row's %s", (side, x, slot) => {
+    const { list, row, line, previews, bridge } = open();
+    const { data } = start(row(1));
+    expect(drag('dragOver', row(2), 54, data, x)).toBe(false);
+    expect(data.dropEffect).toBe('move');
+    expect(previews()).toEqual([['Tab 2', side]]);
+    expect(within(row(2)).getAllByText('Tab 2')).toHaveLength(1);
+    expect(row(2).querySelector('.split-drop-placeholder svg')).not.toBeNull();
+    expect(line()).toBeNull();
+    bridge.sent.length = 0;
+    expect(drag('drop', list, 54, data, x)).toBe(false);
+    fireEvent.dragEnd(row(1), { dataTransfer: data });
+    expect(bridge.sent).toEqual([{ type: 'tab_split', id: 1, target: 2, slot }]);
+    expect(previews()).toEqual([]);
+    expect(row(2).hasAttribute('data-split-drop')).toBe(false);
+  });
+
+  it.each([
+    [20, 0],
+    [120, 1],
+    [220, 2],
+  ])('shows and adds a pane to a split row at x %i', (x, slot) => {
+    const { list, row, line, previews, bridge } = open();
+    const { data } = start(row(1));
+    drag('dragOver', list, 90, data, x);
+    expect(previews()).toEqual([['Tab 3 | Tab 4', slot]]);
+    expect(line()).toBeNull();
+    bridge.sent.length = 0;
+    drag('drop', list, 90, data, x);
+    expect(bridge.sent).toEqual([{ type: 'tab_split', id: 1, target: 3, slot }]);
+    expect(previews()).toEqual([]);
+  });
+
+  it('follows the pointer from slot to slot, and shows the line or the preview, never both', () => {
+    const { list, row, line, previews, bridge } = open();
+    const { data } = start(row(1));
+    drag('dragEnter', list, 54, data, 60);
+    expect(previews()).toEqual([['Tab 2', 'left']]);
+    drag('dragOver', list, 54, data, 180);
+    expect(previews()).toEqual([['Tab 2', 'right']]);
+    drag('dragOver', list, 90, data, 180);
+    expect(previews()).toEqual([['Tab 3 | Tab 4', 2]]);
+    // The edge of the split row: the line after it.
+    drag('dragOver', list, 104, data, 180);
+    expect([previews(), line()?.style.top]).toEqual([[], '107px']);
+    drag('dragOver', list, 126, data, 60);
+    expect([previews(), line()]).toEqual([[['Tab 5', 'left']], null]);
+    drag('dragOver', list, 110, data, 60);
+    expect([previews(), line()?.style.top]).toEqual([[], '107px']);
+    bridge.sent.length = 0;
+    drag('drop', list, 110, data, 60);
+    expect(bridge.sent).toEqual([{ type: 'tab_move', id: 1, before: 5 }]);
+  });
+
+  it('offers no fifth pane: a full split is by its halves', () => {
+    const { list, row, line, previews, bridge } = open();
+    const { data } = start(row(1));
+    drag('dragOver', list, 160, data);
+    expect([previews(), line()?.style.top]).toEqual([[], '143px']);
+    drag('dragOver', list, 164, data);
+    expect([previews(), line()?.style.top]).toEqual([[], '179px']);
+    bridge.sent.length = 0;
+    drag('drop', list, 164, data);
+    expect(bridge.sent).toEqual([{ type: 'tab_move', id: 1, before: 10 }]);
+  });
+
+  it('leaves its own row and the rows of a group as they were', () => {
+    const { list, row, line, previews, bridge } = open();
+    const { data } = start(row(5));
+    drag('dragOver', list, 126, data);
+    expect([previews(), line()]).toEqual([[], null]);
+    drag('dragOver', list, 190, data);
+    expect([previews(), line()?.style.top]).toEqual([[], '179px']);
+    drag('dragOver', list, 230, data);
+    expect([previews(), line()?.getAttribute('data-in-group')]).toEqual([[], 'true']);
+    bridge.sent.length = 0;
+    drag('drop', list, 230, data);
+    expect(bridge.sent).toEqual([{ type: 'tab_move', id: 5, before: 10, group: 'g' }]);
+  });
+
+  it("is by halves for a group's member and for a split row", () => {
+    const { list, row, line, previews, bridge } = open();
+    const split = list.querySelector('.split-row')!;
+    for (const [source, id] of [
+      [row(10), 10],
+      [split, 3],
+    ] as const) {
+      const { data } = start(source);
+      drag('dragOver', list, 16, data);
+      expect([previews(), line()?.style.top]).toEqual([[], '-1px']);
+      bridge.sent.length = 0;
+      drag('drop', list, 16, data);
+      expect(bridge.sent).toEqual([{ type: 'tab_move', id, before: 1 }]);
+    }
+  });
+
+  it.each(['leave', 'end', 'elsewhere'])('takes the preview away and sends nothing: %s', (how) => {
+    const { list, row, previews, bridge } = open();
+    const { data } = start(row(1));
+    drag('dragOver', list, 54, data);
+    expect(previews()).toHaveLength(1);
+    bridge.sent.length = 0;
+    if (how === 'leave') {
+      drag('dragLeave', list, 450, data);
+    } else if (how === 'end') {
+      // Escape: the source's dragend.
+      fireEvent.dragEnd(row(1), { dataTransfer: data });
+    } else {
+      // Another surface of the sidebar took the drop.
+      act(() => {
+        endSidebarDrag('grid');
+      });
+    }
+    expect(previews()).toEqual([]);
+    expect(bridge.sent).toEqual([]);
+  });
+
+  it('keeps the preview on a row that is drawn again while the pointer rests', () => {
+    const { list, row, previews, emit } = open();
+    const { data } = start(row(1));
+    drag('dragOver', list, 54, data, 60);
+    emit({ tabs: { items: TABS.map((tab) => ({ ...tab, title: `${tab.title}!` })), ...SLICE } });
+    expect(previews()).toEqual([['Tab 2!', 'left']]);
   });
 });

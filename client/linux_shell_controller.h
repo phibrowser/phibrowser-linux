@@ -1661,6 +1661,10 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // as Split" (`tab` left, a new tab page right) on a tab's menu. Nothing is
   // drawn before the next snapshot.
   void SplitWithCurrent(int64_t instance, int32_t tab);
+  // `tab`'s row dropped on the middle of the row of `target` (tab_split): a
+  // split of the two, `tab` left (`slot` 0) or right (1); or `tab` into
+  // `target`'s split as its pane `slot`.
+  void SplitByDrop(int64_t instance, int32_t tab, int32_t target, int32_t slot);
   void OpenAsSplit(int64_t instance, int32_t tab);
   // "Split with New Tab": the current tab of `shell` that can take a
   // new pane beside it (or after it, as a pane of a split with room),
