@@ -49,6 +49,50 @@ function allRules(): { selector: string; body: string }[] {
 }
 
 describe('shell.css', () => {
+  it('draws the focus ring of a tab group header in the Space accent colour', () => {
+    expect(rule('.tab-group-header:focus-visible')).toContain(
+      'outline: 2px solid var(--space-accent)',
+    );
+  });
+
+  it('names only declared properties in the rings of its focus-visible rules', () => {
+    for (const { selector, body } of allRules()) {
+      if (!selector.includes(':focus-visible')) continue;
+      for (const match of body.matchAll(/var\((--[\w-]+)(,)?/g)) {
+        if (match[2]) continue;
+        const name = match[1] ?? '';
+        expect(css, `${selector} uses ${name}`).toMatch(new RegExp(`${name}\\s*:`));
+      }
+    }
+  });
+
+  it('gives every pane of a split row, and the place of a dragged tab, the same width', () => {
+    // Flex shares the free space on top of basis plus paddings, so that sum must match.
+    const total = (...bodies: string[]) => {
+      let basis = 0;
+      let left = 0;
+      let right = 0;
+      for (const body of bodies) {
+        const flex = /flex:\s*\d+\s+\d+\s+(\d+)(?:px)?/.exec(body);
+        if (flex) basis = Number(flex[1]);
+        const own = /flex-basis:\s*(\d+)(?:px)?/.exec(body);
+        if (own) basis = Number(own[1]);
+        const both = /padding:\s*0 (\d+)px/.exec(body);
+        if (both) left = right = Number(both[1]);
+        const side = /padding-left:\s*(\d+)px/.exec(body);
+        if (side) left = Number(side[1]);
+      }
+      return basis + left + right;
+    };
+    const first = total(rule('.split-segment'));
+    expect(total(rule('.split-segment'), rule('.split-segment + .split-segment'))).toBe(first);
+    expect(total(rule('.split-drop-placeholder'))).toBe(first);
+  });
+
+  it("draws the extension button's text in the page's font family", () => {
+    expect(rule('.extension-action')).toContain('font-family: inherit');
+  });
+
   it('draws the drop line of a bookmark row as the tab list draws its own, indented as the rows', () => {
     // The line is placed from the section's top.
     expect(rule('.bookmarks')).toContain('position: relative');
@@ -72,7 +116,7 @@ describe('shell.css', () => {
     expect(rule('.split-drop-placeholder')).toContain('pointer-events: none');
     // As wide as a pane, whose padding counts beside the shared width.
     const pane = rule('.split-segment');
-    for (const declaration of ['flex: 1 1 0', 'padding: 0 4px', 'border-radius: 6px']) {
+    for (const declaration of ['padding: 0 4px', 'border-radius: 6px']) {
       expect(pane).toContain(declaration);
       expect(rule('.split-drop-placeholder')).toContain(declaration);
     }

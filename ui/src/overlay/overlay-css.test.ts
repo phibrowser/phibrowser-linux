@@ -190,4 +190,9 @@ describe('extensions-menu.css', () => {
       /\.extensions-site-certificate,\s*\.extensions-site-blocking,\s*\.extensions-site-settings\s*\{[^}]*font-family: inherit;/,
     );
   });
+
+  it("draws the extension cell's badge in the popup's font family", () => {
+    const menu = extensions.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(menu).toMatch(/\.extension-cell-face\s*\{[^}]*font-family: inherit;/);
+  });
 });

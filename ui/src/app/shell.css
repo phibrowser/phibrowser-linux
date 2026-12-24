@@ -801,6 +801,9 @@ body {
  */
 .extension-action {
   position: relative;
+
+  /* A button does not take the page's font by itself; the badge inherits it from here. */
+  font-family: inherit;
 }
 
 /*
@@ -2684,7 +2687,13 @@ body {
 .split-segment {
   position: relative;
   display: flex;
-  flex: 1 1 0;
+
+  /*
+   * Flex shares the free space on top of basis plus paddings. A later pane has 4px
+   * more padding on the left, so it takes 4px less basis: every pane, and the place
+   * of a dragged tab, then ends up equally wide.
+   */
+  flex: 1 1 4px;
   align-items: center;
   min-width: 0;
   gap: 8px;
@@ -2704,6 +2713,7 @@ body {
 }
 
 .split-segment + .split-segment {
+  flex-basis: 0;
   padding-left: 8px;
 }
 
@@ -2785,7 +2795,7 @@ body {
  */
 .split-drop-placeholder {
   display: grid;
-  flex: 1 1 0;
+  flex: 1 1 4px;
   place-items: center;
   min-width: 0;
 
@@ -2882,7 +2892,7 @@ body {
 }
 
 .tab-group-header:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--space-accent);
   outline-offset: -2px;
 }
 

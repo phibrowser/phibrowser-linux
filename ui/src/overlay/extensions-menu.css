@@ -84,6 +84,7 @@
   padding: 0;
   border: 0;
   border-radius: 8px;
+  font-family: inherit;
   color: var(--menu-muted);
   background: var(--cell-fill);
   transition: transform 0.2s ease-in-out;
