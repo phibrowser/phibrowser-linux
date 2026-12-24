@@ -643,6 +643,29 @@ class FakeShellHost : public phi_framework::PhiLinuxShellHost {
                               std::to_string(new_index));
   }
   std::vector<std::string> extension_moves;
+  // Rule 69 (version 35): each move asked, as "window:group:before|after:tab";
+  // answers `tab_group_move_result`.
+  bool MoveTabGroupBeforeTab(int64_t window_id,
+                             const char* group_id,
+                             phi_framework::TabId anchor_tab) override {
+    return RecordTabGroupMove(window_id, group_id, "before", anchor_tab);
+  }
+  bool MoveTabGroupAfterTab(int64_t window_id,
+                            const char* group_id,
+                            phi_framework::TabId anchor_tab) override {
+    return RecordTabGroupMove(window_id, group_id, "after", anchor_tab);
+  }
+  bool RecordTabGroupMove(int64_t window_id,
+                          const char* group_id,
+                          const char* side,
+                          phi_framework::TabId anchor_tab) {
+    tab_group_moves.push_back(std::to_string(window_id) + ":" +
+                              (group_id ? group_id : "") + ":" + side + ":" +
+                              std::to_string(anchor_tab.value));
+    return tab_group_move_result;
+  }
+  std::vector<std::string> tab_group_moves;
+  bool tab_group_move_result = true;
   bool PostToOverlay(phi_framework::ShellId shell,
                      const char* json_utf8) override {
     if (CountIfDead(shell)) {

@@ -27,6 +27,23 @@ TEST(FrameworkTabBackendTest, AStoredFaviconIsAskedOfTheShellHost) {
             (std::vector<std::string>{"7 https://a/"}));
 }
 
+// So is the move of a whole tab group, with its answer.
+TEST(FrameworkTabBackendTest, ATabGroupMoveIsAskedOfTheShellHost) {
+  FrameworkTabBackend backend;
+  EXPECT_FALSE(backend.MoveTabGroupBefore(7, "group", 3));
+  EXPECT_FALSE(backend.MoveTabGroupAfter(7, "group", 3));
+  FakeShellHost host;
+  backend.SetShellHost(&host);
+  EXPECT_TRUE(backend.MoveTabGroupBefore(7, "group", 3));
+  EXPECT_TRUE(backend.MoveTabGroupAfter(8, "other", 4));
+  host.tab_group_move_result = false;
+  EXPECT_FALSE(backend.MoveTabGroupBefore(7, "group", 5));
+  EXPECT_FALSE(backend.MoveTabGroupAfter(7, "group", 6));
+  EXPECT_EQ(host.tab_group_moves,
+            (std::vector<std::string>{"7:group:before:3", "8:other:after:4",
+                                      "7:group:before:5", "7:group:after:6"}));
+}
+
 // Before OnFrameworkReady (and in the load test, which passes none) every
 // call fails safely.
 TEST(FrameworkTabBackendTest, WithoutAFrameworkEveryCallFails) {

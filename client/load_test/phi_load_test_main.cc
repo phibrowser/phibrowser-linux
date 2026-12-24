@@ -175,6 +175,16 @@ class RecordingHost : public phi_framework::PhiLinuxShellHost {
   }
   void GetChromiumAccelerators(phi_framework::PhiStringSink*) override {}
   void MovePinnedExtension(int64_t, const char*, int32_t) override {}
+  bool MoveTabGroupBeforeTab(int64_t,
+                             const char*,
+                             phi_framework::TabId) override {
+    return false;
+  }
+  bool MoveTabGroupAfterTab(int64_t,
+                            const char*,
+                            phi_framework::TabId) override {
+    return false;
+  }
   bool ShowOverlayWithRegions(phi_framework::ShellId,
                               const phi_framework::PhiOverlayPlacement*,
                               const phi_framework::PhiShellRect*,

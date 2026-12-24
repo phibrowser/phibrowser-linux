@@ -242,6 +242,20 @@ class FakeTabBackend : public TabBackend {
     Record("group_close " + std::to_string(window) + " " + group);
     return actions_succeed;
   }
+  bool MoveTabGroupBefore(int64_t window,
+                          const std::string& group,
+                          int32_t anchor) override {
+    Record("group_move_before " + std::to_string(window) + " " + group + " " +
+           std::to_string(anchor));
+    return actions_succeed;
+  }
+  bool MoveTabGroupAfter(int64_t window,
+                         const std::string& group,
+                         int32_t anchor) override {
+    Record("group_move_after " + std::to_string(window) + " " + group + " " +
+           std::to_string(anchor));
+    return actions_succeed;
+  }
   bool AddTabToGroup(int64_t window,
                      const std::string& group,
                      int32_t tab) override {

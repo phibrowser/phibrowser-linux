@@ -331,6 +331,20 @@ bool FrameworkTabBackend::CloseTabGroup(int64_t window,
   return framework_ && framework_->CloseTabGroup(window, group.c_str());
 }
 
+bool FrameworkTabBackend::MoveTabGroupBefore(int64_t window,
+                                             const std::string& group,
+                                             int32_t anchor) {
+  return host_ && host_->MoveTabGroupBeforeTab(window, group.c_str(),
+                                               phi_framework::TabId(anchor));
+}
+
+bool FrameworkTabBackend::MoveTabGroupAfter(int64_t window,
+                                            const std::string& group,
+                                            int32_t anchor) {
+  return host_ && host_->MoveTabGroupAfterTab(window, group.c_str(),
+                                              phi_framework::TabId(anchor));
+}
+
 bool FrameworkTabBackend::AddTabToGroup(int64_t window,
                                         const std::string& group,
                                         int32_t tab) {

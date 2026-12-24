@@ -228,6 +228,17 @@ class TabBackend {
                                     bool collapsed) = 0;
   virtual bool UngroupTabGroup(int64_t window, const std::string& group) = 0;
   virtual bool CloseTabGroup(int64_t window, const std::string& group) = 0;
+  // Moves the whole group right before / right after the tab `anchor` (the
+  // Linux shell interface's MoveTabGroupBeforeTab and MoveTabGroupAfterTab).
+  // Whether the order of the tabs changed: false also for an unknown window,
+  // group or tab, an anchor in the group itself and a place inside another
+  // group or between the panes of a split.
+  virtual bool MoveTabGroupBefore(int64_t window,
+                                  const std::string& group,
+                                  int32_t anchor) = 0;
+  virtual bool MoveTabGroupAfter(int64_t window,
+                                 const std::string& group,
+                                 int32_t anchor) = 0;
   // Adds the tab to the existing group (AddTabsToGroup with that id,
   // and its split partners' when it is a pane).
   virtual bool AddTabToGroup(int64_t window,

@@ -45,7 +45,8 @@ class FrameworkTabBackend final : public TabBackend {
   void SetFramework(phi_framework::PhiFramework* framework) {
     framework_ = framework;
   }
-  // The Linux shell interface, there from the start; null: no database answer.
+  // The Linux shell interface, there from the start; null: no database answer
+  // and no move of a tab group.
   void SetShellHost(phi_framework::PhiLinuxShellHost* host) { host_ = host; }
 
   bool Snapshot(int64_t window, TabsSnapshot* out) override;
@@ -115,6 +116,12 @@ class FrameworkTabBackend final : public TabBackend {
                             bool collapsed) override;
   bool UngroupTabGroup(int64_t window, const std::string& group) override;
   bool CloseTabGroup(int64_t window, const std::string& group) override;
+  bool MoveTabGroupBefore(int64_t window,
+                          const std::string& group,
+                          int32_t anchor) override;
+  bool MoveTabGroupAfter(int64_t window,
+                         const std::string& group,
+                         int32_t anchor) override;
   bool AddTabToGroup(int64_t window,
                      const std::string& group,
                      int32_t tab) override;
