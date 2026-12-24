@@ -7,8 +7,12 @@
 
 #include "client/about_window.h"
 
+#include <unistd.h>
+
 #include <algorithm>
 #include <cstddef>
+#include <cstdio>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -102,6 +106,7 @@ TEST_F(AboutWindowTest, NothingIsPostedBeforeThePageIsReady) {
 }
 
 TEST_F(AboutWindowTest, EachOfTheThreeLinksOpensItsAddress) {
+  window_.SetCreditsPathForTesting("");
   const ShellId shell = Up();
   for (const char* link : {"chromium", "source", "credits"}) {
     window_.OnPageMessage(
@@ -110,13 +115,87 @@ TEST_F(AboutWindowTest, EachOfTheThreeLinksOpensItsAddress) {
             .c_str());
   }
   host_.RunTasks();
-  // Mac AboutView.swift:20-35 (the credits page falls back to the web one:
-  // a Linux package has none).
+  // Mac AboutView.swift:20-35 (the credits page falls back to the web one
+  // when the package's file is missing).
   EXPECT_EQ(actions_.calls,
             (std::vector<std::string>{
                 "https://www.chromium.org/Home/", "chrome://credits",
                 "https://www.chromium.org/developers/credits/"}));
   EXPECT_NE(window_.shell(), 0) << "the About window stays";
+}
+
+// A directory of its own, removed with the test; |name| is the one level
+// under the temporary directory (so a blank or a non-ASCII character can be
+// in the path).
+class CreditsDirectory {
+ public:
+  explicit CreditsDirectory(const std::string& name) {
+    root_ = std::filesystem::path(testing::TempDir()) / "about_credits";
+    root_ += "." + std::to_string(getpid()) + "." + name;
+    dir_ = root_.string();
+    std::filesystem::create_directories(root_);
+  }
+  ~CreditsDirectory() { std::filesystem::remove_all(root_); }
+  std::string Write(const std::string& file) {
+    const std::string path = dir_ + "/" + file;
+    FILE* f = fopen(path.c_str(), "w");
+    EXPECT_NE(f, nullptr);
+    if (f) {
+      fputs("<html></html>", f);
+      fclose(f);
+    }
+    return path;
+  }
+  const std::string& dir() const { return dir_; }
+
+ private:
+  std::filesystem::path root_;
+  std::string dir_;
+};
+
+TEST(AboutLinkUrlTest, TheCreditsLinkIsTheFileAddressWhenTheFileExists) {
+  CreditsDirectory dir("package");
+  const std::string path = dir.Write("credits.html");
+  EXPECT_EQ(AboutLinkUrl("credits", path), "file://" + path);
+}
+
+TEST(AboutLinkUrlTest, ABlankAndANonAsciiCharacterAreEscapedInTheAddress) {
+  CreditsDirectory dir("Phi Br\xc3\xb6wser 100%");
+  const std::string path = dir.Write("credits.html");
+  const std::string url = AboutLinkUrl("credits", path);
+  const std::string tail = "Phi%20Br%C3%B6wser%20100%25/credits.html";
+  ASSERT_GT(url.size(), tail.size());
+  EXPECT_EQ(url.compare(0, 7, "file://"), 0);
+  EXPECT_EQ(url.compare(url.size() - tail.size(), tail.size(), tail), 0);
+  EXPECT_EQ(url.find(' '), std::string::npos);
+}
+
+TEST(AboutLinkUrlTest, WithoutTheFileTheCreditsLinkIsTheWebPage) {
+  CreditsDirectory dir("package");
+  EXPECT_EQ(AboutLinkUrl("credits", dir.dir() + "/credits.html"),
+            "https://www.chromium.org/developers/credits/");
+  EXPECT_EQ(AboutLinkUrl("credits", ""),
+            "https://www.chromium.org/developers/credits/");
+}
+
+TEST(AboutLinkUrlTest, TheOtherLinksDoNotLookAtTheFile) {
+  CreditsDirectory dir("package");
+  const std::string path = dir.Write("credits.html");
+  EXPECT_EQ(AboutLinkUrl("chromium", path), "https://www.chromium.org/Home/");
+  EXPECT_EQ(AboutLinkUrl("source", path), "chrome://credits");
+  EXPECT_EQ(AboutLinkUrl("settings", path), "");
+  EXPECT_EQ(AboutLinkUrl("", path), "");
+}
+
+TEST_F(AboutWindowTest, TheCreditsLinkOpensThePackagesNoticeWhenItIsThere) {
+  CreditsDirectory dir("package");
+  window_.SetCreditsPathForTesting(dir.Write("credits.html"));
+  const ShellId shell = Up();
+  window_.OnPageMessage(shell,
+                        R"({"v":1,"type":"about_open","text":"credits"})");
+  host_.RunTasks();
+  EXPECT_EQ(actions_.calls,
+            std::vector<std::string>{"file://" + dir.dir() + "/credits.html"});
 }
 
 TEST_F(AboutWindowTest, AnyOtherLinkIsDropped) {

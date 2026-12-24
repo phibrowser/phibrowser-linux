@@ -50,7 +50,8 @@ LIBRARY = "libphi_client.so"
 CLIENT_MEMBERS = (
     LIBRARY, "CHANNEL", make_package.VERSION_FILE, make_package.BUILD_FILE,
     make_package.DEV_COPY_FILE, make_package.VM_TEST_FILE,
-    make_package.TELEMETRY_FILE, make_package.LAUNCHER_NAME,
+    make_package.TELEMETRY_FILE, make_package.CREDITS_FILE,
+    make_package.LAUNCHER_NAME,
     make_package.INSTALL_SCRIPT_NAME, SUMS,
     make_package.SKILL_NAME + "/", desktop_entry.PACKAGE_DIR + "/")
 DEVELOPMENT_MARKERS = (make_package.DEV_COPY_FILE, make_package.VM_TEST_FILE)

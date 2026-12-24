@@ -97,6 +97,7 @@ is refused, so a release build never becomes a test package. Not with
 import argparse
 import gzip
 import hashlib
+import html
 import json
 import os
 import re
@@ -131,6 +132,13 @@ DEV_BUILD = "0"
 TELEMETRY_FILE = "phi_telemetry.json"
 # A configuration of this size or more is refused.
 TELEMETRY_LIMIT = 64 * 1024
+# The notice of the third-party material the package carries (made from the
+# repository's THIRD_PARTY.md and LICENSE), beside chrome, which the About
+# window's third link opens.
+CREDITS_FILE = "credits.html"
+CREDITS_TITLE = "Open Source Credits"
+# The id of the heading before the licence text.
+CREDITS_LICENSE_ID = "license"
 # The marker of a VM test package (--vm-test).
 VM_TEST_FILE = "VM_TEST"
 # A component build's runtime files hold this shared library; a release
@@ -387,6 +395,159 @@ def write_version(out, version):
     return VERSION_FILE
 
 
+CREDITS_STYLE = """\
+body { font: 15px/1.5 system-ui, sans-serif; margin: 2em auto;
+  max-width: 60em; padding: 0 1em; color: #1b1b1f; background: #fff; }
+table { border-collapse: collapse; }
+th, td { border: 1px solid #c4c4cc; padding: .4em .6em; text-align: left;
+  vertical-align: top; }
+code, pre { font-family: ui-monospace, monospace; }
+pre { white-space: pre-wrap; }
+a { color: #1a5fb4; }
+@media (prefers-color-scheme: dark) {
+  body { color: #e6e6ea; background: #1b1b1f; }
+  th, td { border-color: #55555e; }
+  a { color: #78aeed; }
+}"""
+
+_INLINE_TOKEN = re.compile(
+    r"`([^`]+)`|\*\*(.+?)\*\*|\[([^\]]+)\]\(([^)\s]+)\)")
+
+
+def credits_inline(text, where):
+    """The HTML of one line of Markdown's inline text: `code`, **bold** and
+    [text](target). Fails, naming |where|, on a backtick, a star, a bracket
+    or a "](" that is left over: it would have to be dropped or shown
+    wrongly."""
+    out = []
+    position = 0
+    for token in _INLINE_TOKEN.finditer(text):
+        out.append(credits_plain(text[position:token.start()], where))
+        code, bold, label, target = token.groups()
+        if code is not None:
+            out.append("<code>%s</code>" % html.escape(code))
+        elif bold is not None:
+            out.append("<strong>%s</strong>" % credits_inline(bold, where))
+        else:
+            inner = credits_inline(label, where)
+            if target == "LICENSE":
+                # The licence text is on this page, under its heading.
+                target = "#" + CREDITS_LICENSE_ID
+            if re.match(r"[A-Za-z][A-Za-z0-9+.-]*:|#", target):
+                out.append('<a href="%s">%s</a>' % (
+                    html.escape(target), inner))
+            else:
+                # A path in the repository: nothing to open from a package.
+                out.append(inner)
+        position = token.end()
+    out.append(credits_plain(text[position:], where))
+    return "".join(out)
+
+
+def credits_plain(text, where):
+    """|text| escaped; fails, naming |where|, when it holds a character
+    that starts Markdown this converter does not know, or a tag."""
+    for marker in ("`", "*", "[", "]("):
+        if marker in text:
+            fail("%s: Markdown not supported here: %r" % (where, marker))
+    if re.search(r"<[A-Za-z/!]", text):
+        fail("%s: markup in the text, not supported" % where)
+    return html.escape(text)
+
+
+def credits_table_cells(line):
+    return [cell.strip() for cell in line.strip().strip("|").split(" | ")]
+
+
+def credits_body(markdown, name):
+    """THIRD_PARTY.md's Markdown as HTML. It converts what that file uses:
+    # headings (one to three), one-line-paragraph runs, tables (a header
+    row, a |---| row, body rows), **bold**, `code` and [links](target).
+    Anything else fails the packaging with the line's number."""
+    out = []
+    paragraph = []
+    table = None
+
+    def flush():
+        nonlocal paragraph, table
+        if paragraph:
+            out.append("<p>%s</p>" % " ".join(paragraph))
+            paragraph = []
+        if table is not None:
+            out.append("</table>")
+            table = None
+
+    for number, line in enumerate(markdown.splitlines(), 1):
+        where = "%s line %d" % (name, number)
+        if not line.strip():
+            flush()
+            continue
+        heading = re.match(r"(#{1,6}) (.+)$", line)
+        if heading:
+            flush()
+            level = len(heading.group(1))
+            if level > 3:
+                fail("%s: a heading deeper than ### is not supported" % where)
+            out.append("<h%d>%s</h%d>" % (
+                level + 1, credits_inline(heading.group(2), where),
+                level + 1))
+        elif line.startswith("|"):
+            if paragraph:
+                flush()
+            cells = credits_table_cells(line)
+            if table is None:
+                table = 0
+                out.append("<table>")
+                tag = "th"
+            elif table == 0:
+                if not re.fullmatch(r"[|:\- ]+", line) or "-" not in line:
+                    fail("%s: a table's second row must be |---|" % where)
+                table = 1
+                continue
+            else:
+                tag = "td"
+            out.append("<tr>%s</tr>" % "".join(
+                "<%s>%s</%s>" % (tag, credits_inline(cell, where), tag)
+                for cell in cells))
+        elif re.match(r"\s*([-+>]|\*\s|\d+[.)]|```|<|!\[|\s{4})", line):
+            fail("%s: Markdown not supported: %r" % (where, line[:40]))
+        else:
+            if table is not None:
+                flush()
+            paragraph.append(credits_inline(line.strip(), where))
+    flush()
+    return "\n".join(out)
+
+
+def write_credits(out, notice=None, licence=None):
+    """Writes <out>/credits.html: a page with no script and no outside
+    resource, the notice (THIRD_PARTY.md of the repository) first, then
+    the LICENSE text verbatim; returns its name."""
+    notice = notice or os.path.join(REPO_ROOT, "THIRD_PARTY.md")
+    licence = licence or os.path.join(REPO_ROOT, "LICENSE")
+    texts = []
+    for path in (notice, licence):
+        try:
+            with open(path, encoding="utf-8") as f:
+                texts.append(f.read())
+        except OSError as error:
+            fail("cannot read %s: %s" % (path, error))
+    body = credits_body(texts[0], os.path.basename(notice))
+    page = (
+        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
+        "<meta charset=\"utf-8\">\n"
+        "<meta name=\"color-scheme\" content=\"light dark\">\n"
+        "<title>%s</title>\n<style>\n%s\n</style>\n</head>\n<body>\n"
+        "<h1>%s</h1>\n%s\n<h2 id=\"%s\">Phi Browser's licence</h2>\n"
+        "<pre>%s</pre>\n</body>\n</html>\n" % (
+            CREDITS_TITLE, CREDITS_STYLE, CREDITS_TITLE, body,
+            CREDITS_LICENSE_ID,
+            html.escape(texts[1])))
+    with open(os.path.join(out, CREDITS_FILE), "w", encoding="utf-8") as f:
+        f.write(page)
+    return CREDITS_FILE
+
+
 def check_telemetry_flags(args):
     """A package says exactly one of --telemetry-config and --no-telemetry, so
     that none goes out without its configuration by oversight. A development
@@ -634,7 +795,8 @@ def strip_candidates(files):
     return [rel for rel in files
             if rel not in ("CHANNEL", VERSION_FILE,
                            BUILD_FILE, DEV_COPY_FILE, VM_TEST_FILE,
-                           LAUNCHER_NAME, INSTALL_SCRIPT_NAME, TELEMETRY_FILE)
+                           LAUNCHER_NAME, INSTALL_SCRIPT_NAME, TELEMETRY_FILE,
+                           CREDITS_FILE)
             and not rel.startswith((SKILL_NAME + "/",
                                     desktop_entry.PACKAGE_DIR + "/"))]
 
@@ -763,6 +925,7 @@ def main():
     files.append("CHANNEL")
     files.append(write_version(args.out, version))
     files.append(write_build(args.out, number))
+    files.append(write_credits(args.out))
     if args.dev_copy:
         files.append(write_dev_copy(args.out))
     if args.vm_test:

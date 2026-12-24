@@ -6,6 +6,7 @@
 import contextlib
 import gzip
 import hashlib
+import html
 import io
 import json
 import os
@@ -38,6 +39,10 @@ except framework_base.FrameworkBaseError:
 needs_source = unittest.skipIf(
     PLAIN_CLONE,
     framework_base.needs_framework_source("tools/make_package.py"))
+
+
+def html_escape(text):
+    return html.escape(text)
 
 
 def fake_icons(icon_root):
@@ -196,6 +201,128 @@ class SkillTest(unittest.TestCase):
             lines = f.read().splitlines()
         self.assertEqual(2, len(lines))
         self.assertTrue(all("  phi-browser-skill/" in line for line in lines))
+
+
+class CreditsTest(unittest.TestCase):
+    NOTICE = (
+        "# Third-party material\n\n"
+        "What this contains, a < b & \"more\".\n\n"
+        "## Fetched\n\n"
+        "| What | Licence |\n|---|---|\n"
+        "| [core](https://example.org/core?a=1&b=2) | Apache `2.0` & x<1 |\n"
+        "| plain | **bold** cell |\n\n"
+        "**Lead-in.** A paragraph that goes on\n"
+        "over two lines with [LICENSE](LICENSE), [a path](ui/README.md) "
+        "and `code`.\n")
+    LICENSE = "Apache <License> & \"text\"\n  indented line\n"
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="make_package_test.")
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.out = os.path.join(self.dir, "out")
+        os.makedirs(self.out)
+
+    def source(self, name, text):
+        path = os.path.join(self.dir, name)
+        with open(path, "w") as f:
+            f.write(text)
+        return path
+
+    def write(self, notice=None, licence=None):
+        name = make_package.write_credits(
+            self.out, self.source("THIRD_PARTY.md", notice or self.NOTICE),
+            self.source("LICENSE", licence or self.LICENSE))
+        self.assertEqual("credits.html", name)
+        with open(os.path.join(self.out, name)) as f:
+            return f.read()
+
+    def test_the_page_holds_every_cell_paragraph_and_link_target(self):
+        page = self.write()
+        self.assertIn("<title>Open Source Credits</title>", page)
+        for text in ("Third-party material", "Fetched", "What", "Licence",
+                     "plain", "bold", "Lead-in.", "core", "LICENSE",
+                     "code", "2.0"):
+            self.assertIn(text, page)
+        self.assertIn('href="https://example.org/core?a=1&amp;b=2"', page)
+        self.assertIn('<a href="#license">LICENSE</a>', page)
+        self.assertIn('<h2 id="license">', page)
+        self.assertIn("a path and", page)
+        self.assertNotIn("ui/README.md", page)
+        self.assertEqual(3, page.count("<tr>"))
+        self.assertIn("A paragraph that goes on over two lines", page)
+
+    def test_the_licence_text_is_whole_and_verbatim_in_a_pre(self):
+        page = self.write()
+        self.assertIn(
+            "<pre>Apache &lt;License&gt; &amp; &quot;text&quot;\n"
+            "  indented line\n</pre>", page)
+
+    def test_text_with_markup_characters_arrives_escaped(self):
+        page = self.write()
+        self.assertIn("a &lt; b &amp; &quot;more&quot;.", page)
+        self.assertIn("&amp; x&lt;1", page)
+        self.assertNotIn("a < b", page)
+
+    def test_the_real_notice_is_converted_cell_for_cell(self):
+        with open(os.path.join(make_package.REPO_ROOT,
+                               "THIRD_PARTY.md")) as f:
+            notice = f.read()
+        with open(os.path.join(make_package.REPO_ROOT, "LICENSE")) as f:
+            licence = f.read()
+        page = self.write(notice, licence)
+        for target in re.findall(r"\]\(([^)\s]+)\)", notice):
+            if re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", target):
+                self.assertIn('href="%s"' % html_escape(target), page)
+        hrefs = re.findall(r'href="([^"]*)"', page)
+        self.assertTrue(hrefs)
+        for href in hrefs:
+            self.assertRegex(href, r"^(https?://|#)")
+        for href in hrefs:
+            if href.startswith("#"):
+                self.assertIn('id="%s"' % href[1:], page)
+        for row in notice.splitlines():
+            if row.startswith("|") and not row.startswith("|---"):
+                for cell in row.strip("|").split(" | "):
+                    plain = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1",
+                                   cell).replace("`", "").replace("**", "")
+                    self.assertIn(html_escape(plain.strip()),
+                                  re.sub(r"<[^>]*>", "", page))
+        self.assertIn(html_escape(licence), page)
+
+    def test_the_page_has_no_script_and_no_outside_resource(self):
+        page = self.write()
+        self.assertNotIn("<script", page.lower())
+        without_links = re.sub(r"<a href=[^>]*>", "<a>", page)
+        self.assertNotIn("http", without_links)
+        self.assertNotIn("src=", page)
+        self.assertNotIn("@import", page)
+        self.assertIn("prefers-color-scheme: dark", page)
+
+    def test_markdown_it_does_not_know_stops_the_packaging_naming_the_line(
+            self):
+        for bad in ("- an item\n", "> a quote\n", "```\ncode\n```\n",
+                    "1. first\n", "![x](y.png)\n", "<div>raw</div>\n",
+                    "text with *emphasis* here\n", "an `unclosed code\n",
+                    "a [broken link](\n", "#### too deep\n"):
+            with self.assertRaises(SystemExit) as caught:
+                self.write(self.NOTICE + "\n" + bad)
+            self.assertIn("THIRD_PARTY.md line", str(caught.exception))
+        with self.assertRaises(SystemExit) as caught:
+            self.write("# T\n\n- an item\n")
+        self.assertIn("line 3", str(caught.exception))
+
+    def test_a_missing_source_fails(self):
+        with self.assertRaises(SystemExit):
+            make_package.write_credits(
+                self.out, os.path.join(self.dir, "none"),
+                self.source("LICENSE", "x"))
+
+    def test_the_file_is_checksummed_and_never_stripped(self):
+        self.assertEqual([], make_package.strip_candidates(["credits.html"]))
+        self.write()
+        make_package.write_checksums(self.out, ["credits.html"])
+        with open(os.path.join(self.out, "SHA256SUMS")) as f:
+            self.assertIn("  credits.html\n", f.read())
 
 
 def read_bytes(path):

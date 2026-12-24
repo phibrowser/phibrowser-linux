@@ -22,6 +22,13 @@ class AboutActions {
   virtual void OpenLink(const std::string& url) = 0;
 };
 
+// The address a link of the acknowledgement sentence opens, by the page's
+// name for it: "chromium", "source" or "credits"; "" for any other name.
+// "credits" is the file: address of |credits_path| (the notice the package
+// carries) when that file can be read, else the web page Mac falls back to.
+std::string AboutLinkUrl(const std::string& link,
+                         const std::string& credits_path);
+
 // The About window: a shell of kind about
 // (phi_linux_shell_api.h rule 38) showing chrome://phi-shell/about.html. One
 // for the application, not modal: Open on an open window raises it (Mac
@@ -37,6 +44,12 @@ class AboutWindow {
   explicit AboutWindow(phi_framework::PhiLinuxShellHost* host);
   AboutWindow(const AboutWindow&) = delete;
   AboutWindow& operator=(const AboutWindow&) = delete;
+
+  // Where the third link looks for the notice instead of beside the
+  // executable.
+  void SetCreditsPathForTesting(const std::string& path) {
+    credits_path_ = path;
+  }
 
   // Before the first Open.
   void SetActions(AboutActions* actions) { actions_ = actions; }
@@ -62,6 +75,7 @@ class AboutWindow {
 
   phi_framework::PhiLinuxShellHost* const host_;
   AboutActions* actions_ = nullptr;
+  std::string credits_path_;
   OneShell one_;
 };
 
