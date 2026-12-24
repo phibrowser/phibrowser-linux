@@ -88,6 +88,9 @@ const TABS_TOP = 300;
 const BOXES: readonly (readonly [string, DOMRect])[] = [
   ['.sidebar', new DOMRect(0, 0, WIDTH, 800)],
   ['.extension-shelf', new DOMRect(LEFT, TOP, WIDTH - 16, 64)],
+  // Without a pinned tab and with its drop zone closed the region has no box.
+  ['.pinned[data-empty]', new DOMRect()],
+  ['.pinned', new DOMRect(LEFT, GRID_TOP - 5, WIDTH - 16, 56)],
   ['.pin-grid', new DOMRect(LEFT, GRID_TOP, WIDTH - 16, 45)],
   ['.tabs', new DOMRect(LEFT, TABS_TOP, WIDTH - 16, 400)],
 ];
@@ -371,17 +374,233 @@ describe('a drag over the icons above the pinned tabs', () => {
   });
 });
 
-// Mac takes a tab dropped on the icons at the end of the pinned ones
-// (PinnedTabViewController.swift:1456-1476); Linux takes none there yet.
+/** On an icon, on the row's box beside the last icon, in the 5 above the row and below it. */
+const ON_ICONS: readonly (readonly [string, string, Point])[] = [
+  ['an icon', '.extension-cell', leftOf(0)],
+  ['the row beside its icons', '.extension-shelf', [220, 150]],
+  ['the 5 above the row', '.sidebar', [100, TOP - 5]],
+  ['the gap below the row', '.sidebar', [100, TOP + 65]],
+];
+const ICON = leftOf(0);
+/** The first and the second place of a grid of three, and the end of its row. */
+const FIRST: Point = [LEFT + 10, GRID_TOP + 20];
+const SECOND: Point = [LEFT + 110, GRID_TOP + 20];
+const LAST: Point = [LEFT + 235, GRID_TOP + 20];
+
+const SPLIT_TABS: ShellState = {
+  tabs: {
+    items: [makeTab(1), makeTab(2, { split: 's' }), makeTab(3, { split: 's' })],
+    splits: [{ id: 's', layout: 'vertical', tabs: [2, 3] }],
+  },
+};
+const GROUPED_TABS: ShellState = {
+  tabs: {
+    items: [makeTab(5, { group: 'g' })],
+    groups: [{ id: 'g', title: 'g', color: 'blue', collapsed: false }],
+  },
+};
+const PANES = ['one', 'two'].map((title) => ({
+  title,
+  url: `https://${title}.example/`,
+  stored: 0,
+}));
+const marks = (over: Partial<BookmarkRowState>): ShellState => ({
+  bookmarks: { shown: true, title: 'Work', expanded: true, items: [{ ...BOOKMARK, ...over }] },
+});
+
+/** What the page asks for with a drop of each row before `before`. */
+const ROWS: readonly (readonly [string, string, ShellState, object])[] = [
+  ['a tab', '.tab-row', {}, { type: 'tab_pin', id: 1 }],
+  ['a tab of a group', '.tab-group .tab-row', GROUPED_TABS, { type: 'tab_pin', id: 5 }],
+  ['a split', '.split-row', SPLIT_TABS, { type: 'tab_pin', id: 2 }],
+  ['a bookmark', '.bm-row', {}, { type: 'bm_pin', guid: 'mark' }],
+  ['a split bookmark', '.bm-row', marks({ panes: PANES }), { type: 'bm_pin', guid: 'mark' }],
+];
+
+/** The page with its pinned tabs, and the moves of a drag between them and the icons. */
+function setupAcross(state: ShellState = {}, pinned = 'PQ') {
+  const utils = setup('abcdefgh', { ...pins(pinned), ...state });
+  const { one, send, sent } = utils;
+  /** From the pinned tabs onto the icons, as the browser tells it: the new element first. */
+  const ontoIcons = (data: Transfer, on = '.extension-cell', at: Point = ICON) => {
+    const taken = !send('dragEnter', at, data, { on: one(on) });
+    send('dragLeave', at, data, { on: one('.pinned'), to: one(on) });
+    return taken && !send('dragOver', at, data, { on: one(on) });
+  };
+  const overGrid = (data: Transfer, at: Point) =>
+    send('dragOver', at, data, { on: one('.pinned') });
+  const pinsSent = () => [...sent('tab_pin'), ...sent('bm_pin'), ...sent('pin_move')];
+  return { ...utils, ontoIcons, overGrid, pinsSent };
+}
+
+// Mac has the icons and the pinned tabs in one view: over the icons the pinned tabs stay
+// as they last were, and a drop there lands at the place they show
+// (PinnedTabViewController.swift:1533-1539, :1573-1592, :1764-1765); a slot goes when the
+// drag leaves the view (:1744-1752).
+describe('a tab or a bookmark row over the icons above the pinned tabs', () => {
+  describe.each(ROWS)('%s', (_, source, state, message) => {
+    it.each([
+      ['first', [FIRST], '_PQ', 'P'],
+      ['between two', [FIRST, SECOND], 'P_Q', 'Q'],
+      ['last', [LAST], 'PQ_', ''],
+    ] as const)('keeps the slot it had and takes it: %s', (_where, way, shown, before) => {
+      const { start, ontoIcons, overGrid, send, order, pinned, one, pinsSent } = setupAcross(state);
+      const data = start(one(source));
+      for (const at of way) overGrid(data, at);
+      expect(pinned()).toBe(shown);
+      data.dropEffect = 'none';
+      expect(ontoIcons(data)).toBe(true);
+      expect(data.dropEffect).toBe('move');
+      expect(pinned()).toBe(shown);
+      expect(send('drop', ICON, data, { on: one('.extension-cell') })).toBe(false);
+      expect(pinsSent()).toEqual([{ ...message, before_guid: before }]);
+      expect(order()).toBe('abcdefgh');
+    });
+
+    it('goes last when no slot is shown', () => {
+      const { start, send, pinned, one, pinsSent } = setupAcross(state);
+      const data = start(one(source));
+      const on = one('.extension-cell');
+      expect(send('dragEnter', ICON, data, { on })).toBe(false);
+      expect(send('dragOver', ICON, data, { on })).toBe(false);
+      expect(pinned()).toBe('PQ');
+      send('drop', ICON, data, { on });
+      expect(pinsSent()).toEqual([{ ...message, before_guid: '' }]);
+      expect(pinned()).toBe('PQ_');
+    });
+  });
+
+  it.each(ON_ICONS)('is over them on %s', (_, on, at) => {
+    const { start, ontoIcons, overGrid, send, pinned, one, sent } = setupAcross();
+    const data = start(one('.tab-row'));
+    overGrid(data, FIRST);
+    expect(ontoIcons(data, on, at)).toBe(true);
+    expect(pinned()).toBe('_PQ');
+    expect(send('drop', at, data, { on: one(on) })).toBe(false);
+    expect(sent('tab_pin')).toEqual([{ type: 'tab_pin', id: 1, before_guid: 'P' }]);
+  });
+
+  it.each([
+    ['the tab list', '.tab-list', [60, 400]],
+    ['the address row', '.header', [60, TOP - 20]],
+    ['the sidebar beside them', '.sidebar', [3, TOP + 10]],
+    ['nothing of the page', null, [0, 0]],
+  ] as const)('closes the slot on leaving them for %s, for good', (_, to, at) => {
+    const { start, ontoIcons, overGrid, send, pinned, one, pinsSent } = setupAcross();
+    const data = start(one('.tab-row'));
+    overGrid(data, FIRST);
+    ontoIcons(data);
+    expect(pinned()).toBe('_PQ');
+    if (to) send('dragEnter', at, data, { on: one(to) });
+    send('dragLeave', at, data, { on: one('.extension-cell'), to: to && one(to) });
+    expect(pinned()).toBe('PQ');
+    expect(ontoIcons(data)).toBe(true);
+    expect(pinned()).toBe('PQ');
+    expect(pinsSent()).toEqual([]);
+  });
+
+  // The gap is the sidebar's own: no other element, so no dragleave.
+  it('closes the slot further above them than 5, where it is not taken', () => {
+    const { start, ontoIcons, overGrid, send, pinned, one } = setupAcross();
+    const data = start(one('.tab-row'));
+    overGrid(data, FIRST);
+    ontoIcons(data, '.sidebar', [100, TOP - 5]);
+    expect(pinned()).toBe('_PQ');
+    expect(send('dragOver', [100, TOP - 6], data, { on: one('.sidebar') })).toBe(true);
+    expect(pinned()).toBe('PQ');
+  });
+
+  it('moves the slot on back among the pinned tabs', () => {
+    const { start, ontoIcons, overGrid, send, pinned, one } = setupAcross();
+    const data = start(one('.tab-row'));
+    overGrid(data, FIRST);
+    ontoIcons(data);
+    send('dragEnter', SECOND, data, { on: one('.pinned') });
+    send('dragLeave', SECOND, data, { on: one('.extension-cell'), to: one('.pinned') });
+    expect(pinned()).toBe('P_Q');
+  });
+
+  it('keeps the slot after the drop until the next pinned tabs, not after Escape', () => {
+    const { start, ontoIcons, overGrid, send, pinned, one, emit } = setupAcross();
+    const row = one('.tab-row');
+    let data = start(row);
+    overGrid(data, FIRST);
+    ontoIcons(data);
+    fireEvent.dragEnd(row, { dataTransfer: data });
+    expect(pinned()).toBe('PQ');
+    data = start(row);
+    overGrid(data, FIRST);
+    ontoIcons(data);
+    send('drop', ICON, data, { on: one('.extension-cell') });
+    fireEvent.dragEnd(row, { dataTransfer: data });
+    expect(pinned()).toBe('_PQ');
+    emit(pins('NPQ'));
+    expect(pinned()).toBe('NPQ');
+  });
+
+  it('is the first pinned tab, its drop zone open and not lit', () => {
+    const { start, ontoIcons, send, one, emit, sent } = setupAcross({}, '');
+    const row = one('.tab-row');
+    const data = start(row);
+    const on = one('.extension-cell');
+    // By a jump: the zone opens with this event.
+    expect(send('dragEnter', ICON, data, { on })).toBe(false);
+    expect(one('.pin-zone')).not.toBeNull();
+    send('dragOver', FIRST, data, { on: one('.pinned') });
+    expect(one('.pin-zone[data-over]')).not.toBeNull();
+    expect(ontoIcons(data)).toBe(true);
+    expect(one('.pin-zone')).not.toBeNull();
+    expect(one('.pin-zone[data-over]')).toBeNull();
+    expect(send('drop', ICON, data, { on })).toBe(false);
+    fireEvent.dragEnd(row, { dataTransfer: data });
+    expect(sent('tab_pin')).toEqual([{ type: 'tab_pin', id: 1, before_guid: '' }]);
+    expect(one('.pin-zone')).not.toBeNull();
+    emit(pins('N'));
+    expect(one('.pin-zone')).toBeNull();
+  });
+});
+
+describe('a pinned tab over the icons above the pinned tabs', () => {
+  it.each([
+    ['P', LAST, 'QRP', ''],
+    ['R', FIRST, 'RPQ', 'P'],
+  ] as const)('takes the place it is shown at, a split too: %s', (guid, at, shown, before) => {
+    const [first, ...rest] = pins('PQR').pinned!.items;
+    const split = { ...first!, panes: pins('S').pinned!.items };
+    const { start, ontoIcons, overGrid, send, pinned, one, pinsSent, emit } = setupAcross({
+      pinned: { items: [split, ...rest] },
+    });
+    const cell = one(`.pin-cell[data-guid=${guid}]`);
+    const data = start(cell);
+    overGrid(data, at);
+    expect(ontoIcons(data)).toBe(true);
+    expect(pinned()).toBe(shown);
+    expect(send('drop', ICON, data, { on: one('.extension-cell') })).toBe(false);
+    fireEvent.dragEnd(cell, { dataTransfer: data });
+    expect(pinsSent()).toEqual([{ type: 'pin_move', guid, before_guid: before }]);
+    expect(pinned()).toBe(shown);
+    emit(pins(shown));
+    expect(pinned()).toBe(shown);
+  });
+
+  it('stays where it was when it never made way', () => {
+    const { start, ontoIcons, send, pinned, one, pinsSent } = setupAcross();
+    const data = start(one('.pin-cell'));
+    expect(ontoIcons(data)).toBe(true);
+    expect(send('drop', ICON, data, { on: one('.extension-cell') })).toBe(false);
+    expect(pinned()).toBe('PQ');
+    expect(pinsSent()).toEqual([]);
+  });
+});
+
 describe('another drag over the icons above the pinned tabs', () => {
   it.each([
-    ['a tab', '.tab-row'],
-    ['a pinned tab', '.pin-cell'],
-    ['a bookmark', '.bm-row'],
-    ['a file', null],
-    ['an icon of another window', null],
-  ])('is neither taken nor kept from the others: %s', (what, source) => {
-    const { start, send, order, one, bridge } = setup();
+    ['a bookmark folder', '.bm-row', marks({ folder: true, url: '' })],
+    ['a tab group', '.tab-group-header', GROUPED_TABS],
+    ['a file', null, {}],
+    ['an icon of another window', null, {}],
+  ])('is neither taken nor kept from the others: %s', (what, source, state) => {
+    const { start, send, order, pinned, one, bridge } = setupAcross(state);
     const data = source ? start(one(source)) : new Transfer();
     if (what === 'a file') data.setData('Files');
     if (what === 'an icon of another window') data.setData(EXTENSION_DRAG_TYPE);
@@ -390,12 +609,13 @@ describe('another drag over the icons above the pinned tabs', () => {
     for (const type of ['dragenter', 'dragover', 'drop']) window.addEventListener(type, passed);
     for (const on of [one('.extension-cell'), one('.extension-shelf')]) {
       for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
-        expect(send(type, leftOf(0), data, { on })).toBe(true);
+        expect(send(type, ICON, data, { on })).toBe(true);
       }
     }
     for (const type of ['dragenter', 'dragover', 'drop']) window.removeEventListener(type, passed);
     expect(passed).toHaveBeenCalledTimes(6);
     expect(order()).toBe('abcdefgh');
+    expect(pinned()).toBe('PQ');
     expect(bridge.sent).toEqual([]);
   });
 

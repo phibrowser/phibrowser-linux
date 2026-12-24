@@ -35,12 +35,47 @@ interface Preview {
   readonly guid: string | null;
   readonly index: number;
   /**
-   * After our own drop, in the grid or of a cell in the tab list: the slice it
-   * was dropped on; the next one ends the preview.
+   * After our own drop, in the grid, on the icons or of a cell in the tab list: the
+   * slice it was dropped on; the next one ends the preview.
    */
   readonly dropped?: readonly PinnedCell[];
   /** The cell was dropped in the tab list: its slot stays empty. */
   readonly away?: true;
+}
+
+/** What the grid may take: anything dragged in the sidebar but a tab group. */
+type Taken = Exclude<SidebarDrag, { readonly kind: 'group' }>;
+
+/** How far above the extensions' icons a drop still counts (Mac PinnedTabViewController.swift:17). */
+const ICONS_ABOVE = 5;
+
+/**
+ * The point of `event` is on the extensions' icons above the grid, `node`: beside
+ * them and in the gap down to the grid too. Never where there are none.
+ */
+function isOnIcons(sidebar: Element, node: Element, event: MouseEvent): boolean {
+  const icons = sidebar.querySelector('.extension-shelf')?.getBoundingClientRect();
+  if (!icons) return false;
+  // The grid has no box while nothing is pinned and its drop zone is closed: it
+  // opens where the tab area begins.
+  const grid = node.getBoundingClientRect();
+  const end = grid.height > 0 ? grid : sidebar.querySelector('.tabs')?.getBoundingClientRect();
+  const { clientX: x, clientY: y } = event;
+  return (
+    x >= icons.left &&
+    x < icons.right &&
+    y >= icons.top - ICONS_ABOVE &&
+    y < (end?.top ?? icons.bottom)
+  );
+}
+
+/**
+ * Where a drop on the icons lands: the place the grid shows, `shown`. Without one a
+ * row goes last of the `count` cells, a cell stays where it is (Mac
+ * PinnedTabViewController.swift:1533-1539, :1463-1476, :1573-1592).
+ */
+function placeOnIcons(shown: number | null, isNew: boolean, count: number): number | null {
+  return shown ?? (isNew ? count : null);
 }
 
 /** The grid's places in order: a cell, or null for the empty slot. */
@@ -49,16 +84,18 @@ type Places = readonly (PinnedCell | null)[];
 /**
  * The grid as the source of a cell's drag and as the target of one, of a tab
  * row's or of a bookmark row's that isPinnable lets in (HTML5 drag and drop;
- * `region` is the element that takes it, `width` what its layout is worked out
- * for): the places in the order to show, their layout, the cell whose slot is
- * to be empty, and `tabDrag`: where a tab or bookmark row's drag stands with
- * the grid (over it, or dropped on it and not answered by a slice yet). The
- * other cells make way as the pointer passes over them. A dragged cell leaving
- * the grid keeps the order shown; a dragged row's slot closes (Mac
- * PinnedTabViewController.swift:1736-1753). Only the grid's own drop acts, by
- * one `pin_move`, `tab_pin` or `bm_pin`: a web page that accepts the drag makes
- * dragend say "move" as well. With no cell the place is always the first and
- * there is no slot: the drop zone is shown instead (use-empty-pin-zone.ts).
+ * `region` is the element that takes it, its sidebar for a drop on the icons,
+ * `width` what its layout is worked out for): the places in the order to show,
+ * their layout, the cell whose slot is to be empty, and `tabDrag`: where a tab or
+ * bookmark row's drag stands with the grid (over it, or dropped on it and not
+ * answered by a slice yet). The other cells make way as the pointer passes over
+ * them. A dragged cell leaving the grid keeps the order shown; a dragged row's
+ * slot closes (Mac PinnedTabViewController.swift:1736-1753). Over the extensions'
+ * icons above the grid both stay as they are, and a drop there is one in the
+ * grid: Mac has the icons in the same view (:1764-1765). Only our own drop acts,
+ * by one `pin_move`, `tab_pin` or `bm_pin`: a web page that accepts the drag
+ * makes dragend say "move" as well. With no cell the place is always the first
+ * and there is no slot: the drop zone is shown instead (use-empty-pin-zone.ts).
  */
 export function usePinDrag(
   client: ClientStore,
@@ -127,6 +164,9 @@ export function usePinDrag(
   useEffect(() => {
     const node = region.current;
     if (!node) return undefined;
+    // The icons are the grid's sibling: their events, and a drag that leaves them,
+    // are heard here.
+    const sidebar = node.closest<HTMLElement>('.sidebar') ?? node;
     const onStart = (event: DragEvent) => {
       const cell = event.target instanceof Element ? event.target.closest('.pin-cell') : null;
       const guid = cell?.getAttribute('data-guid');
@@ -142,7 +182,7 @@ export function usePinDrag(
     // The grid's part of a drag: null for a bookmark row it does not take and a
     // tab group (Mac :28, :389). A split row is one tab here and becomes one cell
     // (Mac :1612-1620).
-    const taken = (dragged: SidebarDrag | null) =>
+    const taken = (dragged: SidebarDrag | null): Taken | null =>
       !dragged ||
       dragged.kind === 'group' ||
       (dragged.kind === 'bookmark' && !isPinnable(client.getState().bookmarks?.items, dragged.guid))
@@ -179,18 +219,27 @@ export function usePinDrag(
       place.current = index;
       setPreview({ guid: isNew ? null : dragged.guid, index });
     };
-    // Fired between the grid's own cells too.
-    const onLeave = (event: DragEvent) => {
+    // Closes a row's slot once the pointer is off the grid and the icons. A dragleave
+    // is fired between the elements of the sidebar too.
+    const closeOffGrid = (event: DragEvent) => {
       const dragged = sidebarDrag();
-      if (!dragged || dragged.kind === 'pin' || isOver(node, event)) return;
+      if (!dragged || dragged.kind === 'pin' || place.current === null) return;
+      if (isOver(node, event)) return;
+      // The drop zone of an empty grid is lit only under the pointer (Mac :1916-1920).
+      if (latest.current.items.length > 0 && isOnIcons(sidebar, node, event)) return;
       place.current = null;
       setPreview(null);
     };
-    const onDrop = (event: DragEvent) => {
-      const dragged = taken(dragOf(event));
-      if (!dragged) return;
+    const onSidebarOver = (event: DragEvent) => {
+      if (event.target instanceof Node && node.contains(event.target)) return; // onOver's.
+      // No dragleave tells that the pointer went on within the sidebar's own gaps.
+      closeOffGrid(event);
+      if (!taken(dragOf(event)) || !event.dataTransfer || !isOnIcons(sidebar, node, event)) return;
       event.preventDefault();
-      const index = place.current;
+      event.dataTransfer.dropEffect = 'move';
+    };
+    const drop = (event: DragEvent, dragged: Taken, index: number | null) => {
+      event.preventDefault();
       const from = latest.current.items;
       if (index === null) {
         setPreview(null);
@@ -215,6 +264,16 @@ export function usePinDrag(
       }
       endSidebarDrag('grid');
     };
+    const onDrop = (event: DragEvent) => {
+      const dragged = taken(dragOf(event));
+      if (dragged) drop(event, dragged, place.current);
+    };
+    const onSidebarDrop = (event: DragEvent) => {
+      const dragged = taken(dragOf(event));
+      if (!dragged || !isOnIcons(sidebar, node, event)) return;
+      const count = latest.current.items.length;
+      drop(event, dragged, placeOnIcons(place.current, dragged.kind !== 'pin', count));
+    };
     const stopHiding = () => {
       if (source.current) cancelAnimationFrame(source.current.frame);
       source.current = null;
@@ -230,17 +289,23 @@ export function usePinDrag(
     // follows while the pointer rests.
     node.addEventListener('dragenter', onOver);
     node.addEventListener('dragover', onOver);
-    node.addEventListener('dragleave', onLeave);
     node.addEventListener('drop', onDrop);
     node.addEventListener('dragend', onEnd);
+    sidebar.addEventListener('dragenter', onSidebarOver);
+    sidebar.addEventListener('dragover', onSidebarOver);
+    sidebar.addEventListener('dragleave', closeOffGrid);
+    sidebar.addEventListener('drop', onSidebarDrop);
     return () => {
       stopHiding();
       node.removeEventListener('dragstart', onStart);
       node.removeEventListener('dragenter', onOver);
       node.removeEventListener('dragover', onOver);
-      node.removeEventListener('dragleave', onLeave);
       node.removeEventListener('drop', onDrop);
       node.removeEventListener('dragend', onEnd);
+      sidebar.removeEventListener('dragenter', onSidebarOver);
+      sidebar.removeEventListener('dragover', onSidebarOver);
+      sidebar.removeEventListener('dragleave', closeOffGrid);
+      sidebar.removeEventListener('drop', onSidebarDrop);
     };
   }, [client, region]);
 

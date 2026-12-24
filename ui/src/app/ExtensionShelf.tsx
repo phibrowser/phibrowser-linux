@@ -77,9 +77,9 @@ function Cells({ client, inert }: ShelfProps) {
  * The pinned extensions that do not fit the address row, at the top of the
  * pinned-tab area (Mac PinnedTabViewController.swift:488-499, :624-631; the
  * extensions section comes before the tabs, PinnedTabLayout.swift:157-168).
- * Always shown, not tied to the pointer. It takes only the drag of one of its own
- * icons, which reorders them; Mac puts a tab dropped on it at the end of the pinned
- * ones (PinnedTabViewController.swift:1456-1476), Linux does not yet.
+ * Always shown, not tied to the pointer. The drag of one of its own icons reorders
+ * them; a tab, a bookmark or a pinned tab dropped on it lands where the pinned tabs
+ * show it, which use-pin-drag.ts takes care of.
  */
 export function ExtensionShelf({ client, moved, inert }: ShelfProps & { readonly moved: boolean }) {
   const items = useShownPinned(client);
