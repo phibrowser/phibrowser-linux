@@ -9,6 +9,7 @@ import type { ProfileSummary, SettingsHost } from './host';
 import { SpaceColorRow } from './SpaceColorRow';
 import { SpaceIconCard } from './SpaceIconCard';
 import { t } from './i18n';
+import { useTabTrap } from './wrap-tab';
 
 function prefersDark(): boolean {
   return typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
@@ -92,6 +93,8 @@ export function NewSpaceDialog({
     };
   }, [onClose]);
 
+  const box = useRef<HTMLDivElement>(null);
+  useTabTrap(box);
   const create = () => {
     if (waiting) return;
     const request = newRequest();
@@ -110,6 +113,7 @@ export function NewSpaceDialog({
   return (
     <div className="scrim">
       <div
+        ref={box}
         className="dialog new-space-dialog"
         role="dialog"
         aria-modal="true"

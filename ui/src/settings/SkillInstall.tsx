@@ -15,6 +15,7 @@ import { AgentMark } from '../shared/AgentMark';
 import { TerminalMark } from '../shared/TerminalMark';
 import type { SkillTarget } from './host';
 import { t } from './i18n';
+import { useTabTrap } from './wrap-tab';
 
 /** What a menu item says: Mac's "<name>  <folder>" and a trailing "  check mark" when installed (:713-723). */
 function itemLabel(target: SkillTarget): string {
@@ -198,6 +199,8 @@ export function ConfirmSkillReplace({
   const titleId = useId();
   const messageId = useId();
   const replace = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useTabTrap(box);
   useEffect(() => replace.current?.focus(), []);
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
@@ -213,6 +216,7 @@ export function ConfirmSkillReplace({
   return (
     <div className="scrim">
       <div
+        ref={box}
         className="dialog"
         role="alertdialog"
         aria-modal="true"

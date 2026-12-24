@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
 import { useEffect, useId, useRef } from 'react';
+import { useTabTrap } from './wrap-tab';
 
 interface Props {
   readonly title: string;
@@ -41,6 +42,8 @@ export function ConfirmDelete({
   const messageId = useId();
   const remove = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useTabTrap(box);
   useEffect(() => (focusCancel ? cancel : remove).current?.focus(), [focusCancel]);
   // Caught before the window's own Escape, which closes the window.
   useEffect(() => {
@@ -57,6 +60,7 @@ export function ConfirmDelete({
   return (
     <div className="scrim">
       <div
+        ref={box}
         className="dialog"
         role="alertdialog"
         aria-modal="true"

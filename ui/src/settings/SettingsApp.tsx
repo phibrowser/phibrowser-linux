@@ -23,6 +23,7 @@ import type {
 import { ConfirmSkillReplace } from './SkillInstall';
 import { t } from './i18n';
 import { UrlRulesEditor } from './UrlRulesEditor';
+import { useTabTrap } from './wrap-tab';
 
 interface Pane {
   readonly id: string;
@@ -100,10 +101,13 @@ function ConfirmSignOut({ onCancel, onConfirm }: ConfirmProps) {
   const titleId = useId();
   const messageId = useId();
   const cancel = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useTabTrap(box);
   useEffect(() => cancel.current?.focus(), []);
   return (
     <div className="scrim">
       <div
+        ref={box}
         className="dialog"
         role="alertdialog"
         aria-modal="true"
@@ -151,10 +155,13 @@ function FailureNotice({
   const titleId = useId();
   const messageId = useId();
   const button = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useTabTrap(box);
   useEffect(() => button.current?.focus(), []);
   return (
     <div className="scrim">
       <div
+        ref={box}
         className="dialog"
         role="alertdialog"
         aria-modal="true"

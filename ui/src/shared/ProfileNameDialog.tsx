@@ -4,6 +4,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { checkProfileName, trimProfileName } from '../settings/profile-name';
 import { t } from '../settings/i18n';
+import { useTabTrap } from '../settings/wrap-tab';
 
 interface Props {
   /** The profiles the name is checked against (the client's list, as sent). */
@@ -25,6 +26,8 @@ export function ProfileNameDialog({ profiles, onCreate, onCancel }: Props) {
   const titleId = useId();
   const messageId = useId();
   const input = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useTabTrap(box);
   const [name, setName] = useState('');
   const check = checkProfileName(name, profiles);
   const create = () => {
@@ -49,6 +52,7 @@ export function ProfileNameDialog({ profiles, onCreate, onCancel }: Props) {
   return (
     <div className="scrim">
       <div
+        ref={box}
         className="dialog"
         role="dialog"
         aria-modal="true"

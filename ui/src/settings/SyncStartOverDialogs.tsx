@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { SettingsHost, SyncStartOverAnswer, SyncStartOverRequest } from './host';
 import { t } from './i18n';
 import { dateAndTime } from './sync-time';
+import { useTabTrap } from './wrap-tab';
 
 /**
  * The answering device's side of starting sync over,
@@ -45,6 +46,8 @@ function Alert({
 }) {
   const titleId = useId();
   const focused = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useTabTrap(box);
   useEffect(() => {
     focused.current?.focus();
   }, []);
@@ -61,7 +64,13 @@ function Alert({
   }, [onEscape]);
   return (
     <div className="scrim">
-      <div className="dialog" role="alertdialog" aria-modal="true" aria-labelledby={titleId}>
+      <div
+        ref={box}
+        className="dialog"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+      >
         <h2 id={titleId} className="dialog-title">
           {title}
         </h2>

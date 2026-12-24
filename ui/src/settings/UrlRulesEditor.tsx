@@ -11,6 +11,7 @@ import type {
   UrlRuleTouch,
 } from './host';
 import { t } from './i18n';
+import { useTabTrap } from './wrap-tab';
 
 /** The generic Incognito target (Mac incognitoRuleTargetId, SpaceManager.swift:380). */
 const INCOGNITO_TARGET = 'space.incognito';
@@ -245,6 +246,7 @@ export function UrlRulesEditor({
   const titleId = useId();
   const subtitleId = useId();
   const dialog = useRef<HTMLDivElement>(null);
+  useTabTrap(dialog);
   const [rows, setRows] = useState<readonly Row[]>(() =>
     rules.map((rule) => ({
       key: rule.id,
