@@ -298,6 +298,11 @@ class PinnedBookmarksUi {
   // or a place the window does not show; no slice is then sent.
   void OnTabDroppedOnBookmarks(phi_framework::ShellId shell,
                                const PageAction& action);
+  // group_bookmark: a tab group dropped in the bookmark section, its folder
+  // named as its header. Nothing for a group or a place the window does not
+  // show; no slice is then sent.
+  void OnGroupDroppedOnBookmarks(phi_framework::ShellId shell,
+                                 const PageAction& action);
   // pin_bookmark: a cell dropped in the bookmark section. Nothing for a cell or
   // a place the window does not show; the window gets a pinned slice either
   // way.

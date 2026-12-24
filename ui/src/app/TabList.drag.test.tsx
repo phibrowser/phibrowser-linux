@@ -17,10 +17,10 @@ import {
   screen,
   within,
 } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ShellState, Tab } from '../bridge';
 import { endSidebarDrag, sidebarDrag } from './sidebar-drag';
-import { TAB_DRAG_TYPE } from './tab-drag';
+import { GROUP_DRAG_TYPE, TAB_DRAG_TYPE } from './tab-drag';
 import { TabList } from './TabList';
 import { makeClient, makeTab } from './test-helpers';
 
@@ -999,5 +999,216 @@ describe('dropping a tab on the middle of a row', () => {
     drag('dragOver', list, 54, data, 60);
     emit({ tabs: { items: TABS.map((tab) => ({ ...tab, title: `${tab.title}!` })), ...SLICE } });
     expect(previews()).toEqual([['Tab 2!', 'left']]);
+  });
+});
+
+/*
+ * A tab group dragged by its header (Mac TabGroupCellView.swift:243-287,
+ * SidebarTabListViewController.swift:5800-5847): 1, the open group g of 2 and 3,
+ * 4, the group h of 5 and 6, 7. While g is dragged only its header is drawn.
+ */
+describe('dragging a tab group by its header', () => {
+  const ITEMS = [
+    makeTab(1, { active: true }),
+    makeTab(2, { group: 'g' }),
+    makeTab(3, { group: 'g' }),
+    makeTab(4),
+    makeTab(5, { group: 'h' }),
+    makeTab(6, { group: 'h' }),
+    makeTab(7),
+  ];
+  const groups = (collapsed: { readonly g?: boolean; readonly h?: boolean } = {}) =>
+    (['g', 'h'] as const).map((id) => ({
+      id,
+      title: id === 'g' ? 'Work' : 'Home',
+      color: 'blue' as const,
+      collapsed: collapsed[id] ?? false,
+    }));
+  const frames = new Map<number, FrameRequestCallback>();
+  let lastFrame = 0;
+
+  beforeEach(() => {
+    frames.clear();
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      lastFrame += 1;
+      frames.set(lastFrame, callback);
+      return lastFrame;
+    });
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+      frames.delete(id);
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const runFrames = () => {
+    act(() => {
+      for (const callback of frames.values()) callback(0);
+      frames.clear();
+    });
+  };
+
+  function opened(collapsed: Parameters<typeof groups>[0] = {}, items: readonly Tab[] = ITEMS) {
+    const utils = setup(items, { groups: groups(collapsed) });
+    const { list, bridge, layout } = utils;
+    const header = (title = 'Work') =>
+      list.querySelector(`.tab-group-header[aria-label="${title}"]`)!;
+    const block = (title = 'Work') => header(title).closest('.tab-group')!;
+    const rowsOf = (title = 'Work') => block(title).querySelectorAll('.tab-row').length;
+    /** Starts the drag; the frame after it has folded the group. */
+    const lift = (title = 'Work') => {
+      const { data, started } = start(header(title));
+      expect(started).toBe(true);
+      runFrames();
+      layout();
+      bridge.sent.length = 0;
+      return data;
+    };
+    return { ...utils, header, rowsOf, lift };
+  }
+
+  it('carries only its own empty marker, from the header alone', () => {
+    const { header } = opened();
+    expect(header().getAttribute('draggable')).toBe('true');
+    const { data, started } = start(header(), header().querySelector('.tab-group-title')!);
+    expect(started).toBe(true);
+    expect(data.types).toEqual([GROUP_DRAG_TYPE]);
+    expect(data.values.get(GROUP_DRAG_TYPE)).toBe('');
+    expect(data.effectAllowed).toBe('move');
+    expect(sidebarDrag()).toEqual({ kind: 'group', id: 'g' });
+  });
+
+  it('starts no drag from the chevron or the close button', () => {
+    const { header, rowsOf } = opened();
+    for (const part of ['.tab-group-chevron', '.tab-group-chevron svg', '.tab-group-close']) {
+      const { data, started } = start(header(), header().querySelector(part)!);
+      expect(started).toBe(false);
+      expect(data.types).toEqual([]);
+      expect(sidebarDrag()).toBeNull();
+    }
+    runFrames();
+    expect(rowsOf()).toBe(2);
+  });
+
+  it('draws its header alone one frame after the start, in the state it was', () => {
+    const { header, rowsOf } = opened();
+    start(header());
+    expect(rowsOf()).toBe(2);
+    runFrames();
+    expect(rowsOf()).toBe(0);
+    expect(rowsOf('Home')).toBe(2);
+    expect(header().getAttribute('aria-expanded')).toBe('true');
+    expect(header().getAttribute('data-collapsed')).toBe('false');
+    expect(header().querySelector('.tab-group-chevron')!.getAttribute('data-open')).toBe('true');
+  });
+
+  it('draws its rows again after a drop and after an end without one', () => {
+    const { header, rowsOf, list, lift } = opened();
+    const data = lift();
+    drag('dragOver', list, 5, data);
+    drag('drop', list, 5, data);
+    expect(rowsOf()).toBe(2);
+    fireEvent.dragEnd(header(), { dataTransfer: lift() });
+    expect(rowsOf()).toBe(2);
+    // An end that comes before the frame.
+    const { data: early } = start(header());
+    fireEvent.dragEnd(header(), { dataTransfer: early });
+    runFrames();
+    expect(rowsOf()).toBe(2);
+  });
+
+  it('leaves a collapsed group collapsed', () => {
+    const { header, rowsOf, lift } = opened({ g: true });
+    fireEvent.dragEnd(header(), { dataTransfer: lift() });
+    expect(rowsOf()).toBe(0);
+    expect(header().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  // Folded: 1 at 0, g at 36, 4 at 72, h at 108, 5, 6 at 144, 180, 7 at 216, the
+  // New Tab row at 252.
+  it.each([
+    ['above the first row', 5, 1, '-1px'],
+    ["above the other group's header", 115, 5, '107px'],
+    ["after the other group, from its last row's lower half", 210, 7, '215px'],
+    ['after the last row', 245, 0, '251px'],
+    ['on the New Tab row', 270, 0, '251px'],
+    ['in the blank area', 350, 0, '251px'],
+  ])('goes %s by one message', (_name, y, before, top) => {
+    const { list, line, bridge, lift } = opened();
+    const data = lift();
+    expect(drag('dragOver', list, y, data)).toBe(false);
+    expect(data.dropEffect).toBe('move');
+    expect(line()?.style.top).toBe(top);
+    expect(line()?.hasAttribute('data-in-group')).toBe(false);
+    expect(drag('drop', list, y, data)).toBe(false);
+    expect(bridge.sent).toEqual([{ type: 'group_move', guid: 'g', before }]);
+    expect(line()).toBeNull();
+    expect(sidebarDrag()).toBeNull();
+  });
+
+  it('takes both halves of a collapsed group and stands before or after it', () => {
+    for (const [y, before] of [
+      [115, 5],
+      [135, 7],
+    ] as const) {
+      const { list, bridge, lift } = opened({ h: true });
+      const data = lift();
+      drag('dragOver', list, y, data);
+      drag('drop', list, y, data);
+      expect(bridge.sent).toEqual([{ type: 'group_move', guid: 'g', before }]);
+      cleanup();
+    }
+  });
+
+  it('shows no line and sends nothing at its own place and in another group', () => {
+    const { list, line, bridge, lift } = opened();
+    for (const y of [30, 45, 65, 80, 135, 150, 170, 185]) {
+      const data = lift();
+      expect(drag('dragOver', list, y, data)).toBe(false);
+      expect(line()).toBeNull();
+      drag('drop', list, y, data);
+      expect(bridge.sent).toEqual([]);
+    }
+  });
+
+  it('makes no split on the middle of a row', () => {
+    const { list, lift } = opened();
+    drag('dragOver', list, 18, lift());
+    expect(list.querySelector('[data-split-drop], .split-drop-placeholder')).toBeNull();
+  });
+
+  it('ends when the group is gone, not when one of its tabs closes', () => {
+    const { list, line, emit, layout, lift } = opened();
+    const data = lift();
+    drag('dragOver', list, 5, data);
+    emit({ tabs: { items: ITEMS.filter(({ id }) => id !== 2), groups: groups() } });
+    layout();
+    expect(sidebarDrag()).not.toBeNull();
+    emit({
+      tabs: { items: ITEMS.filter(({ group }) => group !== 'g'), groups: groups().slice(1) },
+    });
+    expect(sidebarDrag()).toBeNull();
+    expect(line()).toBeNull();
+  });
+
+  // The header must stay the element the drag started on: dragend goes to it.
+  it.each(['its first tab closes', 'its last tab closes'])('ends as usual after %s', (what) => {
+    const { list, header, rowsOf, emit, layout, lift } = opened();
+    const dragged = header();
+    const data = lift();
+    const closed = what === 'its first tab closes' ? 2 : 3;
+    emit({ tabs: { items: ITEMS.filter(({ id }) => id !== closed), groups: groups() } });
+    layout();
+    expect(list.contains(dragged)).toBe(true);
+    fireEvent.dragEnd(dragged, { dataTransfer: data });
+    expect(sidebarDrag()).toBeNull();
+    expect(rowsOf()).toBe(1);
+  });
+
+  it('takes the New Tab row out of its stuck place while it is over the list', () => {
+    const { list, lift } = opened();
+    drag('dragOver', list, 45, lift());
+    expect(list.getAttribute('data-drag-over')).toBe('true');
   });
 });

@@ -223,6 +223,22 @@ class BookmarkActions {
                           int32_t tab,
                           const std::string& parent,
                           const std::string& before);
+  // A tab group dropped in the section by its header (Mac
+  // convertGroupToBookmarks, BrowserState.swift:9213-9335): a new closed folder
+  // `title`, placed as MoveTabToBookmarks places a bookmark, with one bookmark
+  // per tab of the group `group` in their order; each tab stays open as its
+  // bookmark's and the group is dissolved, right before the first mark. A step
+  // that is refused takes the folder and the marks back; a group dissolved by
+  // then stays so. Nothing is done for no such group, a member without an
+  // address (:9266-9272), a marked one or a pane of a split (Mac makes one
+  // bookmark of the split, :9252-9265), or a place that is not in the tree.
+  // True when the folder was made.
+  bool MoveGroupToBookmarks(const Where& where,
+                            const std::vector<TabItem>& tabs,
+                            const std::string& group,
+                            const std::string& title,
+                            const std::string& parent,
+                            const std::string& before);
   // A row dropped in the pinned grid (Mac moveBookmarkOut(_:toPinnedTabs:),
   // BrowserState.swift:9503-9568): the bookmark becomes a pinned record of its
   // saved address and title before the unit of the record `before`, or last
@@ -325,10 +341,11 @@ class BookmarkActions {
   bool HasPlace(const Where& where,
                 const std::string& parent,
                 const std::string& before) const;
-  // What was dropped at a place HasPlace() found becomes a bookmark: `add`
-  // makes it at the end of `parent` ("" when refused), it goes before `before`,
-  // and `take` gives it the page it was made of. A refused step deletes it
-  // again and is told to the problem sink with `stays`, what is left then.
+  // What was dropped at a place HasPlace() found becomes a bookmark, or a
+  // folder of them: `add` makes it at the end of `parent` ("" when refused), it
+  // goes before `before`, and `take` gives it the page or pages it was made of.
+  // A refused step deletes it again and is told to the problem sink with
+  // `stays`, what is left then.
   bool MakeAt(const Where& where,
               const std::string& parent,
               const std::string& before,

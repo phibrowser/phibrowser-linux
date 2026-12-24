@@ -942,6 +942,64 @@ bool BookmarkActions::MoveTabToBookmarks(const Where& where,
       "the dropped tab stays a tab");
 }
 
+bool BookmarkActions::MoveGroupToBookmarks(const Where& where,
+                                           const std::vector<TabItem>& tabs,
+                                           const std::string& group,
+                                           const std::string& title,
+                                           const std::string& parent,
+                                           const std::string& before) {
+  std::vector<int32_t> members;
+  for (const TabItem& tab : tabs) {
+    if (group.empty() || tab.group_id != group) {
+      continue;
+    }
+    if (TrimSpaces(tab.url).empty() || !tab.tag.empty() ||
+        !tab.split_id.empty()) {
+      return false;
+    }
+    members.push_back(tab.id);
+  }
+  if (!Usable() || members.empty() || !HasPlace(where, parent, before)) {
+    return false;
+  }
+  std::vector<std::string> made;  // The members' bookmarks, in their order.
+  return MakeAt(
+      where, parent, before,
+      [&] {
+        std::string folder = store_->CreateFolder(
+            where.profile_id, where.space_id, parent, title);
+        if (folder.empty()) {
+          return folder;
+        }
+        for (const int32_t tab : members) {
+          made.push_back(AddTab(where, tabs, tab, folder));
+          if (made.back().empty()) {
+            store_->Delete(folder);
+            return std::string();
+          }
+        }
+        return folder;
+      },
+      [&](const std::string&) {
+        // A marked tab is in no group. Not CloseTabGroup, which closes the
+        // tabs: on Mac they have left the group by then
+        // (BrowserState.swift:9185-9202, :9327-9334).
+        if (!backend_->UngroupTabGroup(where.instance, group)) {
+          return false;
+        }
+        for (size_t i = 0; i < members.size(); ++i) {
+          if (!backend_->SetTabTag(where.instance, members[i], made[i])) {
+            while (i-- > 0) {
+              backend_->SetTabTag(where.instance, members[i], std::string());
+            }
+            return false;
+          }
+        }
+        return true;
+      },
+      "the dropped group's tabs stay tabs");
+}
+
 bool BookmarkActions::HasPlace(const Where& where,
                                const std::string& parent,
                                const std::string& before) const {

@@ -2,9 +2,9 @@
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
 /*
- * Where a tab row or a split row dragged in the tab list lands (an HTML5 drag:
- * the list judges a drop by its own drop event, never by dragend's dropEffect,
- * which a web page that accepts the drag sets as well).
+ * Where a tab row, a split row or a tab group dragged in the tab list lands (an
+ * HTML5 drag: the list judges a drop by its own drop event, never by dragend's
+ * dropEffect, which a web page that accepts the drag sets as well).
  */
 import { MAX_SPLIT_PANES } from '../bridge/protocol';
 
@@ -15,6 +15,9 @@ import { MAX_SPLIT_PANES } from '../bridge/protocol';
  * without it (a file, a link, text) is no tab drag.
  */
 export const TAB_DRAG_TYPE = 'application/x-phi-tab';
+
+/** The one type a tab group's drag carries, as TAB_DRAG_TYPE. */
+export const GROUP_DRAG_TYPE = 'application/x-phi-tab-group';
 
 /** A vertical extent in the list's coordinates (top included, bottom not). */
 export interface Span {
@@ -203,14 +206,39 @@ function slotInGroup(
 }
 
 /**
+ * The index in `units` a drop at `y` goes before: over the row `over` as slotOver
+ * says; below every row, after the last unit (Mac SidebarTabListViewController
+ * .swift:2093-2114).
+ */
+function unitSlot(
+  { units, targets }: DropLayout,
+  over: DropTarget | undefined,
+  y: number,
+): number | null {
+  if (over) return slotOver(over, y, units.length);
+  return y < Math.max(...targets.map(({ bottom }) => bottom)) ? null : units.length;
+}
+
+/** The slot before the unit `to`, after the last one when there is none. */
+function slotBefore({ units, targets }: DropLayout, to: number): DropSlot | null {
+  const next = units[to];
+  if (next) return { before: next.first, lineY: next.top };
+  const last = units[units.length - 1];
+  if (last) return { before: 0, lineY: last.bottom };
+  // A list without a tab: at the side of the New Tab row the tab will be on.
+  const newTab = targets.find(({ kind }) => kind === 'new-tab-top' || kind === 'new-tab-bottom');
+  if (!newTab) return null;
+  return { before: 0, lineY: newTab.kind === 'new-tab-top' ? newTab.bottom : newTab.top };
+}
+
+/**
  * Where the tab `source` (a split row's first pane) lands with the pointer at
- * `y`, or null where it cannot: over a row as slotOver says, or, when it
- * `joins` groups, as slotInGroup does; below every row, after the last unit
- * (Mac SidebarTabListViewController.swift:2093-2114). A slot that leaves an
- * ungrouped row where it is (just before or after it) is none, so it shows no
- * line; a group's member leaves its group at any slot between two units
- * (SidebarGroupDropResolver.swift:170-201). With `source` null what is dragged
- * is no row of the list (a pinned cell, a bookmark): no slot is its own.
+ * `y`, or null where it cannot: where unitSlot says, or, when it `joins` groups,
+ * as slotInGroup does. A slot that leaves an ungrouped row where it is (just
+ * before or after it) is none, so it shows no line; a group's member leaves its
+ * group at any slot between two units (SidebarGroupDropResolver.swift:170-201).
+ * With `source` null what is dragged is no row of the list (a pinned cell, a
+ * bookmark): no slot is its own.
  */
 export function dropSlot(
   layout: DropLayout,
@@ -223,24 +251,28 @@ export function dropSlot(
   const listed = own !== -1 || targets.some(({ tab }) => tab === source);
   if (source !== null && !listed) return null;
   const from = units[own]?.group === undefined ? own : -1;
-  let to: number;
   const over = targetAt(layout, y);
-  if (over) {
-    const slot = slotOver(over, y, units.length);
-    if (slot === null) return joins ? slotInGroup(layout, over, y, source) : null;
-    to = slot;
-  } else {
-    const lowest = Math.max(...targets.map((target) => target.bottom));
-    if (y < lowest) return null;
-    to = units.length;
-  }
+  const to = unitSlot(layout, over, y);
+  if (to === null) return over && joins ? slotInGroup(layout, over, y, source) : null;
   if (from !== -1 && (to === from || to === from + 1)) return null;
-  const next = units[to];
-  if (next) return { before: next.first, lineY: next.top };
-  const last = units[units.length - 1];
-  if (last) return { before: 0, lineY: last.bottom };
-  // A list without a tab: at the side of the New Tab row the tab will be on.
-  const newTab = targets.find(({ kind }) => kind === 'new-tab-top' || kind === 'new-tab-bottom');
-  if (!newTab) return null;
-  return { before: 0, lineY: newTab.kind === 'new-tab-top' ? newTab.bottom : newTab.top };
+  return slotBefore(layout, to);
+}
+
+/**
+ * Where the tab group `source` lands with the pointer at `y`, or null where it
+ * cannot: between two units or at the end as unitSlot says, or, from the lower half of the last
+ * row drawn of another group (its last member, a collapsed one's header), after
+ * that group. Never inside a group (Mac SidebarTabListViewController.swift:
+ * 1998-2005) and never where it stands (BrowserState.swift:7302-7311).
+ */
+export function groupDropSlot(layout: DropLayout, y: number, source: string): DropSlot | null {
+  const own = layout.units.findIndex(({ group }) => group === source);
+  if (own === -1) return null;
+  const over = targetAt(layout, y);
+  let to = unitSlot(layout, over, y);
+  if (to === null && over && layout.units[over.unit]?.group !== undefined) {
+    const last = layout.targets.findLast(({ unit }) => unit === over.unit);
+    if (over === last && !inUpperHalf(over, y)) to = over.unit + 1;
+  }
+  return to === null || to === own || to === own + 1 ? null : slotBefore(layout, to);
 }

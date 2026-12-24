@@ -107,7 +107,7 @@ export function TabList({
     client.subscribe,
     () => client.getState().new_tabs_at_top === true,
   );
-  const { listRef, lineTop, inGroup, splitAt, over } = useTabDrag(client, tabs?.items);
+  const { listRef, lineTop, inGroup, splitAt, over, folded } = useTabDrag(client, tabs?.items);
   const newTabRow = (
     <button
       type="button"
@@ -166,9 +166,13 @@ export function TabList({
           );
           const group = segment.group;
           if (!group) return rows;
+          // By the group, not its first tab: a dragged header stays the same
+          // element when that tab closes, or its dragend would be lost. A
+          // second run of one id needs a key of its own.
+          const firstRun = listSegments.find((other) => other.group?.id === group.id) === segment;
           return (
             <div
-              key={`group-${String(firstTabId(segment))}`}
+              key={`group-${group.id}${firstRun ? '' : `-${String(firstTabId(segment))}`}`}
               className="tab-group"
               role="group"
               data-first-tab={firstTabId(segment)}
@@ -179,7 +183,7 @@ export function TabList({
                 count={groupCounts.get(group.id) ?? 0}
                 selected={tabs?.overview === group.id}
               />
-              {group.collapsed ? null : rows}
+              {group.collapsed || folded === group.id ? null : rows}
             </div>
           );
         })}

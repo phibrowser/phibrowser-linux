@@ -36,10 +36,11 @@ interface TabGroupHeaderProps {
  * collapsed group opens and an open one does nothing (Mac
  * TabGroupCellView.swift:323-336, Command there); the hover close button
  * closes the group without a question (:5645-5648); a right click asks for the
- * header's menu. The header of the shown group has the selected look (Mac
- * TabGroupHeaderView.swift:163-167). Nothing is drawn by a press: the client answers
- * with the next snapshot. It is no tab row: no role "tab", not the class
- * `tab-row`, but it is reached by the Tab key as the rows are.
+ * header's menu; a drag from anywhere but the chevron and the close button drags
+ * the group (use-tab-drag.ts). The header of the shown group has the selected
+ * look (Mac TabGroupHeaderView.swift:163-167). Nothing is drawn by a press: the
+ * client answers with the next snapshot. It is no tab row: no role "tab", not the
+ * class `tab-row`, but it is reached by the Tab key as the rows are.
  */
 function TabGroupHeaderView({ client, group, count, selected = false }: TabGroupHeaderProps) {
   const title = groupDisplayTitle(group, count);
@@ -56,6 +57,7 @@ function TabGroupHeaderView({ client, group, count, selected = false }: TabGroup
       aria-expanded={!group.collapsed}
       role="button"
       tabIndex={0}
+      draggable
       onMouseDown={(event) => {
         keepPageKeyboard(client, event);
       }}

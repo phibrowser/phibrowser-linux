@@ -1288,6 +1288,111 @@ TEST_F(TabsControllerTest, AMoveBeforeATabThatHasLeftTheGroupDoesNothing) {
   EXPECT_TRUE(backend_.calls.empty());
 }
 
+std::string MoveGroup(const std::string& group, int32_t before) {
+  return R"({"v":1,"type":"group_move","guid":")" + group + R"(","before":)" +
+         std::to_string(before) + "}";
+}
+
+// A tab group dragged by its header (group_move): one move of the whole group
+// (Mac moveNormalTabSlice, BrowserState.swift:7347-7390), whatever it holds.
+TEST_F(TabsControllerTest, AGroupMoveGoesBeforeTheTabTheDropNamed) {
+  const ShellId shell = OpenWithTwoTabs(GroupDrops());
+  const std::string w = std::to_string(kWindow);
+  Send(shell, MoveGroup("g1", 201));
+  Send(shell, MoveGroup("g1", 205));
+  Send(shell, MoveGroup("g1", 208));
+  // It holds a split, which goes with it.
+  Send(shell, MoveGroup("g2", 201));
+  // Before the other group: its first tab.
+  Send(shell, MoveGroup("g2", 202));
+  const std::vector<std::string> expected = {
+      "group_move_before " + w + " g1 201",
+      "group_move_before " + w + " g1 205",
+      "group_move_before " + w + " g1 208",
+      "group_move_before " + w + " g2 201",
+      "group_move_before " + w + " g2 202"};
+  EXPECT_EQ(expected, backend_.calls);
+}
+
+TEST_F(TabsControllerTest, AGroupMoveToTheEndGoesAfterTheLastListedTab) {
+  const std::string w = std::to_string(kWindow);
+  const ShellId shell = OpenWithTwoTabs(GroupDrops());
+  Send(shell, MoveGroup("g1", 0));
+  // The list ends with the other group, whose last tab is a split's last pane.
+  TabsSnapshot group_last = GroupDrops();
+  group_last.items.pop_back();
+  Change(kWindow, group_last, WindowChangeReason::kTabs);
+  Send(shell, MoveGroup("g1", 0));
+  // It ends with a split in no group.
+  TabsSnapshot split_last = group_last;
+  split_last.items[5].group_id = "";
+  split_last.items[6].group_id = "";
+  Change(kWindow, split_last, WindowChangeReason::kTabs);
+  Send(shell, MoveGroup("g1", 0));
+  std::vector<std::string> moves = backend_.calls;
+  std::erase_if(moves, [](const std::string& call) {
+    return !call.starts_with("group_move");
+  });
+  const std::vector<std::string> expected = {
+      "group_move_after " + w + " g1 208", "group_move_after " + w + " g1 207",
+      "group_move_after " + w + " g1 207"};
+  EXPECT_EQ(expected, moves);
+}
+
+// Its own place (Mac BrowserState.swift:7302-7311), a place inside a group, and
+// what is not listed.
+TEST_F(TabsControllerTest, AGroupMoveTheListDoesNotAllowDoesNothing) {
+  const ShellId shell = OpenWithTwoTabs(GroupDrops());
+  Send(shell, MoveGroup("g1", 202));  // Its own tabs.
+  Send(shell, MoveGroup("g1", 203));
+  Send(shell, MoveGroup("g1", 204));  // Right after it: where it stands.
+  Send(shell, MoveGroup("g1", 207));  // Inside the other group.
+  Send(shell, MoveGroup("g2", 203));
+  Send(shell, MoveGroup("g2", 208));
+  Send(shell, MoveGroup("gx", 201));  // No such group.
+  Send(shell, MoveGroup("gx", 0));
+  Send(shell, MoveGroup("g1", 999));  // The anchor is not listed.
+  EXPECT_TRUE(backend_.calls.empty());
+}
+
+TEST_F(TabsControllerTest, AGroupThatIsLastDoesNotMoveToTheEnd) {
+  TabsSnapshot last = GroupDrops();
+  last.items.pop_back();
+  const ShellId shell = OpenWithTwoTabs(last);
+  Send(shell, MoveGroup("g2", 0));
+  EXPECT_TRUE(backend_.calls.empty());
+}
+
+TEST_F(TabsControllerTest, AGroupThatIsTheWholeListDoesNotMove) {
+  TabsSnapshot only = GroupDrops();
+  only.items = {only.items[1], only.items[2]};
+  const ShellId shell = OpenWithTwoTabs(only);
+  Send(shell, MoveGroup("g1", 0));
+  EXPECT_TRUE(backend_.calls.empty());
+}
+
+// The page's list may be older than the client's: a tab it drew alone has
+// joined a group, behind that group's first tab. The framework is never asked
+// for a place in the middle of another group.
+TEST_F(TabsControllerTest, AGroupMoveBeforeATabThatJoinedAGroupDoesNothing) {
+  const ShellId shell = OpenWithTwoTabs(GroupDrops());
+  TabsSnapshot joined = GroupDrops();
+  joined.items[7].group_id = "g2";
+  Change(kWindow, joined, WindowChangeReason::kTabs);
+  backend_.calls.clear();
+  Send(shell, MoveGroup("g1", 208));
+  EXPECT_TRUE(backend_.calls.empty());
+}
+
+// The rows follow the framework's next report, not the drop.
+TEST_F(TabsControllerTest, AGroupMovePostsNothingItself) {
+  const ShellId shell = OpenWithTwoTabs(GroupDrops());
+  const size_t before = host_.posts.size();
+  Send(shell, MoveGroup("g1", 201));
+  EXPECT_EQ(1, backend_.CountCalls("group_move_before "));
+  EXPECT_EQ(before, host_.posts.size());
+}
+
 TEST_F(TabsControllerTest, ActionsWithoutAPresentedInstanceDoNothing) {
   const ShellId shell = Open();
   Send(shell, Action("tab_new"));

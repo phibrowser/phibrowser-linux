@@ -95,6 +95,10 @@ void PinnedBookmarksUi::OnBookmarkAction(phi_framework::ShellId shell,
     OnTabDroppedOnBookmarks(shell, action);
     return;
   }
+  if (action.kind == PageActionKind::kGroupBookmark) {
+    OnGroupDroppedOnBookmarks(shell, action);
+    return;
+  }
   if (action.kind == PageActionKind::kPinBookmark) {
     OnPinDroppedOnBookmarks(shell, action);
     return;
@@ -172,6 +176,26 @@ void PinnedBookmarksUi::OnTabDroppedOnBookmarks(phi_framework::ShellId shell,
       std::ranges::find(normal, action.id, &TabItem::id) != normal.end() &&
       bookmarks_->MoveTabToBookmarks(WhereOf(shell), host_.RawTabs(shell),
                                      action.id, action.parent, *before)) {
+    host_.RefreshAllTabs();
+  }
+}
+
+void PinnedBookmarksUi::OnGroupDroppedOnBookmarks(phi_framework::ShellId shell,
+                                                  const PageAction& action) {
+  const std::vector<TabGroup> groups = host_.Groups(shell);
+  const auto group = std::ranges::find(groups, action.guid, &TabGroup::id);
+  const auto count = std::ranges::count(host_.NormalTabs(shell), action.guid,
+                                        &TabItem::group_id);
+  const std::optional<std::string> before = DropPlace(shell, action);
+  if (group == groups.end() || count == 0 || !before) {
+    return;
+  }
+  const std::string title = group->title.empty()
+                                ? GroupAutoName(*group, static_cast<int>(count))
+                                : group->title;
+  if (bookmarks_->MoveGroupToBookmarks(WhereOf(shell), host_.RawTabs(shell),
+                                       action.guid, title, action.parent,
+                                       *before)) {
     host_.RefreshAllTabs();
   }
 }

@@ -15,6 +15,7 @@ import {
 } from './sidebar-drag';
 import {
   dropSlot,
+  groupDropSlot,
   splitDrop,
   type DropLayout,
   type DropSlot,
@@ -24,6 +25,12 @@ import {
   type Span,
   type SplitDrop,
 } from './tab-drag';
+
+/** A tab group's header, which drags the whole group. */
+const GROUP_HEADER = '.tab-group-header';
+
+/** What of a row takes a press for itself (a group's chevron is no button). */
+const CONTROLS = 'button, .tab-group-chevron';
 
 /** A row the list lets the pointer drag (TabRow and SplitRow draw the attribute). */
 const DRAGGABLE_ROW = '.tab-row[draggable="true"], .split-row[draggable="true"]';
@@ -50,6 +57,16 @@ export function span(element: Element): Span {
 function tabIdOf(row: Element): number {
   const named = row.matches('[data-tab-id]') ? row : row.querySelector('[data-tab-id]');
   return Number(named?.getAttribute('data-tab-id'));
+}
+
+function firstTabOf(group: Element): number {
+  return Number(group.getAttribute('data-first-tab'));
+}
+
+/** The id of the tab group drawn as `group`: that of its first tab. */
+function groupIdOf(group: Element, tabs: readonly Tab[] | undefined): string | undefined {
+  const first = firstTabOf(group);
+  return tabs?.find(({ id }) => id === first)?.group;
 }
 
 /**
@@ -92,10 +109,9 @@ function measure(
         add('group-member', member, index, { tab: tabIdOf(member) });
       }
       const last = members[members.length - 1] ?? head;
-      const first = Number(element.getAttribute('data-first-tab'));
       units.push({
-        first,
-        group: tabs?.find(({ id }) => id === first)?.group,
+        first: firstTabOf(element),
+        group: groupIdOf(element, tabs),
         top: span(head).top,
         bottom: span(last).bottom,
       });
@@ -135,19 +151,21 @@ export function insideList(list: Element, event: MouseEvent): boolean {
 
 /**
  * The list as the source of a tab row's or a split row's drag (Mac
- * SidebarTabListViewController.swift:1748-1756) and as the target of one, of a
- * pinned cell's or of a bookmark row's (HTML5 drag and drop): the ref for the
- * list's element, where to draw the drop line in it (null for none), whether
- * that is a place in a tab group, the row that shows the place of a new pane
- * instead (null for none), and whether the drag is over the list (the New Tab row then sits in the list instead of sticking to its edge:
- * Mac SidebarTabListViewController.swift:6163-6176 calling :5155-5166 removes
- * the floating New Tab cell while a drag is over the list and puts it back when
- * the drag leaves or ends). Only the list's own drop acts, by one `tab_move`,
- * by one `tab_split` on the middle of a row (Mac :2705-2741) or, for a pinned
+ * SidebarTabListViewController.swift:1748-1756) or a tab group's by its header
+ * (:5800-5847) and as the target of one, of a pinned cell's or of a bookmark
+ * row's (HTML5 drag and drop): the ref for the list's element, where to draw the
+ * drop line in it (null for none), whether that is a place in a tab group, the
+ * row that shows the place of a new pane instead (null for none), and whether the
+ * drag is over the list (the New Tab row then sits in the list instead of
+ * sticking to its edge: Mac SidebarTabListViewController.swift:6163-6176 calling
+ * :5155-5166 removes the floating New Tab cell while a drag is over the list and
+ * puts it back when the drag leaves or ends), and the group drawn as its header
+ * alone while it is dragged (null for none; Mac :3702-3740). Only the list's own
+ * drop acts, by one `tab_move`, by one `tab_split` on the middle of a row (Mac
+ * :2705-2741), for a group by one `group_move` (Mac :2813-2831) or, for a pinned
  * cell (Mac :461, :1515-1518), one `pin_unpin`, for a bookmark (Mac :1533-1537)
  * one `bm_to_tabs`: a web page that accepts the drag makes dragend say "move" as
- * well. The list is a region, not
- * a control: listeners, not React props.
+ * well. The list is a region, not a control: listeners, not React props.
  */
 export function useTabDrag(
   client: ClientStore,
@@ -158,6 +176,7 @@ export function useTabDrag(
   readonly inGroup: boolean;
   readonly splitAt: SplitDrop | null;
   readonly over: boolean;
+  readonly folded: string | null;
 } {
   const listRef = useRef<HTMLDivElement>(null);
   /** What a drop does now: the line's slot, or the split a row shows. */
@@ -166,9 +185,13 @@ export function useTabDrag(
   const [inGroup, setInGroup] = useState(false);
   const [splitAt, setSplitAt] = useState<SplitDrop | null>(null);
   const [over, setOver] = useState(false);
+  const [folded, setFolded] = useState<string | null>(null);
+  const foldFrame = useRef(0);
   useEffect(
     () =>
       onSidebarDragEnd(() => {
+        cancelAnimationFrame(foldFrame.current);
+        setFolded(null);
         landing.current = null;
         setLineTop(null);
         setInGroup(false);
@@ -195,15 +218,27 @@ export function useTabDrag(
       );
     };
     // Mac: a press on the row's close button is the button's own
-    // (SideTabView.swift:58, an NSButton, :425), so it starts no drag.
+    // (SideTabView.swift:58, an NSButton, :425), so it starts no drag; nor does
+    // one on a group header's chevron or close button
+    // (TabGroupCellView.swift:255-275).
     const onDown = (event: MouseEvent) => {
-      pressedControl = event.target instanceof Element && event.target.closest('button') !== null;
+      pressedControl = event.target instanceof Element && event.target.closest(CONTROLS) !== null;
     };
     const onStart = (event: DragEvent) => {
       const row = event.target;
-      if (!(row instanceof Element) || !row.matches(DRAGGABLE_ROW)) return;
-      if (pressedControl || !event.dataTransfer) {
+      if (!(row instanceof Element) || !row.matches(`${DRAGGABLE_ROW}, ${GROUP_HEADER}`)) return;
+      const block = row.matches(GROUP_HEADER) ? row.closest('.tab-group') : null;
+      const group = block && groupIdOf(block, client.getState().tabs?.items);
+      if (pressedControl || !event.dataTransfer || (block && !group)) {
         event.preventDefault();
+        return;
+      }
+      if (group) {
+        startSidebarDrag(event.dataTransfer, { kind: 'group', id: group });
+        // After the drag image, the header, was taken.
+        foldFrame.current = requestAnimationFrame(() => {
+          setFolded(group);
+        });
         return;
       }
       const split = row.matches('.split-row');
@@ -230,6 +265,11 @@ export function useTabDrag(
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
       setOver(true);
+      if (dragged.kind === 'group') {
+        const layout = measure(list, dragged.kind, client.getState().tabs?.items);
+        show(groupDropSlot(layout, event.clientY, dragged.id));
+        return;
+      }
       const source = dragged.kind === 'tab' ? dragged.id : null;
       // Of what can be dragged here only a single tab's row joins a group.
       const joins = dragged.kind === 'tab' && !dragged.split;
@@ -269,6 +309,8 @@ export function useTabDrag(
       const { before, group } = landing.current;
       if (dragged.kind === 'tab')
         client.send({ type: 'tab_move', id: dragged.id, before, ...(group && { group }) });
+      else if (dragged.kind === 'group')
+        client.send({ type: 'group_move', guid: dragged.id, before });
       else if (dragged.kind === 'pin')
         client.send({ type: 'pin_unpin', guid: dragged.guid, before });
       else client.send({ type: 'bm_to_tabs', guid: dragged.guid, before });
@@ -296,13 +338,16 @@ export function useTabDrag(
       list.removeEventListener('dragend', onEnd);
     };
   }, [client]);
-  // A tab closed during its drag, or the split of a dragged split row ended:
-  // the drag ends there, no dragend comes from an element that is gone.
+  // A tab closed during its drag, or the split of a dragged split row ended, or
+  // a dragged group is gone: the drag ends there, no dragend comes from an
+  // element that is gone.
   useEffect(() => {
     const dragged = sidebarDrag();
+    if (dragged?.kind === 'group' && !items?.some(({ group }) => group === dragged.id))
+      endSidebarDrag();
     if (dragged?.kind !== 'tab') return;
     const tab = items?.find(({ id }) => id === dragged.id);
     if (!tab || (dragged.split && tab.split === undefined)) endSidebarDrag();
   }, [items]);
-  return { listRef, lineTop, inGroup, splitAt, over };
+  return { listRef, lineTop, inGroup, splitAt, over, folded };
 }

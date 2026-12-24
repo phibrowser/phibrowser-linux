@@ -815,6 +815,19 @@ export interface TabMoveMessage {
   readonly before: number;
   readonly group?: string;
 }
+
+/**
+ * A tab group dropped in the list by its header: the whole group `guid` is to
+ * stand before the tab `before`, an ungrouped one, a split's first pane or
+ * another group's first tab, or last when `before` is 0. The page does not
+ * reorder its rows: the client's next tabs slice does.
+ */
+export interface GroupMoveMessage {
+  readonly type: 'group_move';
+  readonly guid: string;
+  readonly before: number;
+}
+
 /**
  * A tab row dropped on the middle of another row: `id`, a tab in no group and no
  * split, is to stand beside the row's tab `target` in a new split, on its left
@@ -861,6 +874,19 @@ export interface BmPinMessage {
 export interface TabBookmarkMessage {
   readonly type: 'tab_bookmark';
   readonly id: number;
+  readonly parent: string;
+  readonly before_guid: string;
+  readonly first?: true;
+}
+
+/**
+ * A tab group dropped in the bookmark section by its header: the group `guid`,
+ * with no split in it, becomes a closed folder there with one bookmark per tab,
+ * its place as for `tab_bookmark`. No preview, as for a tab.
+ */
+export interface GroupBookmarkMessage {
+  readonly type: 'group_bookmark';
+  readonly guid: string;
   readonly parent: string;
   readonly before_guid: string;
   readonly first?: true;
@@ -1434,9 +1460,11 @@ export type PageMessage =
   | TabSetMutedMessage
   | TabReopenMessage
   | TabMoveMessage
+  | GroupMoveMessage
   | TabSplitMessage
   | TabPinMessage
   | TabBookmarkMessage
+  | GroupBookmarkMessage
   | BmPinMessage
   | NavBackMessage
   | ToggleSidebarMessage

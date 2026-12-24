@@ -400,6 +400,75 @@ describe('a split row dragged over the pinned grid', () => {
   });
 });
 
+/*
+ * The grid takes no tab group (Mac PinnedTabViewController.swift:28, :389); the
+ * zone of an empty one opens for every drag (:488-492, :1003-1022).
+ */
+describe('a tab group dragged over the pinned grid', () => {
+  const GROUP = {
+    tabs: {
+      items: [makeTab(1), makeTab(2, { group: 'g' }), makeTab(3, { group: 'g' })],
+      groups: [{ id: 'g', title: 'Work', color: 'blue' as const, collapsed: false }],
+    },
+  };
+
+  it('opens no slot, moves no cell and pins nothing', () => {
+    const { region, list, grid, line, bridge, send, start, end } = setup('ABCD', GROUP);
+    const header = list.querySelector('.tab-group-header')!;
+    const data = start(header);
+    send('dragOver', list, rowAt(0, 'upper'), data);
+    expect(line()).not.toBeNull();
+    send('dragLeave', list, cellAt(1), data);
+    for (const type of ['dragEnter', 'dragOver'] as const) {
+      expect(send(type, region, cellAt(1), data)).toBe(true);
+    }
+    expect(line()).toBeNull();
+    expect(grid()).toBe('ABCD');
+    expect(send('drop', region, cellAt(1), data)).toBe(true);
+    end(header, data);
+    expect(grid()).toBe('ABCD');
+    expect(animate).not.toHaveBeenCalled();
+    expect(bridge.sent).toEqual([]);
+    expect(sidebarDrag()).toBeNull();
+  });
+
+  it('opens the zone of an empty grid, which takes nothing', () => {
+    const utils = makeClient();
+    const { container } = render(
+      <div className="sidebar">
+        <PinnedGrid client={utils.client} />
+        <div className="tabs">
+          <TabList client={utils.client} />
+        </div>
+      </div>,
+    );
+    utils.emit({ pinned: { items: [] }, ...GROUP });
+    const sidebar = container.querySelector('.sidebar')!;
+    box(sidebar, 0, 0, 240, 800);
+    box(container.querySelector('.tabs')!, 0, 100, 240, 600);
+    const header = container.querySelector('.tab-group-header')!;
+    const data = new Transfer();
+    fireEvent.mouseDown(header, { button: 0 });
+    fireEvent.dragStart(header, { dataTransfer: data });
+    const send = (type: 'dragOver' | 'drop', target: Element) => {
+      const event = createEvent[type](target, { dataTransfer: data });
+      Object.defineProperty(event, 'clientX', { value: 100 });
+      Object.defineProperty(event, 'clientY', { value: 50 });
+      return fireEvent(target, event);
+    };
+    send('dragOver', sidebar);
+    const zone = container.querySelector('.pin-zone')!;
+    expect(zone).not.toBeNull();
+    utils.bridge.sent.length = 0;
+    expect(send('dragOver', zone)).toBe(true);
+    expect(container.querySelector('[data-over]')).toBeNull();
+    send('drop', zone);
+    fireEvent.dragEnd(header, { dataTransfer: data });
+    expect(utils.bridge.sent).toEqual([]);
+    expect(container.querySelector('.pin-zone')).toBeNull();
+  });
+});
+
 describe('a pinned cell dragged over the tab list', () => {
   it('shows the line where a tab row would land and unpins there by one message', () => {
     const { list, cell, line, bridge, send, start } = setup();

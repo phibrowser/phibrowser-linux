@@ -648,6 +648,7 @@ TEST(ProtocolFixturesTest, PageToClientFixturesAreTheOnesTheClientKnows) {
                                    "tab_set_muted",
                                    "tab_move",
                                    "tab_move_group",
+                                   "group_move",
                                    "tab_split",
                                    "tab_pin",
                                    "bm_click",
@@ -657,6 +658,8 @@ TEST(ProtocolFixturesTest, PageToClientFixturesAreTheOnesTheClientKnows) {
                                    "bm_move",
                                    "tab_bookmark",
                                    "tab_bookmark_first",
+                                   "group_bookmark",
+                                   "group_bookmark_first",
                                    "bm_pin",
                                    "bm_to_tabs",
                                    "pin_bookmark",
@@ -789,6 +792,10 @@ TEST(ProtocolFixturesTest, TabActionFixturesAreRead) {
   EXPECT_EQ(101, action.id);
   EXPECT_EQ(103, action.before);
   EXPECT_EQ("", action.group);
+  action = ReadAction("group_move");
+  EXPECT_EQ(PageActionKind::kGroupMove, action.kind);
+  EXPECT_EQ("7D3E", action.guid);
+  EXPECT_EQ(103, action.before);
   action = ReadAction("tab_move_group");
   EXPECT_EQ(PageActionKind::kTabMove, action.kind);
   EXPECT_EQ(101, action.id);
@@ -1203,6 +1210,16 @@ TEST(ProtocolFixturesTest, BookmarkActionFixturesAreRead) {
   EXPECT_EQ(PageActionKind::kTabBookmark, action.kind);
   EXPECT_EQ(101, action.id);
   EXPECT_EQ("F-1", action.parent);
+  EXPECT_EQ("", action.before_guid);
+  EXPECT_TRUE(action.first);
+  action = ReadAction("group_bookmark");
+  EXPECT_EQ(PageActionKind::kGroupBookmark, action.kind);
+  EXPECT_EQ("7D3E", action.guid);
+  EXPECT_EQ("F-1", action.parent);
+  EXPECT_EQ("B-2", action.before_guid);
+  EXPECT_FALSE(action.first);
+  action = ReadAction("group_bookmark_first");
+  EXPECT_EQ(PageActionKind::kGroupBookmark, action.kind);
   EXPECT_EQ("", action.before_guid);
   EXPECT_TRUE(action.first);
   action = ReadAction("bm_pin");

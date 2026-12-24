@@ -2,7 +2,14 @@
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
 import { describe, expect, it } from 'vitest';
-import { dropSlot, splitDrop, type DropLayout, type DropTarget, type DropUnit } from './tab-drag';
+import {
+  dropSlot,
+  groupDropSlot,
+  splitDrop,
+  type DropLayout,
+  type DropTarget,
+  type DropUnit,
+} from './tab-drag';
 
 /*
  * Layouts in the list's coordinates, each box a row's margin box (the 32 px
@@ -264,6 +271,105 @@ describe('where a dragged tab lands', () => {
       targets: [target('tab', 0, 0), target('tab', 1, 50)],
     };
     expect(dropSlot(holed, 40, 102)).toBeNull();
+  });
+});
+
+/*
+ * MIXED while G is dragged, drawn as its header alone: A, S (102, 107), G
+ * (103), C (105), the collapsed H (106).
+ */
+const FOLDED: DropLayout = {
+  units: [
+    unit(101, 0),
+    unit(102, 36),
+    group('g', 103, 72, 108),
+    unit(105, 108),
+    group('h', 106, 144, 180),
+  ],
+  targets: [
+    target('tab', 0, 0),
+    target('split', 1, 36),
+    target('group-header', 2, 72),
+    target('tab', 3, 108),
+    target('group-header', 4, 144),
+    target('new-tab-bottom', -1, 180),
+  ],
+};
+
+/* The group G (103) first, as its header alone, then A (101) and B (102). */
+const FIRST: DropLayout = {
+  units: [group('g', 103, 0, 36), unit(101, 36), unit(102, 72)],
+  targets: [target('group-header', 0, 0), target('tab', 1, 36), target('tab', 2, 72)],
+};
+
+/* The New Tab row, A (101), the collapsed H (106). */
+const NEW_TAB_TOP: DropLayout = {
+  units: [unit(101, 36), group('h', 106, 72, 108)],
+  targets: [target('new-tab-top', -1, 0), target('tab', 0, 36), target('group-header', 1, 72)],
+};
+
+/*
+ * Mac moves a whole group between two rows of the list's top level
+ * (SidebarTabListViewController.swift:1946-2008) and refuses its own place
+ * (BrowserState.swift:7302-7311) and another group's rows (:1998-2005).
+ */
+describe('where a dragged tab group lands', () => {
+  it.each([
+    ['a tab row, upper half', FOLDED, 10, 'g', { before: 101, lineY: 0 }],
+    ['a tab row, lower half', FOLDED, 30, 'g', { before: 102, lineY: 36 }],
+    ['the middle of a tab row: no split', FOLDED, 16, 'g', { before: 101, lineY: 0 }],
+    ['a split row, upper half', FOLDED, 40, 'g', { before: 102, lineY: 36 }],
+    ['a split row, lower half', MIXED, 60, 'h', { before: 103, lineY: 72 }],
+    ['the row after it, lower half', FOLDED, 130, 'g', { before: 106, lineY: 144 }],
+    ["a collapsed group's header, upper half", FOLDED, 150, 'g', { before: 106, lineY: 144 }],
+    ["a collapsed group's header, lower half", FOLDED, 170, 'g', { before: 0, lineY: 180 }],
+    ["an open group's header, upper half", MIXED, 80, 'h', { before: 103, lineY: 72 }],
+    ['the New Tab row at the bottom', FOLDED, 190, 'g', { before: 0, lineY: 180 }],
+    ['the blank area', FOLDED, 400, 'g', { before: 0, lineY: 180 }],
+    ['the last group to the top', FOLDED, 10, 'h', { before: 101, lineY: 0 }],
+    ['the first group to the end', FIRST, 130, 'g', { before: 0, lineY: 108 }],
+    ['the New Tab row at the top', NEW_TAB_TOP, 10, 'h', { before: 101, lineY: 36 }],
+  ])('%s', (_name, layout, y, source, slot) => {
+    expect(groupDropSlot(layout, y, source)).toEqual(slot);
+  });
+
+  it.each([
+    ['its own header, upper half', FOLDED, 80, 'g'],
+    ['its own header, lower half', FOLDED, 100, 'g'],
+    ['the lower half of the row before it', FOLDED, 60, 'g'],
+    ['the upper half of the row after it', FOLDED, 112, 'g'],
+    ['its own rows, before they are gone', MIXED, 130, 'g'],
+    ["an open group's header, lower half", MIXED, 100, 'h'],
+    ["an open group's first row, upper half", MIXED, 115, 'h'],
+    ["an open group's first row, lower half", MIXED, 135, 'h'],
+    ["an open group's last row, upper half", MIXED, 150, 'h'],
+    ['the lower half of the row before it, itself last', MIXED, 210, 'h'],
+    ['the blank area, itself last', FOLDED, 400, 'h'],
+    ['its own header, itself first', FIRST, 10, 'g'],
+    ['the upper half of the row after it, itself first', FIRST, 40, 'g'],
+    ['the bookmark section', TOP, 50, 'g'],
+    ['a group that is not in the list', FOLDED, 10, 'x'],
+  ])('nowhere over %s', (_name, layout, y, source) => {
+    expect(groupDropSlot(layout, y, source)).toBeNull();
+  });
+
+  it("goes after an open group from its last row's lower half", () => {
+    const layout: DropLayout = {
+      units: [...MIXED.units, unit(108, 252)],
+      targets: [...MIXED.targets, target('tab', 5, 252)],
+    };
+    expect(groupDropSlot(layout, 170, 'h')).toEqual({ before: 105, lineY: 180 });
+    // Where it stands: right after that group.
+    const next: DropLayout = {
+      units: [group('g', 103, 0, 108), group('h', 106, 108, 144)],
+      targets: [
+        target('group-header', 0, 0),
+        member(103, 0, 36),
+        member(104, 0, 72),
+        target('group-header', 1, 108),
+      ],
+    };
+    expect(groupDropSlot(next, 100, 'h')).toBeNull();
   });
 });
 

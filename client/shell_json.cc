@@ -2059,9 +2059,11 @@ bool IsUserAct(PageActionKind kind) {
     case PageActionKind::kFeedbackButton:
     case PageActionKind::kTabRemoveFromSplit:
     case PageActionKind::kTabMove:
+    case PageActionKind::kGroupMove:
     case PageActionKind::kTabSplit:
     case PageActionKind::kTabPin:
     case PageActionKind::kTabBookmark:
+    case PageActionKind::kGroupBookmark:
     case PageActionKind::kSpaceMove:
     case PageActionKind::kExtensionMove:
       return true;
@@ -2143,6 +2145,10 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
       {"group_close", PageActionKind::kGroupClose, false, false, false, false,
        false, false, false, false, true},
       {"group_overview", PageActionKind::kGroupOverview, false, false, false,
+       false, false, false, false, false, true},
+      {"group_move", PageActionKind::kGroupMove, false, false, false, false,
+       false, false, false, false, true},
+      {"group_bookmark", PageActionKind::kGroupBookmark, false, false, false,
        false, false, false, false, false, true},
       {"area_menu", PageActionKind::kAreaMenu, false, false, false, false,
        false, true},
@@ -2240,6 +2246,7 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
   // bookmark row.
   const auto needs_before = [](PageActionKind kind) {
     return kind == PageActionKind::kTabMove ||
+           kind == PageActionKind::kGroupMove ||
            kind == PageActionKind::kPinUnpin ||
            kind == PageActionKind::kBmToTabs;
   };
@@ -2248,17 +2255,20 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
            kind == PageActionKind::kTabPin || kind == PageActionKind::kBmMove ||
            kind == PageActionKind::kBmPin ||
            kind == PageActionKind::kTabBookmark ||
+           kind == PageActionKind::kGroupBookmark ||
            kind == PageActionKind::kPinBookmark;
   };
   // Of these, the kinds whose place is in a bookmark folder.
   const auto needs_parent = [](PageActionKind kind) {
     return kind == PageActionKind::kBmMove ||
            kind == PageActionKind::kTabBookmark ||
+           kind == PageActionKind::kGroupBookmark ||
            kind == PageActionKind::kPinBookmark;
   };
   // Of these, the kinds that may name the folder's first place instead.
   const auto takes_first = [](PageActionKind kind) {
     return kind == PageActionKind::kTabBookmark ||
+           kind == PageActionKind::kGroupBookmark ||
            kind == PageActionKind::kPinBookmark;
   };
   TopLevel top;

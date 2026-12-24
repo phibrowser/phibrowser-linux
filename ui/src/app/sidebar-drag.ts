@@ -12,11 +12,13 @@
 
 import { BOOKMARK_DRAG_TYPE } from './bookmark-drag';
 import { PIN_DRAG_TYPE } from './pin-drag';
-import { TAB_DRAG_TYPE } from './tab-drag';
+import { GROUP_DRAG_TYPE, TAB_DRAG_TYPE } from './tab-drag';
 
 export type SidebarDrag =
   /** `split`: a split row, all its panes, named by its first one. */
   | { readonly kind: 'tab'; readonly id: number; readonly split?: boolean }
+  /** A tab group with all its tabs. */
+  | { readonly kind: 'group'; readonly id: string }
   | { readonly kind: 'pin'; readonly guid: string }
   | { readonly kind: 'bookmark'; readonly guid: string };
 
@@ -25,7 +27,12 @@ export type DropSurface = 'grid' | 'list' | 'bookmarks' | undefined;
 
 type EndListener = (drag: SidebarDrag, by: DropSurface) => void;
 
-const MARKERS = { tab: TAB_DRAG_TYPE, pin: PIN_DRAG_TYPE, bookmark: BOOKMARK_DRAG_TYPE } as const;
+const MARKERS = {
+  tab: TAB_DRAG_TYPE,
+  group: GROUP_DRAG_TYPE,
+  pin: PIN_DRAG_TYPE,
+  bookmark: BOOKMARK_DRAG_TYPE,
+} as const;
 
 let current: SidebarDrag | null = null;
 const listeners = new Set<EndListener>();

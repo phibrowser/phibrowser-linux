@@ -2344,6 +2344,152 @@ TEST(BookmarkActionsTest, ADroppedTabWhoseBookmarkFailsLeavesNoBookmark) {
   }
 }
 
+// A tab group dropped in the section by its header (Mac
+// convertGroupToBookmarks, BrowserState.swift:9213-9335).
+struct GroupDrop : TabDrop {
+  static std::vector<TabItem> Tabs() {
+    std::vector<TabItem> tabs = {
+        Tab(11, "https://t/", "", true, "T"),
+        Tab(21, "https://m/", "", false, "M"),
+        Tab(22, " https://n/ ", "", false, "N"),
+        Tab(31, "https://o/"),
+        Tab(32, " "),
+        Tab(41, "https://p/"),
+        Tab(42, "https://q/"),
+        Tab(51, "https://c/", "C"),
+    };
+    tabs[1].group_id = tabs[2].group_id = "g";
+    tabs[3].group_id = tabs[4].group_id = "blank";
+    tabs[5].group_id = tabs[6].group_id = "split";
+    tabs[6].split_id = "s";
+    tabs[7].group_id = "marked";
+    return tabs;
+  }
+  bool Drop(const char* group, const char* parent, const char* before) {
+    return actions.MoveGroupToBookmarks(At(), Tabs(), group, "Work", parent,
+                                        before);
+  }
+};
+
+TEST(BookmarkActionsTest, ADroppedGroupBecomesAFolderOfItsTabsAtItsPlace) {
+  struct Case {
+    const char* parent;
+    const char* before;
+    const char* move;  // The store's last write, "" for none.
+    Lines rows;
+  };
+  const Case cases[] = {
+      {"", "", "", {"One", "Two", "C", "F1"}},
+      {"", "Two", "move F1 [] before Two", {"One", "F1", "Two", "C"}},
+      {"One", "A", "move F1 [One] before A", {"F1", "A", "B"}},
+      {"Two", "", "", {"F1"}},
+  };
+  for (const Case& drop : cases) {
+    SCOPED_TRACE(std::string("into [") + drop.parent + "] before [" +
+                 drop.before + "]");
+    GroupDrop f;
+    f.backend.favicons[22] = SolidFavicon(2, 2, 1);
+    EXPECT_TRUE(f.Drop("g", drop.parent, drop.before));
+    Lines writes = {std::string("folder S [") + drop.parent + "] Work",
+                    "create S [F1] https://m/ | M",
+                    "create S [F1] https://n/ | N +icon"};
+    if (*drop.move) {
+      writes.emplace_back(drop.move);
+    }
+    EXPECT_EQ(f.store.calls, writes);
+    EXPECT_EQ(f.In(drop.parent), drop.rows);
+    EXPECT_EQ(f.In("F1"), (Lines{"B2", "B3"}));
+    // The group goes before the first mark. No tab is closed, selected, moved
+    // or loaded, and no folder is opened.
+    EXPECT_EQ(f.backend.calls,
+              (Lines{"favicon 7 21", "favicon 7 22", "group_ungroup 7 g",
+                     "tag 7 21 B2", "tag 7 22 B3"}));
+    EXPECT_TRUE(f.store.expanded.empty());
+    EXPECT_TRUE(f.problems.empty());
+  }
+}
+
+TEST(BookmarkActionsTest, AGroupThatCannotBeAFolderIsLeftAsItIs) {
+  struct Case {
+    const char* what;
+    const char* group;
+    const char* parent;
+    const char* before;
+  };
+  const Case cases[] = {
+      {"no such group", "nope", "", ""},
+      {"the ungrouped tabs", "", "", ""},
+      {"a member without an address", "blank", "", ""},
+      {"a split in it", "split", "", ""},
+      {"a record's own tab in it", "marked", "", ""},
+      {"an unknown folder", "g", "nope", ""},
+      {"a bookmark as the folder", "g", "C", ""},
+      {"before a row of another folder", "g", "", "A"},
+  };
+  for (const Case& drop : cases) {
+    SCOPED_TRACE(drop.what);
+    GroupDrop f;
+    EXPECT_FALSE(f.Drop(drop.group, drop.parent, drop.before));
+    EXPECT_TRUE(f.store.calls.empty());
+    EXPECT_TRUE(f.backend.calls.empty());
+  }
+  GroupDrop closed;
+  closed.store.usable = false;
+  EXPECT_FALSE(closed.Drop("g", "", ""));
+  EXPECT_TRUE(closed.store.calls.empty());
+}
+
+TEST(BookmarkActionsTest, ADroppedGroupThatIsRefusedLeavesNoFolderAndNoMark) {
+  const auto check = [](GroupDrop& f, const Lines& calls) {
+    const std::vector<BookmarkNode> before = f.store.Tree("S");
+    EXPECT_FALSE(f.Drop("g", "One", "B"));
+    EXPECT_EQ(f.store.Tree("S"), before);
+    Lines strip = f.backend.calls;
+    std::erase_if(strip, [](const std::string& call) {
+      return call.starts_with("favicon ");
+    });
+    EXPECT_EQ(strip, calls);
+    ASSERT_EQ(f.problems.size(), 1u);
+    EXPECT_EQ(f.problems[0].find("https"), std::string::npos);
+    EXPECT_EQ(f.problems[0].find("Work"), std::string::npos);
+  };
+  {
+    SCOPED_TRACE("the folder is refused");
+    GroupDrop f;
+    f.store.succeed = false;
+    check(f, {});
+  }
+  {
+    SCOPED_TRACE("the second bookmark is refused");
+    GroupDrop f;
+    f.backend.on_call = [&f](const std::string& call) {
+      f.store.fail_bookmarks = call == "favicon 7 22";
+    };
+    check(f, {});
+  }
+  {
+    SCOPED_TRACE("its place is refused");
+    GroupDrop f;
+    f.store.fail_move = true;
+    check(f, {});
+  }
+  {
+    SCOPED_TRACE("the group cannot be dissolved");
+    GroupDrop f;
+    f.backend.actions_succeed = false;
+    check(f, {"group_ungroup 7 g"});
+  }
+  {
+    // The group stays dissolved.
+    SCOPED_TRACE("the second mark is refused");
+    GroupDrop f;
+    f.backend.on_call = [&f](const std::string& call) {
+      f.backend.actions_succeed = !call.starts_with("tag 7 22 ");
+    };
+    check(f, {"group_ungroup 7 g", "tag 7 21 B2", "tag 7 22 B3", "tag 7 21 "});
+  }
+}
+
 // A row dropped in the tab list (Mac moveBookmarkOut(_:toNormalTabs:),
 // BrowserState.swift:9575-9626).
 struct ToTabs : Fixture {

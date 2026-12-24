@@ -400,6 +400,33 @@ TEST_F(IncognitoWindowTest, ATabDroppedOnBookmarksFromItDoesNothing) {
   EXPECT_EQ(tabs_.CountCalls("tag "), 0);
 }
 
+// Nor a tab group a folder (Mac SidebarTabListViewController.swift:1913-1917,
+// :2745-2748).
+TEST_F(IncognitoWindowTest, ATabGroupDroppedOnBookmarksFromItDoesNothing) {
+  BookmarkNode mark;
+  mark.guid = "a";
+  mark.url = "https://a/";
+  source_.bookmarks.Tree("default-space") = {mark};
+  Start();
+  TabsSnapshot& strip = tabs_.windows[300];
+  TabItem member;
+  member.id = 1;
+  member.url = "https://m/";
+  member.group_id = "g1";
+  strip.items = {member};
+  TabGroup group;
+  group.id = "g1";
+  strip.groups = {group};
+  const ShellId incognito = Incognito(300);
+  const size_t calls = source_.bookmarks.calls.size();
+  Page(
+      incognito,
+      R"({"v":1,"type":"group_bookmark","guid":"g1","parent":"","before_guid":"a"})");
+  EXPECT_EQ(source_.bookmarks.calls.size(), calls);
+  EXPECT_EQ(tabs_.CountCalls("group_ungroup"), 0);
+  EXPECT_EQ(tabs_.CountCalls("tag "), 0);
+}
+
 // Nor does a pinned record (Mac SidebarTabListViewController.swift:1911-1917):
 // it has no cells.
 TEST_F(IncognitoWindowTest, APinnedTabDroppedOnBookmarksFromItDoesNothing) {

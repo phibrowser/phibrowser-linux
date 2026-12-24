@@ -516,6 +516,51 @@ describe.each([
     expect(sidebarDrag()).toBeNull();
   });
 
+  /*
+   * A tab group by its header (Mac convertGroupToBookmarks,
+   * BrowserState.swift:9213-9335). For now none that holds a split, which Mac
+   * makes one bookmark of (:9252-9265).
+   */
+  describe.each([
+    ['without a split', false],
+    ['with a split in it', true],
+  ])('a tab group %s', (_kind, split) => {
+    it.each([
+      ['between two rows', 'A', 160, { parent: '', before_guid: 'F' }],
+      ['before a row of an open folder', 'F1', 212, { parent: 'F', before_guid: 'F1' }],
+      ['first in a closed folder', 'C', 293, { parent: 'C', before_guid: '', first: true }],
+      ['at the end of the top level', 'D', 345, { parent: '', before_guid: '' }],
+    ])('is dropped as one folder, or not at all: %s', (_what, over, y, place) => {
+      const { bridge, emit, layout, list, row, line, targets } = setup(ROWS, together);
+      const pane = split ? { group: 'g', split: 's' } : { group: 'g' };
+      emit({
+        tabs: {
+          items: [makeTab(1), makeTab(2, pane), makeTab(3, pane), makeTab(4, { group: 'g' })],
+          groups: [{ id: 'g', title: 'Work', color: 'blue', collapsed: false }],
+          splits: split ? [{ id: 's', layout: 'vertical', tabs: [2, 3] }] : [],
+        },
+      });
+      layout();
+      const header = list.querySelector('.tab-group-header')!;
+      const { data, started } = start(header);
+      expect(started).toBe(true);
+      for (const type of ['dragEnter', 'dragOver'] as const) {
+        expect(drag(type, row(over), y, data)).toBe(false);
+        const into = over === 'C';
+        expect([line() !== null, targets()]).toEqual(
+          split ? [false, []] : [!into, into ? ['C'] : []],
+        );
+        expect(listLine(list)).toBeNull();
+      }
+      bridge.sent.length = 0;
+      drag('drop', row(over), y, data);
+      fireEvent.dragEnd(header, { dataTransfer: data });
+      expect(bridge.sent).toEqual(split ? [] : [{ type: 'group_bookmark', guid: 'g', ...place }]);
+      expect([line(), targets()]).toEqual([null, []]);
+      expect(sidebarDrag()).toBeNull();
+    });
+  });
+
   it('drops at the end of the top level on the upper half of the divider only', () => {
     const { bridge, list, tab, line } = setup(ROWS, together);
     const divider = list.querySelector('.bm-divider')!;

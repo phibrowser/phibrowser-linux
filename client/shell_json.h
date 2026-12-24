@@ -257,6 +257,8 @@ enum class PageActionKind {
   // id, before, group (optional): a tab row or a split row dragged to another
   // place in the list, a tab row also into a tab group.
   kTabMove,
+  // guid, before: a tab group's header dragged to another place in the list.
+  kGroupMove,
   // id, target, slot: a tab row dropped on the middle of another tab's row or
   // of a split row, to stand beside it in a split.
   kTabSplit,
@@ -264,6 +266,9 @@ enum class PageActionKind {
   kTabPin,
   // id, parent, before_guid, first: a tab row dropped in the bookmark section.
   kTabBookmark,
+  // guid, parent, before_guid, first: a tab group dragged by its header and
+  // dropped in the bookmark section.
+  kGroupBookmark,
   // space_id, before_space_id: a Space dragged to another place in the strip.
   kSpaceMove,
   // extension, target, after: a pinned extension's icon dragged to another
@@ -276,8 +281,9 @@ struct PageAction {
   int32_t id = 0;      // kTabSelect, kTabClose, kTabSetMuted, kTabMove,
                        // kTabSplit, kTabPin, kTabBookmark.
   bool muted = false;  // kTabSetMuted.
-  // kTabMove, kPinUnpin, kBmToTabs: the tab that `id`, or what `guid`'s cell or
-  // bookmark becomes, is to stand before, 0 for after the last tab of the list.
+  // kTabMove, kGroupMove, kPinUnpin, kBmToTabs: the tab that `id`, the group
+  // `guid`, or what `guid`'s cell or bookmark becomes, is to stand before, 0
+  // for after the last tab of the list.
   int32_t before = 0;
   // kTabMove: the tab group the tab is to stand in, `before` a member of it, or
   // 0 for after its last one; "" for a place outside every group.
@@ -288,14 +294,14 @@ struct PageAction {
   int32_t slot = 0;
   // kPinMove, kTabPin, kBmPin: the record whose cell `guid`'s, or the new one,
   // is to stand before, "" for after the last cell. kBmMove, kTabBookmark,
-  // kPinBookmark: the row of `parent` that `guid`, or the new bookmark, is to
-  // stand before, "" for after its last one.
+  // kGroupBookmark, kPinBookmark: the row of `parent` that `guid`, or the new
+  // bookmark or folder, is to stand before, "" for after its last one.
   std::string before_guid;
-  // kBmMove, kTabBookmark, kPinBookmark: the folder `guid`, or the new
-  // bookmark, goes into, "" for the top level.
+  // kBmMove, kTabBookmark, kGroupBookmark, kPinBookmark: the folder `guid`, or
+  // the new bookmark or folder, goes into, "" for the top level.
   std::string parent;
-  // kTabBookmark, kPinBookmark: before every row of `parent` (`before_guid` is
-  // then "").
+  // kTabBookmark, kGroupBookmark, kPinBookmark: before every row of `parent`
+  // (`before_guid` is then "").
   bool first = false;
   // kTabDoubleClick: the modifier keys held (all four are always sent).
   bool ctrl = false;

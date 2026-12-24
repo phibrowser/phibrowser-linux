@@ -43,13 +43,14 @@ function measure(section: Element): BookmarkLayout {
 
 /**
  * The bookmark section as the source and the target of a bookmark row's drag and
- * as the target of a tab row's and of a pinned cell's that isBookmarkable lets in
- * (HTML5 drag and drop); `rows` are the rows drawn, undefined for no section or a
- * folded one. Returns the ref for the section's element, where to draw the drop
- * line in it (null for none) with the level it is indented to, and the closed
- * folder the drop would go into. Only the section's own drop acts, by one
- * `bm_move`, `tab_bookmark` or `pin_bookmark`; the rows change with the client's
- * next slice. No folder opens while the pointer rests on it (Mac
+ * as the target of a tab row's, a tab group's and a pinned cell's that
+ * isBookmarkable lets in (HTML5 drag and drop); `rows` are the rows drawn,
+ * undefined for no section or a folded one. Returns the ref for the section's
+ * element, where to draw the drop line in it (null for none) with the level it is
+ * indented to, and the closed folder the drop would go into. Only the section's
+ * own drop acts, by one `bm_move`, `tab_bookmark`, `group_bookmark` or
+ * `pin_bookmark`; the rows change with the client's next slice. No folder opens
+ * while the pointer rests on it (Mac
  * SidebarTabListViewController.swift:4292-4301).
  */
 export function useBookmarkDrag(
@@ -109,12 +110,16 @@ export function useBookmarkDrag(
       const guid = row.getAttribute('data-guid') ?? '';
       startSidebarDrag(event.dataTransfer, { kind: 'bookmark', guid });
     };
-    // For now no split row (Mac makes one bookmark of the split,
-    // BookmarkSectionController.swift:172-184).
-    const takes = (dragged: SidebarDrag) =>
-      dragged.kind === 'pin'
-        ? isBookmarkable(client.getState().pinned?.items, dragged.guid)
-        : dragged.kind !== 'tab' || !dragged.split;
+    // For now no split row and no tab group that holds a split (Mac makes one
+    // bookmark of the split, BookmarkSectionController.swift:172-184,
+    // BrowserState.swift:9252-9265).
+    const takes = (dragged: SidebarDrag) => {
+      const { pinned, tabs } = client.getState();
+      if (dragged.kind === 'pin') return isBookmarkable(pinned?.items, dragged.guid);
+      if (dragged.kind === 'group')
+        return !tabs?.items.some(({ group, split }) => group === dragged.id && split !== undefined);
+      return dragged.kind !== 'tab' || !dragged.split;
+    };
     const onOver = (event: DragEvent) => {
       const dragged = dragOf(event);
       if (!dragged || !event.dataTransfer) return;
@@ -147,14 +152,16 @@ export function useBookmarkDrag(
       }
       const { kind, parent, before } = slot.current;
       const place = { parent, before_guid: before };
-      // Mac: a tab or a pinned tab dropped on a closed folder is its first row,
-      // where a bookmark is its last (BookmarkSectionController.swift:183,
+      // Mac: a tab, a tab group or a pinned tab dropped on a closed folder is its
+      // first row, a bookmark its last (BookmarkSectionController.swift:183,
       // SidebarTabListViewController.swift:2884-2886, BookmarkModel.swift:909-918).
       const first = kind === 'into' && ({ first: true } as const);
       if (dragged.kind === 'bookmark') {
         client.send({ type: 'bm_move', guid: dragged.guid, ...place });
       } else if (dragged.kind === 'tab') {
         client.send({ type: 'tab_bookmark', id: dragged.id, ...place, ...first });
+      } else if (dragged.kind === 'group') {
+        client.send({ type: 'group_bookmark', guid: dragged.id, ...place, ...first });
       } else {
         client.send({ type: 'pin_bookmark', guid: dragged.guid, ...place, ...first });
       }

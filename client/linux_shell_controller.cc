@@ -8882,6 +8882,7 @@ bool IsPinOrBookmarkRequest(PageActionKind kind) {
     case PageActionKind::kBmPin:
     case PageActionKind::kBmToTabs:
     case PageActionKind::kTabBookmark:
+    case PageActionKind::kGroupBookmark:
       return true;
     default:
       return false;
@@ -8985,6 +8986,38 @@ void MoveTabIntoGroup(TabBackend* backend,
   const std::string& split = members[to]->split_id;
   if (split.empty() || to == 0 || members[to - 1]->split_id != split) {
     backend->MoveTabBeforeInGroup(window, tab, before, group);
+  }
+}
+
+// A tab group dragged by its header (group_move): the whole group goes before
+// `before`, or, when `before` is 0, after the last listed tab (Mac
+// moveNormalTabSlice, BrowserState.swift:7347-7390). It stays the same group.
+// Nothing for a place it stands at already (:7302-7311) or one inside a group.
+// `items` is the list as the page has it, without the tabs of the pinned grid
+// and the bookmark section.
+void MoveDraggedGroup(TabBackend* backend,
+                      int64_t window,
+                      const std::vector<TabItem>& items,
+                      const std::string& group,
+                      int32_t before) {
+  const auto first = std::ranges::find(items, group, &TabItem::group_id);
+  if (group.empty() || first == items.end()) {
+    return;
+  }
+  if (before == 0) {
+    if (items.back().group_id != group) {
+      backend->MoveTabGroupAfter(window, group, items.back().id);
+    }
+    return;
+  }
+  const auto next = std::ranges::find_if(
+      first, items.end(),
+      [&group](const TabItem& item) { return item.group_id != group; });
+  const bool stands_there = next != items.end() && next->id == before;
+  const auto at = std::ranges::find(items, before, &TabItem::id);
+  if (!stands_there && TakesDropBefore(items, before) &&
+      at->group_id != group) {
+    backend->MoveTabGroupBefore(window, group, before);
   }
 }
 
@@ -9095,6 +9128,7 @@ void LinuxShellController::HandleAction(phi_framework::ShellId shell,
     case PageActionKind::kBmMove:
     case PageActionKind::kBmToTabs:
     case PageActionKind::kTabBookmark:
+    case PageActionKind::kGroupBookmark:
     case PageActionKind::kPinBookmark:
       if (action.kind == PageActionKind::kBmClick) {
         // Mac BrowserState+Bookmark.swift:234 (openBookmark).
@@ -9308,6 +9342,10 @@ void LinuxShellController::HandleAction(phi_framework::ShellId shell,
                          action.id, action.before, action.group);
       }
       break;
+    case PageActionKind::kGroupMove:
+      MoveDraggedGroup(tab_backend_, instance, window->state.tabs, action.guid,
+                       action.before);
+      break;
     case PageActionKind::kTabSplit:
       SplitByDrop(instance, action.id, action.target_tab, action.slot);
       break;
@@ -9346,6 +9384,7 @@ void LinuxShellController::HandleAction(phi_framework::ShellId shell,
     case PageActionKind::kPinBookmark:
     case PageActionKind::kTabPin:
     case PageActionKind::kTabBookmark:
+    case PageActionKind::kGroupBookmark:
     case PageActionKind::kPinIconPicker:
     case PageActionKind::kBmClick:
     case PageActionKind::kBmRootToggle:

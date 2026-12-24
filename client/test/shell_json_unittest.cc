@@ -959,6 +959,7 @@ TEST(ShellJsonTest, SaysWhichPageActionsAreTheUsersAct) {
       PageActionKind::kFeedbackButton,
       PageActionKind::kTabRemoveFromSplit,
       PageActionKind::kTabMove,
+      PageActionKind::kGroupMove,
       PageActionKind::kTabSplit,
       PageActionKind::kTabPin,
       PageActionKind::kTabBookmark,
@@ -1153,6 +1154,27 @@ TEST_F(PageActionTest, TabMoveIsRefusedWithAGroupThatIsNoName) {
       R"({"v":1,"type":"tab_move","id":101,"before":102,"group":null})");
 }
 
+// A drag of a tab group's header in the list: the group and the tab it is to
+// stand before, 0 for after the last one.
+TEST_F(PageActionTest, GroupMoveCarriesTheGroupAndTheTabItGoesBefore) {
+  ASSERT_TRUE(Parse(R"({"v":1,"type":"group_move","guid":"g1","before":102})"));
+  EXPECT_EQ(PageActionKind::kGroupMove, action_.kind);
+  EXPECT_EQ("g1", action_.guid);
+  EXPECT_EQ(102, action_.before);
+  ASSERT_TRUE(Parse(R"({"v":1,"type":"group_move","guid":"g1","before":0})"));
+  EXPECT_EQ(0, action_.before);
+}
+
+TEST_F(PageActionTest, GroupMoveNeedsTheGroupAndAPlace) {
+  for (const char* members :
+       {R"("guid":"g1")", R"("before":102)", R"("guid":"","before":102)",
+        R"("guid":5,"before":102)", R"("guid":"g1","before":-1)",
+        R"("guid":"g1","before":"102")", R"("guid":"g1","before":null)"}) {
+    ExpectRejected(std::string(R"({"v":1,"type":"group_move",)") + members +
+                   "}");
+  }
+}
+
 // A tab row dropped on the middle of another row: the tab, the row's tab and
 // the place among the panes.
 TEST_F(PageActionTest, TabSplitCarriesTheTabItsTargetAndTheSlot) {
@@ -1337,6 +1359,35 @@ TEST_F(PageActionTest, TabBookmarkNeedsTheTabAndOnePlace) {
         // Two places.
         R"("id":101,"parent":"F-1","before_guid":"B-2","first":true)"}) {
     ExpectRejected(std::string(R"({"v":1,"type":"tab_bookmark",)") + members +
+                   "}");
+  }
+}
+
+// A tab group dropped in the bookmark section: its place as for tab_bookmark.
+TEST_F(PageActionTest, GroupBookmarkCarriesTheGroupAndItsPlace) {
+  ASSERT_TRUE(Parse(
+      R"({"v":1,"type":"group_bookmark","guid":"g1","parent":"F-1","before_guid":"B-2"})"));
+  EXPECT_EQ(PageActionKind::kGroupBookmark, action_.kind);
+  EXPECT_EQ("g1", action_.guid);
+  EXPECT_EQ("F-1", action_.parent);
+  EXPECT_EQ("B-2", action_.before_guid);
+  EXPECT_FALSE(action_.first);
+  ASSERT_TRUE(Parse(
+      R"({"v":1,"type":"group_bookmark","guid":"g1","parent":"F-1","before_guid":"","first":true})"));
+  EXPECT_TRUE(action_.first);
+}
+
+TEST_F(PageActionTest, GroupBookmarkNeedsTheGroupAndOnePlace) {
+  for (const char* members :
+       {R"("parent":"F-1","before_guid":"B-2")",
+        R"("guid":"","parent":"F-1","before_guid":"B-2")",
+        R"("guid":"g1","before_guid":"B-2")",
+        R"("guid":"g1","parent":3,"before_guid":"B-2")",
+        R"("guid":"g1","parent":"F-1")",
+        R"("guid":"g1","parent":"F-1","first":true)",
+        // Two places.
+        R"("guid":"g1","parent":"F-1","before_guid":"B-2","first":true)"}) {
+    ExpectRejected(std::string(R"({"v":1,"type":"group_bookmark",)") + members +
                    "}");
   }
 }

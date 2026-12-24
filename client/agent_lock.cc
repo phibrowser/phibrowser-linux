@@ -199,6 +199,7 @@ bool AgentLockAllowsPageAction(const PageAction& action,
     case PageActionKind::kPinBookmark:
     case PageActionKind::kTabPin:
     case PageActionKind::kTabBookmark:
+    case PageActionKind::kGroupBookmark:
     case PageActionKind::kBmClick:
     case PageActionKind::kBmRootToggle:
     case PageActionKind::kBmMenu:
@@ -265,7 +266,9 @@ bool AgentLockAllowsPageAction(const PageAction& action,
     // (SidebarTabListViewController.swift: only the menus are locked,
     // :5582-5588).
     case PageActionKind::kTabMove:
-    // The same drag, let go on the middle of a row (:3417-3480).
+    // The same of a whole group (:5800-5847, :2813-2831).
+    case PageActionKind::kGroupMove:
+    // A tab row's drag, let go on the middle of a row (:3417-3480).
     case PageActionKind::kTabSplit:
     // A drag in the Space strip: Mac's reorder checks its store only
     // (SpaceManager.swift:7591-7593).

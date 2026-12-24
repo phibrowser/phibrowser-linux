@@ -586,6 +586,135 @@ TEST_F(BookmarkTest, ADroppedOnlyGroupMemberTakesTheGroupWithItOnceReported) {
   EXPECT_EQ(tabs_.CountCalls("tag "), 1);
 }
 
+std::string GroupBookmark(const std::string& group,
+                          const std::string& parent,
+                          const std::string& before,
+                          bool first = false) {
+  return R"({"v":1,"type":"group_bookmark","guid":")" + group +
+         R"(","parent":")" + parent + R"(","before_guid":")" + before + "\"" +
+         (first ? R"(,"first":true)" : "") + "}";
+}
+
+// A tab group dropped in the section by its header (Mac
+// BrowserState.swift:9213-9335): one closed folder there, named as the header,
+// told once; with the framework's report its rows have the tabs, and the list
+// has neither them nor the group. The Space's other window gets the folder too.
+TEST_F(BookmarkTest, ADroppedGroupIsAClosedFolderAndItsTabsAreItsRows) {
+  source_.bookmarks.Tree("default-space") = {Mark("a", "", "https://a/"),
+                                             Mark("b", "", "https://b/")};
+  tabs_.windows[100] = ThreeTabsGrouped({2, 3});
+  const ShellId shell = Start();
+  const ShellId second = SecondWindow(101);
+  source_.bookmarks.calls.clear();
+  tabs_.calls.clear();
+  const size_t told = PostsWith(shell, "\"bookmarks\"");
+  Page(shell, GroupBookmark("g1", "", "b"));
+  EXPECT_EQ(
+      source_.bookmarks.calls,
+      (std::vector<std::string>{"folder default-space [] Trip",
+                                "create default-space [F1] https://two/ | T2",
+                                "create default-space [F1] https://t3/ | T3",
+                                "move F1 [] before b"}));
+  EXPECT_EQ(tabs_.CountCalls("group_ungroup 100 g1"), 1);
+  EXPECT_EQ(tabs_.CountCalls("tag "), 2);
+  EXPECT_EQ(tabs_.CountCalls("group_close"), 0);
+  EXPECT_EQ(tabs_.CountCalls("close"), 0);
+  EXPECT_EQ(tabs_.CountCalls("activate"), 0);
+  EXPECT_EQ(PostsWith(shell, "\"bookmarks\""), told + 1);
+  for (TabItem& item : tabs_.windows[100].items) {
+    item.group_id.clear();
+  }
+  tabs_.windows[100].groups.clear();
+  ReportTabs(100);
+  const std::vector<std::string> closed = {"a", "F1", "b"};
+  EXPECT_EQ(RowsOf(LastPage(shell, "\"bookmarks\"")), closed);
+  EXPECT_EQ(RowsOf(LastPage(second, "\"bookmarks\"")), closed);
+  const std::string list = LastPage(shell, "\"tabs\"");
+  EXPECT_NE(list.find("\"id\":1,"), std::string::npos) << list;
+  EXPECT_EQ(list.find("\"id\":2,"), std::string::npos) << list;
+  EXPECT_EQ(list.find("\"id\":3,"), std::string::npos) << list;
+  EXPECT_EQ(list.find("g1"), std::string::npos) << list;
+  Page(shell, R"({"v":1,"type":"bm_click","guid":"F1"})");
+  const std::string open = LastPage(shell, "\"bookmarks\"");
+  EXPECT_EQ(RowsOf(open),
+            (std::vector<std::string>{"a", "F1", "B2", "B3", "b"}));
+  EXPECT_NE(open.find("\"tab\":2,"), std::string::npos) << open;
+  EXPECT_NE(open.find("\"tab\":3,"), std::string::npos) << open;
+}
+
+// A group without a name gives the folder what its header shows, and dropped on
+// a closed folder it is that folder's first row.
+TEST_F(BookmarkTest, ADroppedGroupWithoutANameNamesTheFolderAsItsHeader) {
+  source_.bookmarks.Tree("default-space") = {Folder("k", ""),
+                                             Mark("k1", "k", "https://k1/")};
+  tabs_.windows[100] = ThreeTabsGrouped({2, 3});
+  tabs_.windows[100].groups[0].title = "";
+  tabs_.windows[100].groups[0].color = phi_framework::TabGroupColor::kBlue;
+  const ShellId shell = Start();
+  source_.bookmarks.calls.clear();
+  Page(shell, GroupBookmark("g1", "k", "", true));
+  ASSERT_EQ(source_.bookmarks.calls.size(), 4u);
+  EXPECT_EQ(source_.bookmarks.calls.front(),
+            "folder default-space [k] Blue \u00B7 2 tabs");
+  EXPECT_EQ(source_.bookmarks.calls.back(), "move F1 [k] before k1");
+}
+
+TEST_F(BookmarkTest, ADroppedGroupThatNamesNoGroupOrPlaceDoesNothing) {
+  source_.bookmarks.Tree("default-space") = {
+      Folder("shut", ""), Mark("hidden", "shut", "https://h/"),
+      Mark("b", "", "https://b/")};
+  tabs_.windows[100] = ThreeTabsGrouped({2, 3});
+  const ShellId shell = Start();
+  const auto nothing = [&](const std::string& drop) {
+    SCOPED_TRACE(drop);
+    source_.bookmarks.calls.clear();
+    tabs_.calls.clear();
+    const size_t told = PostsWith(shell, "\"bookmarks\"");
+    Page(shell, drop);
+    EXPECT_TRUE(source_.bookmarks.calls.empty());
+    EXPECT_EQ(tabs_.CountCalls("group_ungroup"), 0);
+    EXPECT_EQ(tabs_.CountCalls("tag "), 0);
+    EXPECT_EQ(PostsWith(shell, "\"bookmarks\""), told);
+  };
+  nothing(GroupBookmark("nope", "", ""));
+  nothing(GroupBookmark("g1", "nope", ""));
+  nothing(GroupBookmark("g1", "b", ""));
+  nothing(GroupBookmark("g1", "shut", "hidden"));  // Not listed.
+  tabs_.windows[100].items[2].split_id = "s";
+  ReportTabs(100);
+  nothing(GroupBookmark("g1", "", ""));
+  tabs_.windows[100] = ThreeTabsGrouped({2, 3});
+  ReportTabs(100);
+  Page(shell, R"({"v":1,"type":"bm_root_toggle"})");
+  nothing(GroupBookmark("g1", "", ""));  // Folded: no place is listed.
+}
+
+// A tab group moved in the list goes by the rows the list shows: an open
+// bookmark's tab, which stands in the strip but not in the list, is no place.
+TEST_F(BookmarkTest, AGroupMoveGoesByTheTabsTheListShows) {
+  source_.bookmarks.Tree("default-space") = {Mark("a", "", "https://a/")};
+  const ShellId shell = Start();
+  const auto moves = [&](size_t hidden, int before) {
+    TabsSnapshot strip = ThreeTabsGrouped({1});
+    strip.items[hidden].tag = "a";
+    tabs_.windows[100] = strip;
+    ReportTabs(100);
+    tabs_.calls.clear();
+    Page(shell, R"({"v":1,"type":"group_move","guid":"g1","before":)" +
+                    std::to_string(before) + "}");
+    std::vector<std::string> calls = tabs_.calls;
+    std::erase_if(calls, [](const std::string& call) {
+      return !call.starts_with("group_move");
+    });
+    return calls;
+  };
+  // The strip ends with the bookmark's tab, the list with tab 2.
+  EXPECT_EQ(moves(2, 0),
+            (std::vector<std::string>{"group_move_after 100 g1 2"}));
+  // Only that tab is between the group and the row after it: it stands there.
+  EXPECT_EQ(moves(1, 3), std::vector<std::string>());
+}
+
 TEST_F(BookmarkTest, ADroppedTabGoesWhereTheSectionShowedIt) {
   source_.bookmarks.Tree("default-space") = {Folder("f", ""),
                                              Mark("b", "f", "https://b/"),
