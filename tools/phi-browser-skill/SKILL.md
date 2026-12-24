@@ -56,8 +56,8 @@ channel: ask it first and believe it over the rest of this file.
   (`listBookmarks`, `addBookmark`, `addBookmarkFolder`, `updateBookmark`,
   `moveBookmark`, a new or moved bookmark going to the end of its folder
   whatever `index` says, and `removeBookmark` for a single bookmark); and
-  their pinned tabs (`listPinnedTabs`, `addPinnedTab`, the pin going last
-  whatever `index` says, `updatePinnedTab`, `removePinnedTab`), which
+  their pinned tabs (`listPinnedTabs`, `addPinnedTab`, the pin going to
+  `index`, or last without one, `updatePinnedTab`, `removePinnedTab`), which
   belong to the pinned tab scope the user chose (Space, Profile or App),
   not always to a profile; and the tab layout of their windows (the
   `{space}` option of the tab group and split view helpers:

@@ -50,7 +50,8 @@ class AgentPinnedTabHost {
 };
 
 // A verb's payload as Mac reads it (MM:1247-1333): each member present only
-// when it is a string.
+// when it is a string; `index` only when it is a JSON number (Mac's
+// `as? NSNumber` also takes a boolean, which Linux leaves out).
 struct AgentPinnedTabPayload {
   bool is_object = false;
   std::optional<std::string> profile_id;
@@ -58,6 +59,7 @@ struct AgentPinnedTabPayload {
   std::optional<std::string> guid;
   std::optional<std::string> url;
   std::optional<std::string> title;
+  std::optional<double> index;
 };
 // Defined in client/store/agent_pinned_tabs_json.cc.
 AgentPinnedTabPayload ReadAgentPinnedTabPayload(std::string_view payload_json);

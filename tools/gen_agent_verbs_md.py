@@ -111,10 +111,7 @@ def parse_verbs(header, source):
 # What a verb does on Linux that its name does not tell, by verb: a line
 # under the table while the verb is in the registry (the registry has no
 # per-verb text).
-LINUX_NOTES = {
-    # PinStore::CreatePin has no position.
-    "agentSpace.pinnedTabs.add": "`index` is ignored; the pin goes last.",
-}
+LINUX_NOTES = {}
 
 
 def render(error_codes, verbs):

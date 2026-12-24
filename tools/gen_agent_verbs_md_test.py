@@ -6,6 +6,7 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True
@@ -97,14 +98,20 @@ class RenderTest(unittest.TestCase):
         self.assertIn("| `agentSpace.ping` | `taskId` | `agentSpace` |", text)
 
     def test_a_verb_with_a_linux_note_has_it_under_the_table(self):
-        # pinnedTabs.add does not place the pin.
         codes = gen.parse_error_codes(HEADER, SOURCE)
-        without = gen.render(codes, [("agentSpace.ping", "", ["agentSpace"])])
-        self.assertNotIn("`index` is ignored", without)
-        text = gen.render(codes, [("agentSpace.pinnedTabs.add", "",
-                                   ["agentSpace"])])
-        self.assertIn("- `agentSpace.pinnedTabs.add`: `index` is ignored; "
-                      "the pin goes last.", text)
+        verbs = [("agentSpace.ping", "", ["agentSpace"])]
+        self.assertNotIn("On Linux:", gen.render(codes, verbs))
+        with mock.patch.dict(gen.LINUX_NOTES,
+                             {"agentSpace.ping": "A note for the test."}):
+            self.assertIn("- `agentSpace.ping`: A note for the test.",
+                          gen.render(codes, verbs))
+            # A verb that is not in the registry has no line.
+            self.assertNotIn("A note for the test.",
+                             gen.render(codes, [("agentSpace.list", "",
+                                                 ["agentSpace"])]))
+
+    def test_pinned_tab_add_has_no_note(self):
+        self.assertNotIn("agentSpace.pinnedTabs.add", gen.LINUX_NOTES)
 
 
 class CommittedFileTest(unittest.TestCase):

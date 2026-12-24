@@ -132,7 +132,3 @@ A verb with two rows is answered by the first whose payload key is present (a ro
 | `agentSpace.spaces.delete` |  | `agentSpace` |
 | `agentSpace.profiles.create` |  | `agentSpace` |
 | `agentSpace.profiles.rename` |  | `agentSpace` |
-
-On Linux:
-
-- `agentSpace.pinnedTabs.add`: `index` is ignored; the pin goes last.

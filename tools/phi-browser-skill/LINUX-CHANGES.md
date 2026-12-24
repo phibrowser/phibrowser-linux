@@ -111,7 +111,7 @@ No other helper is changed.
   is listed, `renameProfile` of any profile; the four URL rule
   helpers; the bookmark helpers, `index` ignored, `removeBookmark`
   for a single bookmark; the four pinned tab
-  helpers, `index` ignored, by the user's pinned tab scope; the
+  helpers, `index` placing a new pinned tab, by the user's pinned tab scope; the
   `{space}` option of the tab group and split view helpers, a group closed
   with its tabs, two panes; the `{space}` option of
   the download helpers, no file opened or deleted;
@@ -258,8 +258,8 @@ No other helper is changed.
   `remove` (a single bookmark; a folder answers `test_rig_only`).
 - It lists the four pinned tab verbs, refused while "Allow agents to
   operate your Spaces" is off: `agentSpace.pinnedTabs.list`,
-  `add`, `update`, `remove`; under the table a line says that `add`
-  ignores `index` (the generator's `LINUX_NOTES`).
+  `add`, `update`, `remove`; `add` places the new record at `index`, as
+  Mac does, except that a place inside a pinned split is after the split.
 - It lists `notification.show`, and its wire section names the pushed
   `notification.response` event.
 - It lists `agentSpace.spaces.list`, `agentSpace.spaces.listTabs` and

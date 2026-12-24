@@ -3,6 +3,7 @@
 
 #include "client/agent_pinned_tabs.h"
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -157,6 +158,33 @@ AgentVerbResult List(AgentPinnedTabHost* host,
                              owner.profile_id, owner.space_id));
 }
 
+// The row a new record goes to for the agent's `index`: a zero-based place
+// among the records `list` shows, cut toward zero, the first place below
+// zero and the last one past the end (MM:1307; PS:1174, which clamps the
+// same way). Empty without an `index`: the store appends. A pinned split is
+// one cell of the grid, drawn at its first pane, so a place inside a split
+// is after it and the split's records stay together. The clamp is made on the
+// number, before it becomes a size, so that a negative or huge value cannot
+// wrap.
+std::optional<size_t> PlaceOf(const std::vector<PinRecord>& records,
+                              std::optional<double> index) {
+  if (!index) {
+    return std::nullopt;
+  }
+  const size_t count = records.size();
+  size_t at = 0;
+  if (*index >= static_cast<double>(count)) {
+    at = count;
+  } else if (*index > 0) {
+    at = static_cast<size_t>(*index);
+  }
+  while (at > 0 && at < count && !records[at].unit.empty() &&
+         records[at].unit == records[at - 1].unit) {
+    ++at;
+  }
+  return at;
+}
+
 // MM:1270-1294; written before the answer (Mac writes in the background).
 AgentVerbResult Add(AgentPinnedTabHost* host,
                     const AgentPinnedTabPayload& payload) {
@@ -174,9 +202,9 @@ AgentVerbResult Add(AgentPinnedTabHost* host,
           ResolveOwner(host, payload, &owner)) {
     return *refusal;
   }
-  // Small choice 4: `index` is not read; CreatePin appends.
-  const std::string guid = store->CreatePin(owner.profile_id, owner.space_id,
-                                            *url, payload.title.value_or(""));
+  const std::string guid = store->CreatePin(
+      owner.profile_id, owner.space_id, *url, payload.title.value_or(""),
+      PlaceOf(store->Pins(owner.profile_id, owner.space_id), payload.index));
   if (guid.empty()) {
     return WriteFailed();
   }

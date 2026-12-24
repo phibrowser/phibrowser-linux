@@ -48,6 +48,7 @@ AgentPinnedTabPayload ReadAgentPinnedTabPayload(std::string_view payload_json) {
   payload.guid = StringMember(*dict, "guid");
   payload.url = StringMember(*dict, "url");
   payload.title = StringMember(*dict, "title");
+  payload.index = dict->FindDouble("index");
   return payload;
 }
 

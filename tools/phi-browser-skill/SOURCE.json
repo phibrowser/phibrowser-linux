@@ -3,7 +3,7 @@
   "commit": "84bf7da12b6880b40ae4a366eff4d62d8c579225",
   "files": {
     "SKILL.md": {
-      "linux": "da08f7afa6b679fefbd6320debabdc28ccecdf6e1241a5ab112e8a32e4b15fb5",
+      "linux": "7d3f10d639d47a7f9023758c63925a38a6fe369c0ba7b7426501194f16976e25",
       "source": "139fbcb11b292aa1fbd529a776b2e1c5ad9f8195bfd04124d97de438e5dc088f"
     },
     "references/challenges.md": {
@@ -29,7 +29,7 @@
       "source": "05b1a606e1fe428b49cf18cfe66bb150113dd16fb2a1ba5850e29035e32ec7ad"
     },
     "references/verbs.md": {
-      "linux": "d93151c1b8f04ce33afa6da17bfa886e52388b0050b548bb0137f3b580c57f20",
+      "linux": "3423b5f4ce2843b17598d93bd00f5c252c49e7395a58b998c31dbc86127c0d8c",
       "source": "a10fd23cf244f7558394daf216aec838344a33bec77ae2c5bef206a4a36ed7b3"
     },
     "scripts/lib/agent-process.mjs": {

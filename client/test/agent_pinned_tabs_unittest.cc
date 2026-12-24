@@ -218,13 +218,13 @@ TEST_F(AgentPinnedTabsTest, WithoutAStoreEveryVerbAnswersNoAccount) {
   ExpectFails(Run("list", "{}"), kInvalid, "no_account");
 }
 
-// MM:1273-1294: the record goes last (`index` is ignored),
-// the address trimmed; the answer names it and its owner, and the shell is
-// told once the write landed.
-TEST_F(AgentPinnedTabsTest, AddAppendsARecordAndIgnoresTheIndex) {
+// MM:1273-1294: the record goes last without an `index`, the address
+// trimmed; the answer names it and its owner, and the shell is told once the
+// write landed.
+TEST_F(AgentPinnedTabsTest, AddAppendsARecordWithoutAnIndex) {
   host_.store.records = {Rec("A", "http://127.0.0.1/a")};
-  const AgentVerbResult result = Run(
-      "add", R"({"url":"  http://127.0.0.1/n \n","title":"New","index":0})");
+  const AgentVerbResult result =
+      Run("add", R"({"url":"  http://127.0.0.1/n \n","title":"New"})");
   ASSERT_TRUE(result.ok) << result.reason;
   EXPECT_EQ(R"({"guid":"G1","profileId":"Default","spaceId":"s2"})",
             result.fields_json);
@@ -237,6 +237,108 @@ TEST_F(AgentPinnedTabsTest, AddAppendsARecordAndIgnoresTheIndex) {
   // Without a title Mac stores "" (MM:1287).
   ASSERT_TRUE(Run("add", R"({"url":"http://127.0.0.1/m"})").ok);
   EXPECT_EQ("", host_.store.records[2].title);
+}
+
+// The guids of the records in the store's order.
+std::string Order(const std::vector<PinRecord>& records) {
+  std::string order;
+  for (const PinRecord& record : records) {
+    order += record.guid + " ";
+  }
+  return order;
+}
+
+// MM:1307, PS:1174: `index` is a zero-based place among the records `list`
+// shows, the store's place for the new one.
+TEST_F(AgentPinnedTabsTest, AddPutsTheRecordAtTheIndexItNames) {
+  host_.store.records = {Rec("A", "http://127.0.0.1/a"),
+                         Rec("B", "http://127.0.0.1/b")};
+  ASSERT_TRUE(Run("add", R"({"url":"http://127.0.0.1/n","index":0})").ok);
+  EXPECT_EQ("G1 A B ", Order(host_.store.records));
+  ASSERT_TRUE(Run("add", R"({"url":"http://127.0.0.1/n","index":2})").ok);
+  EXPECT_EQ("G1 A G2 B ", Order(host_.store.records));
+}
+
+// An index at or past the end is the last place; a huge one too.
+TEST_F(AgentPinnedTabsTest, AnIndexPastTheEndIsLast) {
+  host_.store.records = {Rec("A", "http://127.0.0.1/a"),
+                         Rec("B", "http://127.0.0.1/b")};
+  for (const char* index : {"2", "7", "1e300"}) {
+    ASSERT_TRUE(
+        Run("add", std::string(R"({"url":"http://127.0.0.1/n","index":)") +
+                       index + "}")
+            .ok);
+    EXPECT_EQ("B", host_.store.records[1].guid);
+    EXPECT_EQ("A B", Order(host_.store.records).substr(0, 3));
+  }
+  EXPECT_EQ(5u, host_.store.records.size());
+}
+
+// A negative index is the first place and never wraps.
+TEST_F(AgentPinnedTabsTest, ANegativeIndexIsFirst) {
+  host_.store.records = {Rec("A", "http://127.0.0.1/a")};
+  ASSERT_TRUE(Run("add", R"({"url":"http://127.0.0.1/n","index":-1})").ok);
+  EXPECT_EQ("G1 A ", Order(host_.store.records));
+  ASSERT_TRUE(Run("add", R"({"url":"http://127.0.0.1/n","index":-1e300})").ok);
+  EXPECT_EQ("G2 G1 A ", Order(host_.store.records));
+}
+
+// A fraction is cut toward zero, as Mac's intValue cuts it.
+TEST_F(AgentPinnedTabsTest, AFractionalIndexIsCutTowardZero) {
+  host_.store.records = {Rec("A", "http://127.0.0.1/a"),
+                         Rec("B", "http://127.0.0.1/b")};
+  ASSERT_TRUE(Run("add", R"({"url":"http://127.0.0.1/n","index":1.7})").ok);
+  EXPECT_EQ("A G1 B ", Order(host_.store.records));
+  ASSERT_TRUE(Run("add", R"({"url":"http://127.0.0.1/n","index":-0.5})").ok);
+  EXPECT_EQ("G2 A G1 B ", Order(host_.store.records));
+}
+
+// Anything that is not a JSON number appends.
+TEST_F(AgentPinnedTabsTest, AnIndexThatIsNotANumberAppends) {
+  host_.store.records = {Rec("A", "http://127.0.0.1/a"),
+                         Rec("B", "http://127.0.0.1/b")};
+  for (const char* index : {R"("1")", "null", "true", "false"}) {
+    ASSERT_TRUE(
+        Run("add", std::string(R"({"url":"http://127.0.0.1/n","index":)") +
+                       index + "}")
+            .ok);
+  }
+  EXPECT_EQ("A B G1 G2 G3 G4 ", Order(host_.store.records));
+  for (const std::string& call : Writes()) {
+    EXPECT_EQ(std::string::npos, call.find(" at "));
+  }
+}
+
+// The pinned split P1 P2 is one place in the grid: an index inside it goes
+// after it (Mac's grid draws a split once, at its first pane).
+TEST_F(AgentPinnedTabsTest, AnIndexInsideASplitGoesAfterIt) {
+  const std::vector<PinRecord> start = [] {
+    PinRecord p1 = Rec("P1", "http://127.0.0.1/p1");
+    PinRecord p2 = Rec("P2", "http://127.0.0.1/p2");
+    p1.unit = p2.unit = {"P1", "P2"};
+    return std::vector<PinRecord>{p1, p2, Rec("C", "http://127.0.0.1/c")};
+  }();
+  host_.store.records = start;
+  ASSERT_TRUE(Run("add", R"({"url":"http://127.0.0.1/n","index":1})").ok);
+  EXPECT_EQ("P1 P2 G1 C ", Order(host_.store.records));
+  host_.store.records = start;
+  ASSERT_TRUE(Run("add", R"({"url":"http://127.0.0.1/n","index":0})").ok);
+  EXPECT_EQ("G2 P1 P2 C ", Order(host_.store.records));
+  host_.store.records = start;
+  ASSERT_TRUE(Run("add", R"({"url":"http://127.0.0.1/n","index":2})").ok);
+  EXPECT_EQ("P1 P2 G3 C ", Order(host_.store.records));
+}
+
+// The next `list` shows the new record at the place it was given.
+TEST_F(AgentPinnedTabsTest, TheNextListShowsTheNewRecordAtItsPlace) {
+  host_.store.records = {Rec("A", "http://127.0.0.1/a"),
+                         Rec("B", "http://127.0.0.1/b")};
+  ASSERT_TRUE(Run("add", R"({"url":"http://127.0.0.1/n","index":1})").ok);
+  const AgentVerbResult list = Run("list", "{}");
+  ASSERT_TRUE(list.ok) << list.reason;
+  EXPECT_TRUE(Has(list, R"({"guid":"A","index":0,)")) << list.fields_json;
+  EXPECT_TRUE(Has(list, R"({"guid":"G1","index":1,)")) << list.fields_json;
+  EXPECT_TRUE(Has(list, R"({"guid":"B","index":2,)")) << list.fields_json;
 }
 
 // MM:1274-1277: an object with a string url that is not empty is needed,
