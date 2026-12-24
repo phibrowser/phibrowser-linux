@@ -65,6 +65,17 @@ std::optional<BookmarkManagerPageMessage> ParseBookmarkManagerPageMessage(
     }
     return read;
   }
+  if (*type == "bookmarks_new_folder") {
+    read.kind = Kind::kNewFolder;
+    const std::string* parent = message.FindString("parent");
+    const std::optional<bool> first = message.FindBool("first");
+    if (!parent || !first) {
+      return std::nullopt;
+    }
+    read.guid = *parent;
+    read.first = *first;
+    return read;
+  }
   const std::string* guid = message.FindString("guid");
   if (!guid || guid->empty()) {
     return std::nullopt;
@@ -72,6 +83,16 @@ std::optional<BookmarkManagerPageMessage> ParseBookmarkManagerPageMessage(
   read.guid = *guid;
   if (*type == "bookmarks_open") {
     read.kind = Kind::kOpen;
+    return read;
+  }
+  if (*type == "bookmarks_rename" || *type == "bookmarks_set_url") {
+    const bool rename = *type == "bookmarks_rename";
+    read.kind = rename ? Kind::kRename : Kind::kSetUrl;
+    const std::string* text = message.FindString(rename ? "title" : "url");
+    if (!text) {
+      return std::nullopt;
+    }
+    read.text = *text;
     return read;
   }
   const std::optional<bool> expanded = message.FindBool("expanded");
@@ -103,6 +124,7 @@ std::string BookmarksTreeMessage(
     }
     item.Set("panes", std::move(panes));
     item.Set("layout", row.layout);
+    item.Set("saved_title", row.saved_title);
     list.Append(std::move(item));
   }
   base::DictValue message = Envelope("bookmarks_tree");
@@ -122,6 +144,12 @@ std::string BookmarksIconsMessage(int32_t panel, int epoch) {
   base::DictValue message = Envelope("bookmarks_icons");
   message.Set("panel", panel);
   message.Set("epoch", epoch);
+  return Written(std::move(message));
+}
+
+std::string BookmarksEditMessage(const std::string& guid) {
+  base::DictValue message = Envelope("bookmarks_edit");
+  message.Set("guid", guid);
   return Written(std::move(message));
 }
 

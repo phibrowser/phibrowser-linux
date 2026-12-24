@@ -68,6 +68,27 @@ class FakeHost final : public BookmarkManagerHost {
     }
   }
 
+  void Rename(int32_t panel,
+              const std::string& guid,
+              const std::string& typed) override {
+    log.push_back("rename:" + std::to_string(panel) + ":" + guid + ":" + typed);
+  }
+  void SetUrl(int32_t panel,
+              const std::string& guid,
+              const std::string& typed) override {
+    log.push_back("url:" + std::to_string(panel) + ":" + guid + ":" + typed);
+  }
+  std::string NewFolder(int32_t panel,
+                        const std::string& parent,
+                        const std::string& before) override {
+    log.push_back("folder:" + std::to_string(panel) + ":" + parent + ":" +
+                  before);
+    if (on_folder) {
+      on_folder();
+    }
+    return refuse ? "" : "new";
+  }
+
   std::map<int32_t, std::vector<BookmarkNode>> trees;
   std::optional<BookmarkManagerSpace> space;
   std::set<std::string> expanded;
@@ -76,8 +97,21 @@ class FakeHost final : public BookmarkManagerHost {
   std::vector<std::string> log;
   std::function<void()> on_changed;
   std::function<void()> on_open;
+  std::function<void()> on_folder;
   bool refuse = false;
 };
+
+// The bookmarks_tree message of `rows`, each saved under the title it shows
+// unless it says otherwise.
+std::string TreeMessage(std::vector<BookmarkManagerRow> rows,
+                        const std::optional<BookmarkManagerSpace>& space) {
+  for (BookmarkManagerRow& row : rows) {
+    if (row.saved_title.empty()) {
+      row.saved_title = row.title;
+    }
+  }
+  return BookmarksTreeMessage(rows, space);
+}
 
 BookmarkNode Folder(const std::string& guid,
                     const std::string& parent,
@@ -103,6 +137,19 @@ constexpr char kNewTabB1[] =
 constexpr char kNewTabBoth[] =
     R"({"v":1,"type":"bookmarks_open_new_tab","guids":["b2","b1"]})";
 
+constexpr char kRenameB1[] =
+    R"({"v":1,"type":"bookmarks_rename","guid":"b1","title":" Later "})";
+constexpr char kRenameF1[] =
+    R"({"v":1,"type":"bookmarks_rename","guid":"f1","title":""})";
+constexpr char kUrlB1[] =
+    R"({"v":1,"type":"bookmarks_set_url","guid":"b1","url":"a.example"})";
+constexpr char kFolderFirstInF1[] =
+    R"({"v":1,"type":"bookmarks_new_folder","parent":"f1","first":true})";
+constexpr char kFolderLastInF1[] =
+    R"({"v":1,"type":"bookmarks_new_folder","parent":"f1","first":false})";
+constexpr char kFolderAtTheEnd[] =
+    R"({"v":1,"type":"bookmarks_new_folder","parent":"","first":false})";
+
 class BookmarkManagerPagesTest : public testing::Test {
  protected:
   BookmarkManagerPagesTest() {
@@ -125,10 +172,10 @@ class BookmarkManagerPagesTest : public testing::Test {
   }
   // Written by value; protocol_fixtures_unittest.cc holds the message's form.
   static std::string FirstTree(bool open) {
-    return BookmarksTreeMessage({{"f1", "", "Reading", "", true, open},
-                                 {"b1", "f1", "News", "https://news.example/"},
-                                 {"b2", "", "Docs", "https://docs.example/"}},
-                                std::nullopt);
+    return TreeMessage({{"f1", "", "Reading", "", true, open},
+                        {"b1", "f1", "News", "https://news.example/"},
+                        {"b2", "", "Docs", "https://docs.example/"}},
+                       std::nullopt);
   }
 
   FakeHost host_;
@@ -159,16 +206,16 @@ TEST_F(BookmarkManagerPagesTest, EachPageHasItsOwnTabsTree) {
   pages_.OnPageReady(2);
   EXPECT_TRUE(posts_[1].empty());
   ASSERT_EQ(posts_[2].size(), 2u);
-  EXPECT_TRUE(JsonEq(
-      BookmarksTreeMessage({{"f9", "", "Other Space", "", true}}, std::nullopt),
-      posts_[2][1]));
+  EXPECT_TRUE(
+      JsonEq(TreeMessage({{"f9", "", "Other Space", "", true}}, std::nullopt),
+             posts_[2][1]));
 }
 
 TEST_F(BookmarkManagerPagesTest, NoBookmarksIsAnEmptyTree) {
   Add(3);
   pages_.OnPageReady(3);
   ASSERT_EQ(posts_[3].size(), 2u);
-  EXPECT_TRUE(JsonEq(BookmarksTreeMessage({}, std::nullopt), posts_[3][1]));
+  EXPECT_TRUE(JsonEq(TreeMessage({}, std::nullopt), posts_[3][1]));
 }
 
 // Mac BookmarkManagerViewController.swift:472-477: every change of the tree
@@ -183,22 +230,24 @@ TEST_F(BookmarkManagerPagesTest, AChangeReachesTheOpenPage) {
       {"b1", "f1", "News", "https://news.example/"},
       {"b2", "", "Docs", "https://docs.example/"},
       {"b3", "f1", "new.example", "https://new.example/first"}};
+  // What is edited is the saved title, not the host that stands in for it.
+  rows[3].saved_title = " ";
   ASSERT_EQ(posts_[1].size(), 1u);
-  EXPECT_TRUE(JsonEq(BookmarksTreeMessage(rows, std::nullopt), posts_[1][0]));
+  EXPECT_TRUE(JsonEq(TreeMessage(rows, std::nullopt), posts_[1][0]));
   host_.trees[1][0].title = "Later";  // Renamed.
   rows[0].title = "Later";
   pages_.OnBookmarksChanged();
   ASSERT_EQ(posts_[1].size(), 2u);
-  EXPECT_TRUE(JsonEq(BookmarksTreeMessage(rows, std::nullopt), posts_[1][1]));
+  EXPECT_TRUE(JsonEq(TreeMessage(rows, std::nullopt), posts_[1][1]));
   host_.expanded = {"f1"};  // Opened in the sidebar.
   rows[0].expanded = true;
   pages_.OnBookmarksChanged();
   ASSERT_EQ(posts_[1].size(), 3u);
-  EXPECT_TRUE(JsonEq(BookmarksTreeMessage(rows, std::nullopt), posts_[1][2]));
+  EXPECT_TRUE(JsonEq(TreeMessage(rows, std::nullopt), posts_[1][2]));
   host_.trees[1].clear();  // All deleted.
   pages_.OnBookmarksChanged();
   ASSERT_EQ(posts_[1].size(), 4u);
-  EXPECT_TRUE(JsonEq(BookmarksTreeMessage({}, std::nullopt), posts_[1][3]));
+  EXPECT_TRUE(JsonEq(TreeMessage({}, std::nullopt), posts_[1][3]));
 }
 
 TEST_F(BookmarkManagerPagesTest, WhatThePageShowsAlreadyIsNotSentAgain) {
@@ -244,7 +293,7 @@ TEST_F(BookmarkManagerPagesTest, ASplitBookmarkCarriesAllItsPages) {
                {"about:blank", "about:blank"}};
   row.layout = "horizontal";
   ASSERT_EQ(posts_[1].size(), 1u);
-  EXPECT_TRUE(JsonEq(BookmarksTreeMessage({row}, std::nullopt), posts_[1][0]));
+  EXPECT_TRUE(JsonEq(TreeMessage({row}, std::nullopt), posts_[1][0]));
   // The layout alone is a change too: the mark in front shows it.
   host_.trees[1][0].layout = "vertical";
   pages_.OnBookmarksChanged();
@@ -260,13 +309,13 @@ TEST_F(BookmarkManagerPagesTest, TheSpacesNameGoesWithTheTree) {
   host_.space.reset();
   pages_.OnBookmarksChanged();
   ASSERT_EQ(posts_[3].size(), 3u);
-  EXPECT_TRUE(JsonEq(
-      BookmarksTreeMessage({}, BookmarkManagerSpace{"Work", "phi:phi-icon-3"}),
-      posts_[3][0]));
-  EXPECT_TRUE(JsonEq(
-      BookmarksTreeMessage({}, BookmarkManagerSpace{"Play", "phi:phi-icon-3"}),
-      posts_[3][1]));
-  EXPECT_TRUE(JsonEq(BookmarksTreeMessage({}, std::nullopt), posts_[3][2]));
+  EXPECT_TRUE(
+      JsonEq(TreeMessage({}, BookmarkManagerSpace{"Work", "phi:phi-icon-3"}),
+             posts_[3][0]));
+  EXPECT_TRUE(
+      JsonEq(TreeMessage({}, BookmarkManagerSpace{"Play", "phi:phi-icon-3"}),
+             posts_[3][1]));
+  EXPECT_TRUE(JsonEq(TreeMessage({}, std::nullopt), posts_[3][2]));
 }
 
 TEST_F(BookmarkManagerPagesTest, AnArrivedIconRaisesThatPagesEpoch) {
@@ -341,6 +390,18 @@ TEST_F(BookmarkManagerPagesTest, WhatIsNotAMessageOfThePageIsDropped) {
         R"({"v":1,"type":"bookmarks_open_new_tab","guids":[]})",
         R"({"v":1,"type":"bookmarks_open_new_tab","guids":["b1",""]})",
         R"({"v":1,"type":"bookmarks_open_new_tab","guids":["b1",7]})",
+        R"({"v":2,"type":"bookmarks_rename","guid":"b1","title":"x"})",
+        R"({"v":1,"type":"bookmarks_rename","title":"x"})",
+        R"({"v":1,"type":"bookmarks_rename","guid":"","title":"x"})",
+        R"({"v":1,"type":"bookmarks_rename","guid":"b1"})",
+        R"({"v":1,"type":"bookmarks_rename","guid":"b1","title":7})",
+        R"({"v":1,"type":"bookmarks_set_url","guid":"b1"})",
+        R"({"v":1,"type":"bookmarks_set_url","guid":"b1","title":"x"})",
+        R"({"v":1,"type":"bookmarks_set_url","guid":"b1","url":["x"]})",
+        R"({"v":1,"type":"bookmarks_new_folder","first":true})",
+        R"({"v":1,"type":"bookmarks_new_folder","parent":7,"first":true})",
+        R"({"v":1,"type":"bookmarks_new_folder","parent":"f1"})",
+        R"({"v":1,"type":"bookmarks_new_folder","parent":"f1","first":1})",
         R"({"v":1,"type":"bookmarks_expand","expanded":true})",
         R"({"v":1,"type":"bookmarks_expand","guid":"","expanded":true})",
         R"({"v":1,"type":"bookmarks_expand","guid":7,"expanded":true})",
@@ -386,9 +447,99 @@ TEST_F(BookmarkManagerPagesTest, OnlyBookmarksOfThePagesOwnTreeAreOpened) {
   }
 }
 
+// Mac BookmarkManagerViewController.swift:1526-1552. Whether what was typed is
+// written is the host's to say.
+TEST_F(BookmarkManagerPagesTest, WhatWasTypedReachesTheHostAsTyped) {
+  Open(1);
+  for (const char* json : {kRenameB1, kRenameF1, kUrlB1}) {
+    pages_.OnPageMessage(1, json);
+  }
+  EXPECT_EQ(host_.log,
+            (std::vector<std::string>{"rename:1:b1: Later ",
+                                      "rename:1:f1:", "url:1:b1:a.example"}));
+}
+
+// Mac BookmarkManagerCellView.swift:89-98, and no row that is not the page's.
+TEST_F(BookmarkManagerPagesTest, WhatCannotBeEditedIsNotWritten) {
+  BookmarkNode split = Page("s", "", "One", "https://one.example/");
+  split.panes = {{"https://two.example/", "Two"}};
+  host_.trees[1].push_back(split);
+  host_.trees[2].push_back(Page("b9", "", "Far", "https://far.example/"));
+  Open(1);
+  for (
+      const char* json :
+      {R"({"v":1,"type":"bookmarks_rename","guid":"s","title":"x"})",
+       R"({"v":1,"type":"bookmarks_rename","guid":"b9","title":"x"})",
+       R"({"v":1,"type":"bookmarks_rename","guid":"gone","title":"x"})",
+       R"({"v":1,"type":"bookmarks_set_url","guid":"s","url":"x.example"})",
+       R"({"v":1,"type":"bookmarks_set_url","guid":"f1","url":"x.example"})",
+       R"({"v":1,"type":"bookmarks_set_url","guid":"b9","url":"x.example"})",
+       R"({"v":1,"type":"bookmarks_new_folder","parent":"b1","first":true})",
+       R"({"v":1,"type":"bookmarks_new_folder","parent":"s","first":false})",
+       R"({"v":1,"type":"bookmarks_new_folder","parent":"f9","first":false})"}) {
+    pages_.OnPageMessage(1, json);
+    EXPECT_TRUE(host_.log.empty()) << json;
+  }
+  EXPECT_TRUE(posts_[1].empty());
+}
+
+// Mac BookmarkManagerViewController.swift:648-652, :1169-1174.
+TEST_F(BookmarkManagerPagesTest, ANewFolderGoesFirstOrLastInItsParent) {
+  Open(1);
+  for (const char* json :
+       {kFolderFirstInF1, kFolderLastInF1, kFolderAtTheEnd}) {
+    pages_.OnPageMessage(1, json);
+  }
+  // Nothing is in it: first and last are one place.
+  host_.trees[1] = {Folder("f1", "", "Reading")};
+  pages_.OnPageMessage(1, kFolderFirstInF1);
+  EXPECT_EQ(host_.log, (std::vector<std::string>{
+                           "folder:1:f1:b1",
+                           "folder:1:f1:", "folder:1::", "folder:1:f1:"}));
+}
+
+// Mac BookmarkManagerViewController.swift:632-646: its name is edited once its
+// row is there.
+TEST_F(BookmarkManagerPagesTest, TheNewFoldersRowComesBeforeItsEdit) {
+  Open(1);
+  Open(2);
+  host_.on_folder = [this] {
+    host_.trees[1].insert(host_.trees[1].begin() + 1,
+                          Folder("new", "f1", "Untitled"));
+    host_.expanded.insert("f1");
+  };
+  pages_.OnPageMessage(1, kFolderFirstInF1);
+  ASSERT_EQ(posts_[1].size(), 2u);
+  EXPECT_TRUE(JsonEq(TreeMessage({{"f1", "", "Reading", "", true, true},
+                                  {"new", "f1", "Untitled", "", true},
+                                  {"b1", "f1", "News", "https://news.example/"},
+                                  {"b2", "", "Docs", "https://docs.example/"}},
+                                 std::nullopt),
+                     posts_[1][0]));
+  EXPECT_TRUE(JsonEq(BookmarksEditMessage("new"), posts_[1][1]));
+  EXPECT_TRUE(posts_[2].empty());
+}
+
+TEST_F(BookmarkManagerPagesTest, AFolderThatWasNotMadeIsNotEdited) {
+  Open(1);
+  host_.refuse = true;
+  pages_.OnPageMessage(1, kFolderAtTheEnd);
+  EXPECT_EQ(host_.log, (std::vector<std::string>{"folder:1::"}));
+  EXPECT_TRUE(posts_[1].empty());
+}
+
+TEST_F(BookmarkManagerPagesTest, APageGoneWhileItsFolderIsMadeIsSafe) {
+  Open(1);
+  host_.on_folder = [this] { pages_.RemovePage(1); };
+  pages_.OnPageMessage(1, kFolderAtTheEnd);
+  EXPECT_EQ(host_.log, (std::vector<std::string>{"folder:1::"}));
+  EXPECT_TRUE(posts_[1].empty());
+}
+
 TEST_F(BookmarkManagerPagesTest, APageThatIsNotReadyIsNotHeard) {
   Add(1);
-  for (const char* json : {kOpenF1, kOpenB1, kNewTabB1}) {
+  for (const char* json :
+       {kOpenF1, kOpenB1, kNewTabB1, kRenameB1, kUrlB1, kFolderFirstInF1}) {
     pages_.OnPageMessage(1, json);
   }
   EXPECT_TRUE(host_.log.empty());
@@ -463,9 +614,8 @@ TEST_F(BookmarkManagerPagesTest, AChangeInsideAPostIsNotLost) {
   pages_.OnBookmarksChanged();
   pages_.OnBookmarksChanged();
   ASSERT_EQ(got.size(), 2u);
-  EXPECT_TRUE(JsonEq(
-      BookmarksTreeMessage({{"f1", "", "Twice", "", true}}, std::nullopt),
-      got[1]));
+  EXPECT_TRUE(JsonEq(TreeMessage({{"f1", "", "Twice", "", true}}, std::nullopt),
+                     got[1]));
 }
 
 // Mac BookmarkManagerCellView.swift:403-412.

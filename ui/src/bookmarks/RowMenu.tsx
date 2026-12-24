@@ -12,12 +12,32 @@ interface MenuItem {
   readonly run: () => void;
 }
 
+/** What a menu asks the page to do with its row. */
+export interface RowActions {
+  readonly onRename: () => void;
+  readonly onNewFolder: () => void;
+  readonly onOpenInNewTab: () => void;
+}
+
 /**
- * What the menu of one bookmark offers (Mac BookmarkManagerViewController.
- * swift:724-796), as far as it works here. A split bookmark copies its first
- * two addresses only, also with more pages.
+ * What the menu of one row offers (Mac BookmarkManagerViewController.swift:
+ * 705-796), as far as it works here. A split bookmark copies its first two
+ * addresses only, also with more pages, and has no one name to edit.
  */
-function menuItems(row: BookmarkRow, openInNewTab: () => void): MenuItem[] {
+function menuItems(row: BookmarkRow, actions: RowActions): MenuItem[] {
+  const rename = {
+    label: t('sidebar.bookmarkContextMenu.renameAction'),
+    run: actions.onRename,
+  };
+  if (row.folder) {
+    return [
+      rename,
+      {
+        label: t('sidebar.bookmarkContextMenu.newNestedFolderAction'),
+        run: actions.onNewFolder,
+      },
+    ];
+  }
   // In the click itself, the user gesture the clipboard needs; phi:// for
   // chrome:// (:1120-1128).
   const copy = (label: string, url: string): MenuItem => ({
@@ -26,9 +46,14 @@ function menuItems(row: BookmarkRow, openInNewTab: () => void): MenuItem[] {
       copyToClipboard(shownAddress(url));
     },
   });
-  const open = { label: t('sidebar.bookmarkContextMenu.openInNewTabAction'), run: openInNewTab };
+  const open = {
+    label: t('sidebar.bookmarkContextMenu.openInNewTabAction'),
+    run: actions.onOpenInNewTab,
+  };
   const second = row.panes[0];
-  if (!second) return [copy(t('sidebar.bookmarkContextMenu.copyLinkAction'), row.url), open];
+  if (!second) {
+    return [copy(t('sidebar.bookmarkContextMenu.copyLinkAction'), row.url), rename, open];
+  }
   return row.layout === 'horizontal'
     ? [
         copy(t('sidebar.bookmarkContextMenu.copyTopPrimaryUrl'), row.url),
@@ -46,19 +71,18 @@ function menuItems(row: BookmarkRow, openInNewTab: () => void): MenuItem[] {
 const EDGE = 8;
 
 /**
- * The menu of the bookmark `row`, at the pressed point but inside the window.
+ * The menu of `row`, at the pressed point but inside the window.
  * It has the keyboard while it is there; `onGone` gives it back.
  */
 export function RowMenu({
   row,
   at,
-  onOpenInNewTab,
   onClose,
   onGone,
-}: {
+  ...actions
+}: RowActions & {
   readonly row: BookmarkRow;
   readonly at: { readonly x: number; readonly y: number };
-  readonly onOpenInNewTab: () => void;
   readonly onClose: () => void;
   readonly onGone: () => void;
 }) {
@@ -120,7 +144,7 @@ export function RowMenu({
         event.preventDefault();
       }}
     >
-      {menuItems(row, onOpenInNewTab).map(({ label, run }) => (
+      {menuItems(row, actions).map(({ label, run }) => (
         <button
           key={label}
           type="button"

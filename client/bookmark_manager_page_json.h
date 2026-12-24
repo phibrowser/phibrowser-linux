@@ -43,6 +43,9 @@ struct BookmarkManagerRow {
       panes{};  // NOLINT(readability-redundant-member-init)
   // "vertical" (side by side) or "horizontal" (stacked); "" without panes.
   std::string layout{};  // NOLINT(readability-redundant-member-init)
+  // The title as saved, which is what is edited; blank where `title` stands
+  // in for it.
+  std::string saved_title{};  // NOLINT(readability-redundant-member-init)
 
   friend bool operator==(const BookmarkManagerRow&,
                          const BookmarkManagerRow&) = default;
@@ -63,11 +66,16 @@ struct BookmarkManagerPageMessage {
     kExpand,      // bookmarks_expand: open or close the folder `guid`.
     kOpen,        // bookmarks_open: go to the bookmark `guid`'s tab.
     kOpenNewTab,  // bookmarks_open_new_tab: `guids` in tabs of their own.
+    kRename,      // bookmarks_rename: `text` is the name typed for `guid`.
+    kSetUrl,      // bookmarks_set_url: `text` is the address typed for it.
+    kNewFolder,   // bookmarks_new_folder: in the folder `guid`.
   };
   Kind kind = Kind::kExpand;
-  std::string guid;
+  std::string guid;  // Only kNewFolder's may be "": the top level.
   bool expanded = false;
   std::vector<std::string> guids;  // Never empty for kOpenNewTab.
+  std::string text;                // As typed.
+  bool first = false;              // kNewFolder: the first in it, not the last.
 };
 
 // The message `json` is, or nullopt when it is not one: not an object of
@@ -84,6 +92,9 @@ std::string BookmarksTreeMessage(
 // The bookmarks_icons message: the page asks for its row icons under `panel`
 // and, those it has not got yet, once more under a higher `epoch`.
 std::string BookmarksIconsMessage(int32_t panel, int epoch);
+
+// The bookmarks_edit message: the page edits the name of the row `guid`.
+std::string BookmarksEditMessage(const std::string& guid);
 
 }  // namespace phi_client
 

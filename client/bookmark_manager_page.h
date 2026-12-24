@@ -46,6 +46,26 @@ class BookmarkManagerHost {
   // Its page, or a split bookmark's as a split, in a new tab bound to nothing
   // (Mac BookmarkManagerViewController.swift:1064-1075).
   virtual void OpenInNewTab(int32_t panel, const BookmarkNode& bookmark) = 0;
+  // The name typed for a folder, or for a bookmark that is no split, of that
+  // Space (Mac BookmarkManagerViewController.swift:1526-1533): written
+  // trimmed, not when it is empty or the saved one. After a write the host
+  // calls OnBookmarksChanged; so it does for the two below.
+  virtual void Rename(int32_t panel,
+                      const std::string& guid,
+                      const std::string& typed) = 0;
+  // The address typed for a bookmark that is no split (Mac
+  // BookmarkManagerViewController.swift:1540-1552): written when it is one
+  // and another than the saved; the bookmark's tab loads it.
+  virtual void SetUrl(int32_t panel,
+                      const std::string& guid,
+                      const std::string& typed) = 0;
+  // A folder with the default name in the folder `parent` ("" = the top
+  // level), which opens, in front of its child `before` or, when that is "",
+  // last (Mac BookmarkManagerViewController.swift:654-674). The new guid, ""
+  // when none was made.
+  virtual std::string NewFolder(int32_t panel,
+                                const std::string& parent,
+                                const std::string& before) = 0;
 };
 
 // The client's half of the Bookmarks page (chrome://phi-shell/bookmarks.html):
@@ -97,6 +117,11 @@ class BookmarkManagerPages {
     std::optional<Tree> sent;
   };
 
+  // A new folder, whose name the page then edits: its row is there first
+  // (Mac BookmarkManagerViewController.swift:632-646).
+  void MakeFolder(int32_t panel,
+                  const std::string& parent,
+                  const std::string& before);
   Tree TreeOf(int32_t panel);
   // Sends a ready page its tree when it is not the one it shows.
   void PostTree(int32_t panel);

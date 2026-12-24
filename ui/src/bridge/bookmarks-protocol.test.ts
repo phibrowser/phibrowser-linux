@@ -3,8 +3,12 @@
 
 import { describe, expect, it } from 'vitest';
 import expandFixture from '../../../protocol/fixtures/bookmarks-to-client/expand.json';
+import newFolderFixture from '../../../protocol/fixtures/bookmarks-to-client/new_folder.json';
 import openFixture from '../../../protocol/fixtures/bookmarks-to-client/open.json';
 import openNewTabFixture from '../../../protocol/fixtures/bookmarks-to-client/open_new_tab.json';
+import renameFixture from '../../../protocol/fixtures/bookmarks-to-client/rename.json';
+import setUrlFixture from '../../../protocol/fixtures/bookmarks-to-client/set_url.json';
+import editFixture from '../../../protocol/fixtures/client-to-bookmarks/edit.json';
 import iconsFixture from '../../../protocol/fixtures/client-to-bookmarks/icons.json';
 import treeFixture from '../../../protocol/fixtures/client-to-bookmarks/tree.json';
 import { encodeBookmarksMessage, parseBookmarksMessage } from './bookmarks-protocol';
@@ -18,6 +22,7 @@ const ROW = {
   expanded: false,
   panes: [],
   layout: '',
+  saved_title: 'Reading',
 };
 const tree = (rows: unknown, more: Record<string, unknown> = {}) =>
   JSON.stringify({ v: 1, type: 'bookmarks_tree', rows, space: null, ...more });
@@ -46,6 +51,13 @@ describe('parseBookmarksMessage', () => {
     });
   });
 
+  it('reads which row is to be edited', () => {
+    expect(parseBookmarksMessage(JSON.stringify(editFixture))).toEqual({
+      type: 'bookmarks_edit',
+      guid: 'f1',
+    });
+  });
+
   it.each([
     ['not a string', 7],
     ['not JSON', 'nope'],
@@ -63,6 +75,9 @@ describe('parseBookmarksMessage', () => {
     ['a pane without a title', tree([{ ...ROW, panes: [{ url: 'x' }] }])],
     ['a pane without an address', tree([{ ...ROW, panes: [{ title: 'x' }] }])],
     ['a layout of another kind', tree([{ ...ROW, layout: 1 }])],
+    ['no saved title', tree([{ ...ROW, saved_title: undefined }])],
+    ['an edit of no row', JSON.stringify({ v: 1, type: 'bookmarks_edit' })],
+    ['an edit of an empty guid', JSON.stringify({ v: 1, type: 'bookmarks_edit', guid: '' })],
     ['no word on the Space', tree([ROW], { space: undefined })],
     ['a Space without a name', tree([ROW], { space: { icon: '' } })],
     ['a Space without an icon', tree([ROW], { space: { name: 'Work' } })],
@@ -88,5 +103,18 @@ describe('encodeBookmarksMessage', () => {
     expect(
       JSON.parse(encodeBookmarksMessage({ type: 'bookmarks_open_new_tab', guids: ['b1'] })),
     ).toEqual(openNewTabFixture);
+    expect(
+      JSON.parse(encodeBookmarksMessage({ type: 'bookmarks_rename', guid: 'b1', title: 'News' })),
+    ).toEqual(renameFixture);
+    expect(
+      JSON.parse(
+        encodeBookmarksMessage({ type: 'bookmarks_set_url', guid: 'b1', url: 'news.example' }),
+      ),
+    ).toEqual(setUrlFixture);
+    expect(
+      JSON.parse(
+        encodeBookmarksMessage({ type: 'bookmarks_new_folder', parent: 'f1', first: true }),
+      ),
+    ).toEqual(newFolderFixture);
   });
 });

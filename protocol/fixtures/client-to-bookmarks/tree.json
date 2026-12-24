@@ -10,7 +10,8 @@
       "folder": true,
       "expanded": true,
       "panes": [],
-      "layout": ""
+      "layout": "",
+      "saved_title": "Reading"
     },
     {
       "guid": "b1",
@@ -20,7 +21,8 @@
       "folder": false,
       "expanded": false,
       "panes": [],
-      "layout": ""
+      "layout": "",
+      "saved_title": " "
     },
     {
       "guid": "b2",
@@ -33,7 +35,8 @@
         { "title": "maps.example", "url": "https://maps.example/" },
         { "title": "Mail", "url": "https://mail.example/" }
       ],
-      "layout": "horizontal"
+      "layout": "horizontal",
+      "saved_title": "Docs"
     }
   ],
   "space": { "name": "Work", "icon": "emoji:1f4bc" }

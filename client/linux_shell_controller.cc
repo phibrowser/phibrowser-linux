@@ -1210,22 +1210,56 @@ class LinuxShellController::BookmarkManagerLink final
     }
   }
   void OpenInNewTab(int32_t panel, const BookmarkNode& bookmark) override {
-    const auto tab = ShownTab(panel);
-    const SpaceInfo* const space = SpaceOf(panel);
-    TabBackend* const tabs = controller_->tab_backend_;
-    if (!tab || !space || !tabs) {
+    const auto where = ShownPlace(panel);
+    if (!where) {
       return;
     }
-    const BookmarkActions::Where where{tab->window, space->profile_id,
-                                       space->id};
-    // Binds nothing, so it needs neither the bindings nor the pinned tabs of
-    // the sidebar's own.
-    BookmarkActions actions(tabs, Store(), /*pinned=*/nullptr);
     if (bookmark.panes.empty()) {
-      actions.OpenInNewTab(where, bookmark.guid);
+      Actions().OpenInNewTab(*where, bookmark.guid);
     } else {
-      actions.OpenSplitInNewTab(where, bookmark.guid);
+      Actions().OpenSplitInNewTab(*where, bookmark.guid);
     }
+  }
+  void Rename(int32_t panel,
+              const std::string& guid,
+              const std::string& typed) override {
+    const auto where = ShownPlace(panel);
+    if (where && Actions().Rename(*where, guid, typed)) {
+      controller_->RefreshTabsStates();
+    }
+  }
+  void SetUrl(int32_t panel,
+              const std::string& guid,
+              const std::string& typed) override {
+    const auto tab = ShownTab(panel);
+    const auto where = ShownPlace(panel);
+    if (tab && where &&
+        Actions().SetUrl(*where,
+                         controller_->feature_host_->RawTabs(tab->shell), guid,
+                         typed)) {
+      controller_->RefreshTabsStates();
+    }
+  }
+  std::string NewFolder(int32_t panel,
+                        const std::string& parent,
+                        const std::string& before) override {
+    const auto where = ShownPlace(panel);
+    if (!where) {
+      return "";
+    }
+    BookmarkActions actions = Actions();
+    std::string made = actions.NewFolder(
+        *where, parent,
+        std::string(i18n::T("common.bookmarkFolder.defaultName")));
+    if (made.empty()) {
+      return made;
+    }
+    // The store makes it at the end. A move it refuses leaves it there.
+    if (!before.empty()) {
+      actions.Move(*where, made, parent, before);
+    }
+    controller_->RefreshTabsStates();
+    return made;
   }
 
  private:
@@ -1238,6 +1272,20 @@ class LinuxShellController::BookmarkManagerLink final
     }
     const Window* const window = controller_->FindWindow(tab->shell);
     return window && window->presented == tab->window ? tab : std::nullopt;
+  }
+  // The Browser and the Space of that tab, by the same rule.
+  std::optional<BookmarkActions::Where> ShownPlace(int32_t panel) const {
+    const auto tab = ShownTab(panel);
+    const SpaceInfo* const space = SpaceOf(panel);
+    if (!tab || !space || !controller_->tab_backend_) {
+      return std::nullopt;
+    }
+    return BookmarkActions::Where{tab->window, space->profile_id, space->id};
+  }
+  // What is asked of it binds nothing, so it needs neither the bindings nor
+  // the pinned tabs of the sidebar's own.
+  BookmarkActions Actions() const {
+    return {controller_->tab_backend_, Store(), /*pinned=*/nullptr};
   }
   // The Space the tab of `panel` is in now, null for none.
   const SpaceInfo* SpaceOf(int32_t panel) const {

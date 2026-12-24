@@ -29,6 +29,8 @@ export interface BookmarkRow {
   readonly panes: readonly BookmarkPane[];
   /** "horizontal" (stacked) or "vertical" (side by side); "" without panes. */
   readonly layout: string;
+  /** The title as saved, which is what is edited; blank where `title` stands in for it. */
+  readonly saved_title: string;
 }
 
 /** The Space named beside the heading. */
@@ -47,7 +49,9 @@ export type BookmarksClientMessage =
       readonly space: BookmarksSpace | null;
     }
   /** Where the rows' icons are: ask again, under `epoch`, for those not got yet. */
-  | { readonly type: 'bookmarks_icons'; readonly panel: number; readonly epoch: number };
+  | { readonly type: 'bookmarks_icons'; readonly panel: number; readonly epoch: number }
+  /** Edit the name of this row, a folder the page asked for. */
+  | { readonly type: 'bookmarks_edit'; readonly guid: string };
 
 /** What the page tells the client. */
 export type BookmarksPageMessage =
@@ -56,7 +60,13 @@ export type BookmarksPageMessage =
   /** Go to the bookmark's tab, or open its page bound to it. */
   | { readonly type: 'bookmarks_open'; readonly guid: string }
   /** Open the bookmarks' pages in new tabs bound to nothing. */
-  | { readonly type: 'bookmarks_open_new_tab'; readonly guids: readonly string[] };
+  | { readonly type: 'bookmarks_open_new_tab'; readonly guids: readonly string[] }
+  /** The name typed for a row; the client decides whether it is written. */
+  | { readonly type: 'bookmarks_rename'; readonly guid: string; readonly title: string }
+  /** The address typed for a bookmark, as the name. */
+  | { readonly type: 'bookmarks_set_url'; readonly guid: string; readonly url: string }
+  /** Make a folder in `parent` ("" the top level), its first row or its last. */
+  | { readonly type: 'bookmarks_new_folder'; readonly parent: string; readonly first: boolean };
 
 /** The JSON text of a page -> client message, version first. */
 export function encodeBookmarksMessage(message: BookmarksPageMessage): string {
@@ -94,7 +104,7 @@ function readSpace(value: unknown): BookmarksSpace | null | undefined {
 
 function readRow(value: unknown): BookmarkRow | null {
   if (!isRecord(value)) return null;
-  const { guid, parent, title, url, folder, expanded, layout } = value;
+  const { guid, parent, title, url, folder, expanded, layout, saved_title } = value;
   const panes = readPanes(value['panes']);
   if (
     !panes ||
@@ -104,11 +114,12 @@ function readRow(value: unknown): BookmarkRow | null {
     typeof url !== 'string' ||
     typeof folder !== 'boolean' ||
     typeof expanded !== 'boolean' ||
-    typeof layout !== 'string'
+    typeof layout !== 'string' ||
+    typeof saved_title !== 'string'
   ) {
     return null;
   }
-  return { guid, parent, title, url, folder, expanded, panes, layout };
+  return { guid, parent, title, url, folder, expanded, panes, layout, saved_title };
 }
 
 /**
@@ -127,6 +138,10 @@ export function parseBookmarksMessage(raw: unknown): BookmarksClientMessage | nu
   if (value['type'] === 'bookmarks_icons') {
     const { panel, epoch } = value;
     return isCount(panel) && isCount(epoch) ? { type: 'bookmarks_icons', panel, epoch } : null;
+  }
+  if (value['type'] === 'bookmarks_edit') {
+    const { guid } = value;
+    return typeof guid === 'string' && guid !== '' ? { type: 'bookmarks_edit', guid } : null;
   }
   const space = readSpace(value['space']);
   if (value['type'] !== 'bookmarks_tree' || !Array.isArray(value['rows']) || space === undefined) {

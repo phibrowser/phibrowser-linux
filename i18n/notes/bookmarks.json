@@ -1,6 +1,7 @@
 {
   "bookmarkManager.tab.title": "Mac key; BookmarkManagerRoute.swift:15-19. The page's document title; the tab's own title is the same text in client.json.",
   "bookmarkManager.header.title": "Mac key; BookmarkManagerViewController.swift:202-206. The heading of the page.",
+  "bookmarkManager.header.newFolderAction": "Mac key; BookmarkManagerViewController.swift:238-242. The button beside the heading: a folder in the selected folder, else at the top level.",
   "bookmarkManager.column.websiteTitle": "Mac key; BookmarkManagerViewController.swift:392-397. The head of the column with a row's icon and name.",
   "bookmarkManager.column.addressTitle": "Mac key; BookmarkManagerViewController.swift:403-408. The head of the column with a bookmark's address or a folder's number of items.",
   "bookmarkManager.emptyState.message": "Mac key; BookmarkManagerViewController.swift:562-567. In the middle of the page when the Space has no bookmark.",
@@ -12,5 +13,7 @@
   "sidebar.bookmarkContextMenu.copyRightSecondaryUrl": "Mac key; BookmarkManagerViewController.swift:743-756. In the menu of a split bookmark whose pages are side by side: the second page's address.",
   "sidebar.bookmarkContextMenu.copyTopPrimaryUrl": "Mac key; BookmarkManagerViewController.swift:728-741. In the menu of a split bookmark whose pages are stacked: the first page's address.",
   "sidebar.bookmarkContextMenu.copyBottomSecondaryUrl": "Mac key; BookmarkManagerViewController.swift:743-756. In the menu of a split bookmark whose pages are stacked: the second page's address.",
+  "sidebar.bookmarkContextMenu.renameAction": "Mac key; BookmarkManagerViewController.swift:705-713, :768-778. A row of a folder's or a bookmark's menu: its name becomes an edit field.",
+  "sidebar.bookmarkContextMenu.newNestedFolderAction": "Mac key; BookmarkManagerViewController.swift:714-722. A row of a folder's menu: a new folder at the end of it, named at once.",
   "sidebar.bookmarkContextMenu.openInNewTabAction": "Mac key; BookmarkManagerViewController.swift:788-796. A row of a bookmark's menu: its page opens in a tab that is not the bookmark's own."
 }

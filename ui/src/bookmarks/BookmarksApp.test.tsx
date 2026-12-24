@@ -26,6 +26,7 @@ const folder = (guid: string, title: string, expanded: boolean, parent = ''): Bo
   expanded,
   panes: [],
   layout: '',
+  saved_title: title,
 });
 const page = (guid: string, title: string, url: string, parent = ''): BookmarkRow => ({
   guid,
@@ -36,6 +37,7 @@ const page = (guid: string, title: string, url: string, parent = ''): BookmarkRo
   expanded: false,
   panes: [],
   layout: '',
+  saved_title: title,
 });
 const NEWS = 'https://news.example/';
 const DOCS = 'chrome://docs/a?b=c';
@@ -58,7 +60,12 @@ function start() {
       bridge.deliver({ type: 'bookmarks_icons', panel, epoch });
     });
   };
-  return { bridge, container, deliver, icons };
+  const edit = (guid: string) => {
+    act(() => {
+      bridge.deliver({ type: 'bookmarks_edit', guid });
+    });
+  };
+  return { bridge, container, deliver, icons, edit };
 }
 /** The rows below the column heads: the texts of each one's two cells. */
 const cells = () =>
@@ -172,7 +179,7 @@ test('one click on a name or an address asks for nothing', () => {
   deliver(rows(true));
   for (const text of ['Reading', 'News', NEWS]) press(text);
   expect(bridge.sent).toEqual([]);
-  expect(screen.getAllByRole('button')).toHaveLength(1);
+  expect(screen.queryByRole('textbox')).toBeNull();
 });
 
 // Mac BookmarkManagerCellView.swift:424-438.
@@ -494,11 +501,9 @@ describe('a double click', () => {
     ]);
   });
 
-  test('opens a bookmark from its name, not from its address', () => {
+  test('opens a bookmark from its name', () => {
     const { bridge, deliver } = start();
     deliver(rows(true));
-    doubleClick(NEWS);
-    expect(bridge.sent).toEqual([]);
     doubleClick('News');
     expect(bridge.sent).toEqual([{ type: 'bookmarks_open', guid: 'b1' }]);
   });
@@ -538,10 +543,10 @@ describe("a row's menu", () => {
     press('Docs');
     rightPress('News');
     expect(selected()).toEqual(['News']);
-    expect(menuRows()).toEqual(['Copy Link', 'Open in New Tab']);
+    expect(menuRows()).toEqual(['Copy Link', 'Rename...', 'Open in New Tab']);
     rightPress('Reading');
     expect(selected()).toEqual(['Reading']);
-    expect(screen.queryByRole('menu')).toBeNull();
+    expect(menuRows()).toEqual(['Rename...', 'New Nested Folder...']);
   });
 
   test('does not come beside the rows', () => {
@@ -619,11 +624,14 @@ describe("a row's menu", () => {
     const { deliver } = start();
     deliver(rows(true));
     rightPress('News');
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(document.activeElement?.textContent).toBe('Copy Link');
     const walked = ['ArrowDown', 'ArrowDown', 'ArrowUp'].map((name) => {
       fireEvent.keyDown(document.activeElement!, { key: name });
       return document.activeElement?.textContent;
     });
-    expect(walked).toEqual(['Open in New Tab', 'Copy Link', 'Open in New Tab']);
+    expect(walked).toEqual(['Rename...', 'Open in New Tab', 'Rename...']);
     // From the menu's own edge, which a press gives the keyboard.
     const menu = screen.getByRole('menu');
     menu.focus();
@@ -637,7 +645,7 @@ describe("a row's menu", () => {
     deliver(rows(true));
     rightPress('News');
     deliver([page('b0', 'First', NEWS), ...rows(true)]);
-    expect(menuRows()).toHaveLength(2);
+    expect(menuRows()).toHaveLength(3);
     deliver(rows(false));
     expect(screen.queryByRole('menu')).toBeNull();
     expect(document.activeElement).toBe(list());
@@ -659,5 +667,305 @@ describe("a row's menu", () => {
       `${String(window.innerWidth - 208)}px`,
       `${String(window.innerHeight - 68)}px`,
     ]);
+  });
+});
+
+const field = () => screen.getByRole<HTMLInputElement>('textbox');
+const noField = () => {
+  expect(screen.queryByRole('textbox')).toBeNull();
+};
+/** The name of the row |text| in its edit field, by its menu. */
+const rename = (text: string) => {
+  rightPress(text);
+  choose('Rename...');
+};
+const type = (text: string) => {
+  fireEvent.change(field(), { target: { value: text } });
+};
+const inField = (name: string, more: Record<string, unknown> = {}) =>
+  fireEvent.keyDown(field(), { key: name, ...more });
+const allSelected = () => [field().selectionStart, field().selectionEnd, field().value.length];
+/** A real press elsewhere takes the keyboard to the list, which jsdom leaves out. */
+const pressRow = (text: string) => {
+  const element = screen.getByText(text);
+  fireEvent.mouseDown(element);
+  act(() => {
+    list().focus();
+  });
+  fireEvent.click(element);
+};
+const RENAMED = (guid: string, title: string) => ({ type: 'bookmarks_rename', guid, title });
+
+// Mac BookmarkManagerCellView.swift:89-146, :333-353.
+describe('an edit', () => {
+  test('of a name starts with the saved one, all of it selected', () => {
+    const { deliver } = start();
+    deliver([
+      folder('f1', 'Reading', false),
+      { ...page('b1', 'news.example', NEWS), saved_title: ' ' },
+    ]);
+    rename('Reading');
+    expect(field().value).toBe('Reading');
+    expect(document.activeElement).toBe(field());
+    expect(allSelected()).toEqual([0, 7, 7]);
+    inField('Escape');
+    // The host is only shown for a name that is not there.
+    rename('news.example');
+    expect(field().value).toBe(' ');
+    expect(screen.getByText(NEWS)).toBeTruthy();
+  });
+
+  // Mac BookmarkManagerViewController.swift:683-687.
+  test('of an address starts with a double click on it, as it is shown', () => {
+    const { bridge, deliver } = start();
+    deliver(rows(true));
+    doubleClick('phi://docs/a?b=c');
+    expect(field().value).toBe('phi://docs/a?b=c');
+    expect(allSelected()).toEqual([0, 16, 16]);
+    expect(document.activeElement).toBe(field());
+    type('docs.example');
+    inField('Enter');
+    expect(bridge.sent).toEqual([{ type: 'bookmarks_set_url', guid: 'b2', url: 'docs.example' }]);
+  });
+
+  test.each(['Enter', 'Tab'])(
+    'ends with %s, written once, the old name until the next tree',
+    (name) => {
+      const { bridge, deliver } = start();
+      deliver(rows(true));
+      rename('News');
+      type('Later');
+      const input = field();
+      expect(inField(name)).toBe(false);
+      fireEvent.blur(input);
+      noField();
+      expect(bridge.sent).toEqual([RENAMED('b1', 'Later')]);
+      expect(titles()).toEqual(['Reading', 'News', 'Docs']);
+      expect(selected()).toEqual(['News']);
+      expect(document.activeElement).toBe(list());
+    },
+  );
+
+  test('is given up with Escape', () => {
+    const { bridge, deliver } = start();
+    deliver(rows(true));
+    rename('News');
+    type('Later');
+    const input = field();
+    inField('Escape');
+    fireEvent.blur(input);
+    noField();
+    expect(bridge.sent).toEqual([]);
+    expect(titles()).toEqual(['Reading', 'News', 'Docs']);
+    expect(document.activeElement).toBe(list());
+  });
+
+  test('leaves Return and Escape to an input method that composes', () => {
+    const { bridge, deliver } = start();
+    deliver(rows(true));
+    rename('News');
+    inField('Enter', { isComposing: true });
+    inField('Escape', { isComposing: true });
+    expect(field().value).toBe('News');
+    expect(bridge.sent).toEqual([]);
+  });
+
+  test('is written when the keyboard goes: another row, a triangle, the page itself', () => {
+    const { bridge, deliver } = start();
+    deliver(rows(true));
+    rename('News');
+    type('One');
+    pressRow('Docs');
+    expect(selected()).toEqual(['Docs']);
+    rename('News');
+    type('Two');
+    fireEvent.mouseDown(screen.getByRole('button', { name: 'Reading' }));
+    rename('News');
+    type('Three');
+    fireEvent.blur(field());
+    noField();
+    expect(bridge.sent).toEqual([
+      RENAMED('b1', 'One'),
+      RENAMED('b1', 'Two'),
+      RENAMED('b1', 'Three'),
+    ]);
+  });
+
+  test('has its keys and presses to itself', () => {
+    const { bridge, deliver } = start();
+    deliver(rows(true));
+    rename('Reading');
+    for (const name of ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'a']) {
+      expect(inField(name)).toBe(true);
+    }
+    press('Docs');
+    expect(selected()).toEqual(['Docs']);
+    const input = field();
+    expect(fireEvent.mouseDown(input)).toBe(true);
+    fireEvent.doubleClick(input);
+    fireEvent.mouseDown(input, { button: 2 });
+    fireEvent.contextMenu(input);
+    expect(selected()).toEqual(['Docs']);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(field()).toBe(input);
+    expect(bridge.sent).toEqual([]);
+  });
+
+  test('of an address opens nothing when a word of it is double clicked', () => {
+    const { bridge, deliver } = start();
+    deliver(rows(true));
+    doubleClick(NEWS);
+    const input = field();
+    type('half');
+    fireEvent.doubleClick(input);
+    expect(field()).toBe(input);
+    expect(input.value).toBe('half');
+    expect(bridge.sent).toEqual([]);
+  });
+
+  test('keeps its text, its caret and the keyboard over a new tree', () => {
+    const { bridge, deliver } = start();
+    deliver(rows(true));
+    rename('News');
+    type('Half a name');
+    field().setSelectionRange(4, 6);
+    const input = field();
+    deliver([
+      page('b0', 'First', NEWS),
+      page('b2', 'Docs', DOCS),
+      folder('f1', 'Reading', true),
+      page('b1', 'Renamed elsewhere', NEWS, 'f1'),
+    ]);
+    expect(field()).toBe(input);
+    expect(document.activeElement).toBe(input);
+    expect([input.value, input.selectionStart, input.selectionEnd]).toEqual(['Half a name', 4, 6]);
+    expect(bridge.sent).toEqual([]);
+  });
+
+  test('ends unwritten when a new tree has its row no more', () => {
+    const { bridge, deliver } = start();
+    deliver(rows(true));
+    const split = { ...page('b1', 'News', NEWS), panes: [{ title: 'Two', url: DOCS }] };
+    // Closed over, deleted, and a split, which has no one name.
+    for (const without of [rows(false), [page('b2', 'Docs', DOCS)], [split]]) {
+      rename('News');
+      type('Later');
+      deliver(without);
+      noField();
+      expect(document.activeElement).toBe(list());
+      deliver(rows(true));
+      noField();
+    }
+    expect(bridge.sent).toEqual([]);
+  });
+
+  test('is one: another one writes the first', () => {
+    const { bridge, deliver, edit } = start();
+    deliver(rows(true));
+    rename('News');
+    type('Later');
+    edit('f1');
+    expect(bridge.sent).toEqual([RENAMED('b1', 'Later')]);
+    expect(field().value).toBe('Reading');
+    expect(document.activeElement).toBe(field());
+  });
+
+  // Mac BookmarkManagerCellView.swift:89-98.
+  test('is not there for a split bookmark', () => {
+    const { deliver } = start();
+    deliver([SPLIT('vertical')]);
+    rightPress('One');
+    expect(menuRows()).not.toContain('Rename...');
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    doubleClick(NEWS);
+    noField();
+  });
+});
+
+// Mac BookmarkManagerViewController.swift:632-674, :1169-1174.
+describe('a new folder', () => {
+  const button = () => screen.getByRole('button', { name: 'New Folder' });
+  const pressButton = () => {
+    // The keyboard stays where it is.
+    expect(fireEvent.mouseDown(button())).toBe(false);
+    fireEvent.click(button());
+  };
+  const made = (parent: string, first: boolean) => ({
+    type: 'bookmarks_new_folder',
+    parent,
+    first,
+  });
+
+  test('of the button goes into the one selected folder, else to the top level', () => {
+    const { bridge, deliver } = start();
+    expect(screen.queryByRole('button')).toBeNull();
+    deliver([]);
+    pressButton();
+    deliver(rows(true));
+    pressButton();
+    press('News');
+    pressButton();
+    press('Reading');
+    pressButton();
+    expect(bridge.sent).toEqual([
+      made('', false),
+      made('', false),
+      made('', false),
+      made('f1', true),
+    ]);
+  });
+
+  test('of the menu goes to the end of that folder', () => {
+    const { bridge, deliver } = start();
+    deliver(rows(false));
+    rightPress('Reading');
+    choose('New Nested Folder...');
+    expect(bridge.sent).toEqual([made('f1', false)]);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  test('writes the name that is being edited first', () => {
+    const { bridge, deliver } = start();
+    deliver(rows(true));
+    rename('Reading');
+    type('Later');
+    pressButton();
+    expect(bridge.sent).toEqual([RENAMED('f1', 'Later'), made('f1', true)]);
+  });
+
+  test('is selected, shown and named as soon as it is there', () => {
+    const { bridge, deliver, edit } = start();
+    const into = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+    deliver(rows(false));
+    press('Docs');
+    edit('new');
+    noField();
+    expect(selected()).toEqual(['Docs']);
+    deliver([folder('f1', 'Reading', true), folder('new', 'Untitled', false, 'f1')]);
+    into.mockClear();
+    edit('new');
+    // Its name is in the field.
+    expect(selected()).toEqual(['0 items']);
+    expect(allSelected()).toEqual([0, 8, 8]);
+    expect(document.activeElement).toBe(field());
+    expect(into.mock.contexts).toEqual([field().closest('.bookmarks-row')]);
+    type('Papers');
+    inField('Enter');
+    expect(bridge.sent).toEqual([RENAMED('new', 'Papers')]);
+  });
+
+  test('that is the first row of the page has the keyboard in its name', () => {
+    const { bridge, deliver } = start();
+    deliver([]);
+    act(() => {
+      bridge.deliver({
+        type: 'bookmarks_tree',
+        rows: [folder('new', 'Untitled', false)],
+        space: null,
+      });
+      bridge.deliver({ type: 'bookmarks_edit', guid: 'new' });
+    });
+    expect(document.activeElement).toBe(field());
+    expect(bridge.sent).toEqual([]);
   });
 });

@@ -116,6 +116,26 @@ body,
   white-space: nowrap;
 }
 
+/* Mac's push button (BMV:238-250), at the right end and in the heading's
+   middle (BMV:301-306). */
+.bookmarks-new-folder {
+  flex: none;
+  align-self: center;
+  height: 24px;
+  margin-inline-start: auto;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--popup);
+  font: inherit;
+  white-space: nowrap;
+  color: inherit;
+}
+
+.bookmarks-new-folder:active {
+  background: var(--selected);
+}
+
 /* In the middle of the list's place (BMV:264-266, :298-301). */
 .bookmarks-empty {
   display: grid;
@@ -266,6 +286,23 @@ body,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The text stays where it was (CELL:372-378). */
+.bookmarks-edit {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  margin: 0 -4px;
+  padding: 0 3px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  outline: none;
+  background: var(--popup);
+  font: inherit;
+  color: var(--fg);
+  user-select: text;
 }
 
 /* The line marks: the open mark, the globe, the folder and the split. */

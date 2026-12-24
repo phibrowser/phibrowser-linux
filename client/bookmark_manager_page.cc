@@ -131,7 +131,51 @@ void BookmarkManagerPages::OnPageMessage(int32_t panel, std::string_view json) {
       }
       break;
     }
+    case BookmarkManagerPageMessage::Kind::kRename: {
+      const auto row =
+          std::ranges::find(nodes, message->guid, &BookmarkNode::guid);
+      if (row != nodes.end() && row->panes.empty()) {
+        host_->Rename(panel, message->guid, message->text);
+      }
+      break;
+    }
+    case BookmarkManagerPageMessage::Kind::kSetUrl: {
+      const BookmarkNode* const row =
+          FindRow(nodes, message->guid, /*folder=*/false);
+      if (row && row->panes.empty()) {
+        host_->SetUrl(panel, message->guid, message->text);
+      }
+      break;
+    }
+    case BookmarkManagerPageMessage::Kind::kNewFolder:
+      if (message->guid.empty() ||
+          FindRow(nodes, message->guid, /*folder=*/true)) {
+        const auto first =
+            message->first
+                ? std::ranges::find(nodes, message->guid, &BookmarkNode::parent)
+                : nodes.end();
+        MakeFolder(panel, message->guid,
+                   first == nodes.end() ? std::string() : first->guid);
+      }
+      break;
   }
+}
+
+void BookmarkManagerPages::MakeFolder(int32_t panel,
+                                      const std::string& parent,
+                                      const std::string& before) {
+  const std::string made = host_->NewFolder(panel, parent, before);
+  if (made.empty()) {
+    return;
+  }
+  PostTree(panel);
+  // Looked up after the calls, which may re-enter and remove the page.
+  const auto page = pages_.find(panel);
+  if (page == pages_.end() || !page->second.ready) {
+    return;
+  }
+  const Post post = page->second.post;
+  post(BookmarksEditMessage(made));
 }
 
 BookmarkManagerPages::Tree BookmarkManagerPages::TreeOf(int32_t panel) {
@@ -145,6 +189,7 @@ BookmarkManagerPages::Tree BookmarkManagerPages::TreeOf(int32_t panel) {
       row.panes.push_back({BookmarkRowTitle(pane.title, pane.url), pane.url});
     }
     row.layout = node.layout;
+    row.saved_title = node.title;
     tree.rows.push_back(std::move(row));
   }
   tree.space = host_->Space(panel);

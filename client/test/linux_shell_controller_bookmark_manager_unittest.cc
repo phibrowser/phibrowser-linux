@@ -70,13 +70,24 @@ BookmarkManagerSpace SpaceOf(const char* id) {
   return {space.name, space.icon};
 }
 
+// The bookmarks_tree message of `rows`, each saved under the title it shows
+// unless it says otherwise.
+std::string TreeMessage(std::vector<BookmarkManagerRow> rows,
+                        const std::optional<BookmarkManagerSpace>& space) {
+  for (BookmarkManagerRow& row : rows) {
+    if (row.saved_title.empty()) {
+      row.saved_title = row.title;
+    }
+  }
+  return BookmarksTreeMessage(rows, space);
+}
+
 // The bookmarks_tree message of one folder in the Space `space`, one of two.
 std::string TreeOf(const std::string& guid,
                    const std::string& title,
                    bool expanded,
                    const char* space = "default-space") {
-  return BookmarksTreeMessage({{guid, "", title, "", true, expanded}},
-                              SpaceOf(space));
+  return TreeMessage({{guid, "", title, "", true, expanded}}, SpaceOf(space));
 }
 
 // The sidebar's messages (protocol/README.md).
@@ -389,21 +400,148 @@ TEST_F(BookmarkManagerControllerTest, ThePageOfASpaceNotShownOpensNothing) {
   EXPECT_EQ(tabs_.CountCalls("activate "), 0);
 }
 
+constexpr char kRenameB1[] =
+    R"({"v":1,"type":"bookmarks_rename","guid":"b1","title":" Later "})";
+constexpr char kUrlB1[] =
+    R"({"v":1,"type":"bookmarks_set_url","guid":"b1","url":"new.example/a"})";
+constexpr char kFolderFirstInF1[] =
+    R"({"v":1,"type":"bookmarks_new_folder","parent":"f1","first":true})";
+constexpr char kFolderAtTheEnd[] =
+    R"({"v":1,"type":"bookmarks_new_folder","parent":"","first":false})";
+
+// Mac BookmarkManagerViewController.swift:1526-1533.
+TEST_F(BookmarkManagerControllerTest, ANameTypedInThePageShowsInTheSidebar) {
+  source_.store.Tree("default-space") = {
+      {"b1", "", "News", "https://news.example/", false}};
+  Start();
+  Ready(1);
+  host_.panel_log.clear();
+  source_.store.calls.clear();
+  const size_t before = SidebarSent();
+  Send(1, kRenameB1);
+  EXPECT_EQ(source_.store.calls, (Log{"rename b1 Later"}));
+  EXPECT_GT(SidebarSent(), before);
+  EXPECT_TRUE(SameMessages(
+      Log{TreeMessage({{"b1", "", "Later", "https://news.example/"}},
+                      SpaceOf("default-space"))},
+      Trees(1)));
+  // The same name again, and none at all.
+  Send(1, kRenameB1);
+  Send(1, R"({"v":1,"type":"bookmarks_rename","guid":"b1","title":" "})");
+  EXPECT_EQ(source_.store.calls.size(), 1u);
+  EXPECT_EQ(Trees(1).size(), 1u);
+}
+
+// Mac BookmarkManagerViewController.swift:1540-1552, BookmarkModel.swift:
+// 597-613.
+TEST_F(BookmarkManagerControllerTest, ATypedAddressIsLoadedByTheBoundTab) {
+  source_.store.Tree("default-space") = {
+      {"b1", "", "News", "https://news.example/", false}};
+  TabsSnapshot tabs = Tabs(kBookmarks);
+  tabs.items[1].tag = "b1";
+  Start(tabs);
+  Ready(1);
+  host_.panel_log.clear();
+  source_.store.calls.clear();
+  tabs_.calls.clear();
+  Send(1, kUrlB1);
+  EXPECT_EQ(source_.store.calls, (Log{"url b1 https://new.example/a"}));
+  EXPECT_EQ(tabs_.CountCalls("inplace 100 " + std::to_string(tabs.items[1].id) +
+                             " https://new.example/a"),
+            1);
+  EXPECT_EQ(tabs_.CountCalls("tag "), 0);
+  EXPECT_TRUE(SameMessages(
+      Log{TreeMessage({{"b1", "", "News", "https://new.example/a"}},
+                      SpaceOf("default-space"))},
+      Trees(1)));
+  tabs_.calls.clear();
+  Send(1, kUrlB1);
+  Send(1, R"({"v":1,"type":"bookmarks_set_url","guid":"b1","url":"a b"})");
+  EXPECT_EQ(source_.store.calls.size(), 1u);
+  EXPECT_EQ(tabs_.CountCalls("inplace "), 0);
+}
+
+// Mac BookmarkManagerViewController.swift:648-674. The page never sees the
+// folder at the end, where the store makes it.
+TEST_F(BookmarkManagerControllerTest, ANewFolderIsFirstInItsParentAndEdited) {
+  source_.store.Tree("default-space") = {
+      {"f1", "", "Home", "", true},
+      {"b1", "f1", "News", "https://news.example/", false},
+      {"b2", "", "Docs", "https://docs.example/", false}};
+  Start();
+  Ready(1);
+  host_.panel_log.clear();
+  Send(1, kFolderFirstInF1);
+  EXPECT_TRUE(SameMessages(
+      (Log{TreeMessage({{"f1", "", "Home", "", true, true},
+                        {"F1", "f1", "Untitled", "", true},
+                        {"b1", "f1", "News", "https://news.example/"},
+                        {"b2", "", "Docs", "https://docs.example/"}},
+                       SpaceOf("default-space")),
+           BookmarksEditMessage("F1")}),
+      Posted(1)));
+  EXPECT_EQ(source_.store.expanded, (std::set<std::string>{"f1"}));
+  Send(1, kFolderAtTheEnd);
+  EXPECT_EQ(source_.store.Tree("default-space").back().guid, "F2");
+  EXPECT_EQ(source_.store.Tree("default-space").back().parent, "");
+}
+
+// Mac BookmarkManagerViewController.swift:1169-1174.
+TEST_F(BookmarkManagerControllerTest, ANestedFolderIsLastInItsParent) {
+  source_.store.Tree("default-space") = {
+      {"f1", "", "Home", "", true},
+      {"b1", "f1", "News", "https://news.example/", false},
+      {"b2", "", "Docs", "https://docs.example/", false}};
+  Start();
+  Ready(1);
+  Send(1,
+       R"({"v":1,"type":"bookmarks_new_folder","parent":"f1","first":false})");
+  std::vector<std::string> guids;
+  for (const BookmarkNode& node : source_.store.Tree("default-space")) {
+    guids.push_back(node.guid);
+  }
+  EXPECT_EQ(guids, (Log{"f1", "b1", "F1", "b2"}));
+}
+
+TEST_F(BookmarkManagerControllerTest, AFolderTheStoreRefusesIsNotEdited) {
+  Start();
+  Ready(1);
+  host_.panel_log.clear();
+  source_.store.succeed = false;
+  Send(1, kFolderAtTheEnd);
+  EXPECT_TRUE(Posted(1).empty());
+}
+
+TEST_F(BookmarkManagerControllerTest, ThePageOfASpaceNotShownWritesNothing) {
+  source_.store.Tree("default-space")
+      .push_back({"b1", "", "News", "https://news.example/", false});
+  Start();
+  Ready(1);
+  ShowS2(ThreeTabs());
+  source_.store.calls.clear();
+  for (const char* json :
+       {kRenameB1, kUrlB1, kFolderFirstInF1, kFolderAtTheEnd}) {
+    Send(1, json);
+  }
+  EXPECT_TRUE(source_.store.calls.empty());
+}
+
 TEST_F(BookmarkManagerControllerTest, WithoutAStoreTheTreeIsEmpty) {
   source_.without = true;
   Start();
   Ready(1);
   Send(1, kOpenF1);
-  EXPECT_TRUE(SameMessages(
-      Log{BookmarksTreeMessage({}, SpaceOf("default-space"))}, Trees(1)));
+  Send(1, kFolderAtTheEnd);
+  EXPECT_TRUE(
+      SameMessages(Log{TreeMessage({}, SpaceOf("default-space"))}, Trees(1)));
 }
 
 TEST_F(BookmarkManagerControllerTest, AStoreThatIsNotOpenGivesAnEmptyTree) {
   Start();
   source_.store.usable = false;
   Ready(1);
-  EXPECT_TRUE(SameMessages(
-      Log{BookmarksTreeMessage({}, SpaceOf("default-space"))}, Trees(1)));
+  EXPECT_TRUE(
+      SameMessages(Log{TreeMessage({}, SpaceOf("default-space"))}, Trees(1)));
 }
 
 // A client with no Spaces: the tab's Browser is in none.
@@ -442,8 +580,8 @@ TEST_F(BookmarkManagerControllerTest, AChangeInTheSidebarShowsInTheOpenPage) {
   change.bookmarks = true;
   source_.FireStoreChanged(change);
   host_.RunTasks();
-  EXPECT_TRUE(SameMessages(
-      Log{BookmarksTreeMessage({}, SpaceOf("default-space"))}, Trees(1)));
+  EXPECT_TRUE(
+      SameMessages(Log{TreeMessage({}, SpaceOf("default-space"))}, Trees(1)));
 }
 
 TEST_F(BookmarkManagerControllerTest, ARefreshThatChangesNoBookmarkIsSilent) {
@@ -472,7 +610,7 @@ TEST_F(BookmarkManagerControllerTest, TheSpaceIsNamedWhenThereAreTwo) {
   Start();
   Ready(1);
   EXPECT_TRUE(SameMessages(
-      Log{BookmarksTreeMessage({{"f1", "", "Home", "", true}}, std::nullopt)},
+      Log{TreeMessage({{"f1", "", "Home", "", true}}, std::nullopt)},
       Trees(1)));
   StoreChange change;
   change.spaces = true;
@@ -488,8 +626,7 @@ TEST_F(BookmarkManagerControllerTest, TheSpaceIsNamedWhenThereAreTwo) {
   BookmarkManagerSpace renamed = SpaceOf("default-space");
   renamed.name = "Private";
   EXPECT_TRUE(SameMessages(
-      Log{BookmarksTreeMessage({{"f1", "", "Home", "", true}}, renamed)},
-      Trees(1)));
+      Log{TreeMessage({{"f1", "", "Home", "", true}}, renamed)}, Trees(1)));
 }
 
 // As the History page's icons: the page asks again when one may have come.

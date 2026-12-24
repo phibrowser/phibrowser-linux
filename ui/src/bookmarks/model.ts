@@ -42,21 +42,40 @@ export interface PageState {
   readonly selected: string | null;
   /** The bookmark whose menu is open, and where it was pressed. */
   readonly menu: { readonly guid: string; readonly x: number; readonly y: number } | null;
+  readonly edit: Edit | null;
 }
 
+/** The cell that is an edit field. */
+export interface Edit {
+  readonly guid: string;
+  readonly column: 'website' | 'address';
+}
+
+/** Its row is on screen and no split bookmark's (Mac BookmarkManagerCellView.swift:89-98). */
+const canEdit = (tree: Tree, { guid }: Edit) =>
+  visibleRows(tree.rows).some(({ row }) => row.guid === guid && row.panes.length === 0);
+
 /**
- * The page with a new tree. The selection and the open menu stay with their
- * bookmark while its row is on screen, and are gone for good when it is not:
- * deleted, or in a folder that closed (Mac BookmarkManagerViewController.
- * swift:504-544, :583-593).
+ * The page with a new tree. The selection, the open menu and the edit field
+ * stay with their bookmark while its row is on screen. When it is not, being
+ * deleted or in a folder that closed, they are gone for good, and what was
+ * typed is not written (Mac BookmarkManagerViewController.swift:504-544,
+ * :583-593).
  */
-export function withTree({ selected, menu }: PageState, tree: Tree): PageState {
+export function withTree({ selected, menu, edit }: PageState, tree: Tree): PageState {
   const shown = new Set(visibleRows(tree.rows).map(({ row }) => row.guid));
   return {
     tree,
     selected: selected !== null && shown.has(selected) ? selected : null,
     menu: menu && shown.has(menu.guid) ? menu : null,
+    edit: edit && canEdit(tree, edit) ? edit : null,
   };
+}
+
+/** The page editing a cell, its row selected; as it was when that cannot be. */
+export function withEdit(state: PageState, edit: Edit): PageState {
+  if (!state.tree || !canEdit(state.tree, edit)) return state;
+  return { ...state, selected: edit.guid, menu: null, edit };
 }
 
 /**

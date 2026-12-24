@@ -1,6 +1,7 @@
 {
   "bookmarkManager.tab.title": "Bookmarks",
   "bookmarkManager.header.title": "Bookmarks",
+  "bookmarkManager.header.newFolderAction": "New Folder",
   "bookmarkManager.column.websiteTitle": "Website",
   "bookmarkManager.column.addressTitle": "Address",
   "bookmarkManager.emptyState.message": "No bookmarks in this Space",
@@ -12,5 +13,7 @@
   "sidebar.bookmarkContextMenu.copyRightSecondaryUrl": "Copy Right URL",
   "sidebar.bookmarkContextMenu.copyTopPrimaryUrl": "Copy Top URL",
   "sidebar.bookmarkContextMenu.copyBottomSecondaryUrl": "Copy Bottom URL",
+  "sidebar.bookmarkContextMenu.renameAction": "Rename...",
+  "sidebar.bookmarkContextMenu.newNestedFolderAction": "New Nested Folder...",
   "sidebar.bookmarkContextMenu.openInNewTabAction": "Open in New Tab"
 }

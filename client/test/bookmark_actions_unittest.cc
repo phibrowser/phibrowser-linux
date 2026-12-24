@@ -978,6 +978,45 @@ TEST(BookmarkActionsTest, TheFolderListIsTheSpacesFoldersDepthFirst) {
   EXPECT_TRUE(f.actions.FolderList(At(7, "U")).empty());
 }
 
+// Mac BookmarkManagerViewController.swift:1540-1552, BookmarkModel.swift:
+// 597-613.
+TEST(BookmarkActionsTest, SetUrlWritesTheAddressAloneAndLoadsTheBoundTab) {
+  Fixture f;
+  f.store.Tree("S") = {Mark("a", "", "https://a/")};
+  const std::vector<TabItem> tabs = {Tab(5, "https://a/away", "a"),
+                                     Tab(6, "https://n/")};
+  EXPECT_TRUE(f.actions.SetUrl(At(), tabs, "a", " n.example/x "));
+  EXPECT_EQ(f.store.calls,
+            (std::vector<std::string>{"url a https://n.example/x"}));
+  EXPECT_EQ(f.backend.calls,
+            (std::vector<std::string>{"inplace 7 5 https://n.example/x"}));
+  // Not open: only the store.
+  EXPECT_TRUE(f.actions.SetUrl(At(), {}, "a", "phi://version/"));
+  ASSERT_EQ(f.store.calls.size(), 2u);
+  EXPECT_EQ(f.store.calls[1], "url a chrome://version/");
+  EXPECT_EQ(f.backend.calls.size(), 1u);
+  // As the row shows it.
+  EXPECT_FALSE(f.actions.SetUrl(At(), tabs, "a", "phi://version/"));
+  EXPECT_EQ(f.store.calls.size(), 2u);
+}
+TEST(BookmarkActionsTest, SetUrlRefusesWhatIsNoAddressOrNoPage) {
+  Fixture f;
+  BookmarkNode split = Mark("s", "", "https://s/");
+  split.panes = {{"https://t/", "T"}};
+  f.store.Tree("S") = {Folder("f", ""), Mark("a", "", "https://a/"), split};
+  f.store.Tree("T") = {Mark("b", "", "https://b/")};
+  const std::vector<TabItem> tabs = {Tab(5, "https://a/", "a")};
+  for (const char* typed : {"", "  ", "not a url", "https://a/", "a/"}) {
+    EXPECT_FALSE(f.actions.SetUrl(At(), tabs, "a", typed)) << typed;
+  }
+  for (const char* guid : {"f", "s", "b", "gone"}) {
+    EXPECT_FALSE(f.actions.SetUrl(At(), tabs, guid, "https://n/")) << guid;
+  }
+  EXPECT_TRUE(f.store.calls.empty());
+  f.store.succeed = false;
+  EXPECT_FALSE(f.actions.SetUrl(At(), tabs, "a", "https://n/"));
+  EXPECT_TRUE(f.backend.calls.empty());
+}
 // The editor's Save (Mac BookmarkModel+Sidebar.swift:500-528,
 // BookmarkModel.swift:543-613): name and address in one write, then a move
 // to the end of the chosen folder only when it changed.

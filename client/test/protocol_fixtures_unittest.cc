@@ -4228,23 +4228,29 @@ TEST(DownloadsFixturesTest, TheClientMessagesAreTheFixtures) {
 // ---- Bookmarks page -------------------------------------------------------
 
 TEST(BookmarksFixturesTest, TheFixturesAreWrittenAndRead) {
-  EXPECT_EQ((std::set<std::string>{"icons", "tree"}),
+  EXPECT_EQ((std::set<std::string>{"edit", "icons", "tree"}),
             FixtureNames("client-to-bookmarks"));
-  EXPECT_EQ((std::set<std::string>{"expand", "open", "open_new_tab"}),
+  EXPECT_EQ((std::set<std::string>{"expand", "new_folder", "open",
+                                   "open_new_tab", "rename", "set_url"}),
             FixtureNames("bookmarks-to-client"));
   BookmarkManagerRow split{"b2", "", "Docs", "https://docs.example/"};
   split.panes = {{"maps.example", "https://maps.example/"},
                  {"Mail", "https://mail.example/"}};
   split.layout = "horizontal";
-  EXPECT_TRUE(
-      JsonEq(LoadCompact("client-to-bookmarks", "tree"),
-             BookmarksTreeMessage(
-                 {{"f1", "", "Reading", "", true, true},
-                  {"b1", "f1", "news.example", "https://news.example/today"},
-                  split},
-                 BookmarkManagerSpace{"Work", "emoji:1f4bc"})));
+  split.saved_title = "Docs";
+  BookmarkManagerRow folder{"f1", "", "Reading", "", true, true};
+  folder.saved_title = "Reading";
+  BookmarkManagerRow untitled{"b1", "f1", "news.example",
+                              "https://news.example/today"};
+  untitled.saved_title = " ";
+  EXPECT_TRUE(JsonEq(
+      LoadCompact("client-to-bookmarks", "tree"),
+      BookmarksTreeMessage({folder, untitled, split},
+                           BookmarkManagerSpace{"Work", "emoji:1f4bc"})));
   EXPECT_TRUE(JsonEq(LoadCompact("client-to-bookmarks", "icons"),
                      BookmarksIconsMessage(7, 3)));
+  EXPECT_TRUE(JsonEq(LoadCompact("client-to-bookmarks", "edit"),
+                     BookmarksEditMessage("f1")));
   const auto expand = ParseBookmarkManagerPageMessage(
       LoadCompact("bookmarks-to-client", "expand"));
   ASSERT_TRUE(expand.has_value());
@@ -4267,6 +4273,34 @@ TEST(BookmarksFixturesTest, TheFixturesAreWrittenAndRead) {
       new_tab.value_or(BookmarkManagerPageMessage{});
   EXPECT_EQ(BookmarkManagerPageMessage::Kind::kOpenNewTab, in_new_tab.kind);
   EXPECT_EQ((std::vector<std::string>{"b1"}), in_new_tab.guids);
+}
+
+TEST(BookmarksFixturesTest, TheEditsAreRead) {
+  using Kind = BookmarkManagerPageMessage::Kind;
+  const auto rename = ParseBookmarkManagerPageMessage(
+      LoadCompact("bookmarks-to-client", "rename"));
+  ASSERT_TRUE(rename.has_value());
+  const BookmarkManagerPageMessage renamed =
+      rename.value_or(BookmarkManagerPageMessage{});
+  EXPECT_EQ(Kind::kRename, renamed.kind);
+  EXPECT_EQ("b1", renamed.guid);
+  EXPECT_EQ("News", renamed.text);
+  const auto set_url = ParseBookmarkManagerPageMessage(
+      LoadCompact("bookmarks-to-client", "set_url"));
+  ASSERT_TRUE(set_url.has_value());
+  const BookmarkManagerPageMessage addressed =
+      set_url.value_or(BookmarkManagerPageMessage{});
+  EXPECT_EQ(Kind::kSetUrl, addressed.kind);
+  EXPECT_EQ("b1", addressed.guid);
+  EXPECT_EQ("news.example", addressed.text);
+  const auto new_folder = ParseBookmarkManagerPageMessage(
+      LoadCompact("bookmarks-to-client", "new_folder"));
+  ASSERT_TRUE(new_folder.has_value());
+  const BookmarkManagerPageMessage made =
+      new_folder.value_or(BookmarkManagerPageMessage{});
+  EXPECT_EQ(Kind::kNewFolder, made.kind);
+  EXPECT_EQ("f1", made.guid);
+  EXPECT_TRUE(made.first);
 }
 
 // The extensions menu button and its popup.

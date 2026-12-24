@@ -133,6 +133,16 @@ class BookmarkActions {
   bool Rename(const Where& where,
               const std::string& guid,
               const std::string& text);
+  // The Bookmarks page's address edited in its row (Mac
+  // BookmarkManagerViewController.swift:1540-1552, BookmarkModel.swift:
+  // 564-613): normalized and stored in the framework's form as by Edit(), the
+  // name untouched; the tab bound to the bookmark loads it in place. Nothing
+  // for what is no URL, the saved address, a folder or a split bookmark. True
+  // when it was written.
+  bool SetUrl(const Where& where,
+              const std::vector<TabItem>& tabs,
+              const std::string& guid,
+              const std::string& typed);
   // Delete: the row (a folder with its contents) goes and the
   // pages open for it in this Browser close. True when the store deleted it.
   bool Delete(const Where& where,

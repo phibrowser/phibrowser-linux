@@ -659,6 +659,27 @@ bool BookmarkActions::Rename(const Where& where,
   return store_->Rename(guid, name);
 }
 
+bool BookmarkActions::SetUrl(const Where& where,
+                             const std::vector<TabItem>& tabs,
+                             const std::string& guid,
+                             const std::string& typed) {
+  const std::optional<std::string> normalized = NormalizeEditedUrl(typed);
+  if (!store_ || !normalized) {
+    return false;
+  }
+  const std::string saved = ForFrameworkUrl(*normalized);
+  const std::vector<BookmarkNode> nodes = Nodes(where);
+  const BookmarkNode* node = FindNode(nodes, guid);
+  if (!node || node->folder || !node->panes.empty() || saved == node->url ||
+      !store_->UpdateUrl(guid, saved)) {
+    return false;
+  }
+  if (const TabItem* open = TabMarked(tabs, guid)) {
+    backend_->NavigateTabInPlace(where.instance, open->id, saved);
+  }
+  return true;
+}
+
 bool BookmarkActions::Delete(const Where& where,
                              const std::vector<TabItem>& tabs,
                              const std::string& guid) {

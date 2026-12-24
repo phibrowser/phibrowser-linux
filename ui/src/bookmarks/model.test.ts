@@ -14,6 +14,7 @@ const folder = (guid: string, parent: string, expanded: boolean): BookmarkRow =>
   expanded,
   panes: [],
   layout: '',
+  saved_title: guid,
 });
 const page = (guid: string, parent: string): BookmarkRow => ({
   guid,
@@ -24,6 +25,7 @@ const page = (guid: string, parent: string): BookmarkRow => ({
   expanded: false,
   panes: [],
   layout: '',
+  saved_title: guid,
 });
 const shown = (rows: readonly BookmarkRow[]) =>
   visibleRows(rows).map(({ row, level }) => `${String(level)}:${row.guid}`);
