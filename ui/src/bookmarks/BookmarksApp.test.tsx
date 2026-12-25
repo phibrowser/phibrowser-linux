@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type {
   BookmarkRow,
   BookmarksClientMessage,
@@ -1412,5 +1412,134 @@ describe('a search', () => {
     const second = start();
     second.deliver(tree(false, false));
     expect(box().value).toBe('');
+  });
+});
+
+// Mac BookmarkManagerViewController.swift:392-411: both columns can be
+// resized by the user, neither under 100.
+describe('the column handle', () => {
+  const PAGE_WIDTH = 600;
+  // jsdom has no pointer capture.
+  beforeEach(() => {
+    HTMLElement.prototype.setPointerCapture = vi.fn();
+  });
+  const handle = () => document.querySelector<HTMLElement>('.bookmarks-resize')!;
+  const list = () => screen.getByRole('treegrid');
+  const shift = () => list().style.getPropertyValue('--column-shift');
+  /** The pixels the border has moved from where the default puts it. */
+  const moved = () => Number.parseFloat(shift() || '0');
+  /** jsdom has no layout: the header is 600 wide, Website 220 (50% - 80). */
+  const lay = () => {
+    const heads = document.querySelector<HTMLElement>('.bookmarks-heads')!;
+    const website = screen.getAllByRole('columnheader')[0]!;
+    const rect = (width: number) => ({ width, left: 0, right: width }) as DOMRect;
+    vi.spyOn(heads, 'getBoundingClientRect').mockReturnValue(rect(PAGE_WIDTH));
+    vi.spyOn(website, 'getBoundingClientRect').mockReturnValue(rect(PAGE_WIDTH / 2 - 80 + moved()));
+  };
+  const open = () => {
+    const started = start();
+    started.deliver(rows(true));
+    lay();
+    return started;
+  };
+  const drag = (...xs: number[]) => {
+    const [first, ...rest] = xs;
+    fireEvent.pointerDown(handle(), { button: 0, clientX: first, pointerId: 1 });
+    for (const x of rest) fireEvent.pointerMove(handle(), { clientX: x, pointerId: 1 });
+    fireEvent.pointerUp(handle(), { clientX: xs[xs.length - 1], pointerId: 1 });
+  };
+
+  test('is on the border of the two heads, not a tab stop, with no text', () => {
+    open();
+    const heads = document.querySelector('.bookmarks-heads')!;
+    expect(heads.contains(handle())).toBe(true);
+    expect(handle().textContent).toBe('');
+    expect(handle().getAttribute('tabindex')).toBeNull();
+    expect(screen.getAllByRole('columnheader')).toHaveLength(2);
+    // Not one of the heads' spans: their rules and every count of them stay.
+    expect(heads.querySelectorAll(':scope > span')).toHaveLength(2);
+  });
+
+  test('moves the border with the pointer, to the right and to the left', () => {
+    open();
+    expect(moved()).toBe(0);
+    drag(300, 320, 360);
+    expect(moved()).toBe(60);
+    lay();
+    drag(300, 280, 250);
+    expect(moved()).toBe(10);
+  });
+
+  test('keeps Website and Address at 100 at the least', () => {
+    open();
+    drag(300, 100, -500);
+    // Website 220 -> 100.
+    expect(moved()).toBe(-120);
+    lay();
+    drag(0, 900);
+    // Address 100: Website 500.
+    expect(moved()).toBe(500 - 220);
+  });
+
+  test('moves the border at once after the page got narrower than the shift allows', () => {
+    open();
+    drag(300, 100, -500);
+    expect(moved()).toBe(-120);
+    // A header of 400: the style holds Website at 100 whatever the shift.
+    const heads = document.querySelector<HTMLElement>('.bookmarks-heads')!;
+    const website = screen.getAllByRole('columnheader')[0]!;
+    const rect = (width: number) => ({ width, left: 0, right: width }) as DOMRect;
+    vi.spyOn(heads, 'getBoundingClientRect').mockReturnValue(rect(400));
+    vi.spyOn(website, 'getBoundingClientRect').mockReturnValue(rect(100));
+    drag(300, 350);
+    // Website 150 at 400: 400 / 2 - 80 + shift = 150.
+    expect(moved()).toBe(30);
+  });
+
+  test('is one property on the list, which the heads and the rows both read', () => {
+    open();
+    drag(300, 340);
+    expect(list().contains(document.querySelector('.bookmarks-heads'))).toBe(true);
+    expect(list().contains(screen.getAllByRole('row')[1]!)).toBe(true);
+    expect(shift()).toBe('40px');
+  });
+
+  test('goes on when the pointer leaves the header, and ends at the release', () => {
+    open();
+    const capture = vi.fn();
+    handle().setPointerCapture = capture;
+    fireEvent.pointerDown(handle(), { button: 0, clientX: 300, pointerId: 7 });
+    expect(capture).toHaveBeenCalledWith(7);
+    fireEvent.pointerMove(handle(), { clientX: 330, pointerId: 7 });
+    expect(moved()).toBe(30);
+    fireEvent.pointerUp(handle(), { clientX: 330, pointerId: 7 });
+    fireEvent.pointerMove(handle(), { clientX: 500, pointerId: 7 });
+    expect(moved()).toBe(30);
+  });
+
+  test('a press and release without a move changes nothing, and keeps the selection', () => {
+    open();
+    press('News');
+    expect(selected()).toEqual(['News']);
+    drag(300);
+    expect(shift()).toBe('');
+    expect(selected()).toEqual(['News']);
+  });
+
+  test('a press on it selects no row and opens no menu', () => {
+    open();
+    expect(fireEvent.mouseDown(handle())).toBe(true);
+    expect(selected()).toEqual([]);
+    fireEvent.contextMenu(handle());
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  test('a page mounted again has the default columns', () => {
+    open();
+    drag(300, 380);
+    expect(moved()).toBe(80);
+    cleanup();
+    open();
+    expect(shift()).toBe('');
   });
 });

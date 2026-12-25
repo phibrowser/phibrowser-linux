@@ -279,8 +279,64 @@ function Row({
   );
 }
 
+/** The least width of either column (Mac Column.minimumWidth, BMV:71). */
+const MIN_COLUMN = 100;
+/** Half of how much wider Address starts than Website (Mac
+ * defaultWidthDifference 160, BMV:72). */
+const HALF_DIFFERENCE = 80;
+
+/**
+ * The handle on the border of the two heads. It moves Website by what the
+ * pointer moves and Address has the rest, neither under 100. The pointer is
+ * captured, so the drag goes on beyond the header and ends at the release.
+ */
+function ColumnHandle({ onShift }: { onShift: (shift: number) => void }) {
+  const drag = useRef<{ x: number; website: number; total: number } | null>(null);
+  return (
+    <div
+      role="presentation"
+      className="bookmarks-resize"
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        const head = event.currentTarget.parentElement;
+        const website = head?.firstElementChild;
+        if (!head || !website) return;
+        drag.current = {
+          x: event.clientX,
+          website: website.getBoundingClientRect().width,
+          total: head.getBoundingClientRect().width,
+        };
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      }}
+      onPointerMove={(event) => {
+        const start = drag.current;
+        if (!start) return;
+        const widest = Math.max(MIN_COLUMN, start.total - MIN_COLUMN);
+        const width = Math.min(
+          widest,
+          Math.max(MIN_COLUMN, start.website + event.clientX - start.x),
+        );
+        // From the width shown, not the shift at the press: the style holds
+        // Website inside its limits, so that shift can be further out.
+        onShift(width - (start.total / 2 - HALF_DIFFERENCE));
+      }}
+      onPointerUp={() => {
+        drag.current = null;
+      }}
+      onPointerCancel={() => {
+        drag.current = null;
+      }}
+    />
+  );
+}
+
 function Tree({ visible, selected, list, ...rest }: TreeProps) {
   const { edit, bridge, onSelect, searching } = rest;
+  // How far a drag of the border has moved Website from where it starts; not
+  // kept: a page shown again starts from the default (Mac sets the widths
+  // once per opened page, BMV:442-462).
+  const [shift, setShift] = useState(0);
   // The list has the keyboard while the page is shown (Mac focusContent,
   // BookmarkManagerViewController.swift:193-195): nothing else takes it, so
   // it is there again when the client gives it back to the page. Only an edit
@@ -329,11 +385,15 @@ function Tree({ visible, selected, list, ...rest }: TreeProps) {
       aria-label={t('bookmarkManager.header.title')}
       aria-activedescendant={selected === null ? undefined : rowId(selected)}
       tabIndex={0}
+      style={
+        shift === 0 ? undefined : ({ '--column-shift': `${shift.toString()}px` } as CSSProperties)
+      }
       onKeyDown={onKeyDown}
     >
       <div role="row" className="bookmarks-heads">
         <span role="columnheader">{t('bookmarkManager.column.websiteTitle')}</span>
         <span role="columnheader">{t('bookmarkManager.column.addressTitle')}</span>
+        <ColumnHandle onShift={setShift} />
       </div>
       {visible.map((one) => (
         <Row key={one.row.guid} {...one} {...rest} selected={one.row.guid === selected} />

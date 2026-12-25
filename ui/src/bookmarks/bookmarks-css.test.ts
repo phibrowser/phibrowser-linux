@@ -40,8 +40,18 @@ test("the heading and the rows have Mac's sizes", () => {
   expect(raw).toContain('calc(var(--level) * 18px)');
 });
 
-test('Address starts 160 wider than Website, both at least 100', () => {
-  expect(raw).toContain('grid-template-columns: max(100px, calc(50% - 80px)) minmax(100px, 1fr)');
+test('Address starts 160 wider than Website, both at least 100, whatever the drag', () => {
+  expect(raw).toContain(
+    '--website-width: clamp(100px, calc(50% - 80px + var(--column-shift, 0px)), calc(100% - 100px))',
+  );
+  expect(raw).toContain('grid-template-columns: var(--website-width) minmax(100px, 1fr)');
+  // The narrow rule is as it was.
+  expect(raw).toContain('grid-template-columns: minmax(0, 3fr) minmax(0, 2fr)');
+});
+
+test('the column handle is 8 wide on the border, with the resize cursor', () => {
+  expect(styleOf('bookmarks-resize').cursor).toBe('col-resize');
+  expect(styleOf('bookmarks-resize').width).toBe('8px');
 });
 
 test('an emoji Space icon is drawn in colour', () => {

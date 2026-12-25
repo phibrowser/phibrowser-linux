@@ -223,15 +223,31 @@ body,
   scroll-padding-top: 28px;
   outline: none;
   user-select: none;
+
+  /* Address starts 160 wider than Website, neither under 100 (BMV:68-73,
+     :442-462); both grow and shrink with the page. A drag of the border
+     (BMV:392-411) sets --column-shift, how far Website is from that start; the
+     limits hold whatever the page's width then is. */
+  --website-width: clamp(100px, calc(50% - 80px + var(--column-shift, 0px)), calc(100% - 100px));
 }
 
-/* Address starts 160 wider than Website, neither under 100 (BMV:68-73,
-   :442-462); both grow and shrink with the page. */
 .bookmarks-heads,
 .bookmarks-row {
   display: grid;
   flex: none;
-  grid-template-columns: max(100px, calc(50% - 80px)) minmax(100px, 1fr);
+  grid-template-columns: var(--website-width) minmax(100px, 1fr);
+}
+
+/* On the border of the two heads, 8 wide; the row's own press is not it. */
+.bookmarks-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--website-width);
+  width: 8px;
+  margin-left: -4px;
+  cursor: col-resize;
+  touch-action: none;
 }
 
 .bookmarks-heads {
@@ -465,6 +481,10 @@ body,
   .bookmarks-heads,
   .bookmarks-row {
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+
+  .bookmarks-resize {
+    display: none;
   }
 }
 
