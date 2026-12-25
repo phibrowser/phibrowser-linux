@@ -162,7 +162,6 @@ export function TabList({
                 id={unit.id}
                 panes={unit.panes}
                 showUnloaded={showUnloaded}
-                draggable={segment.group === null}
                 dropSlot={splitAt?.target === unit.panes[0]?.id ? splitAt?.slot : undefined}
               />
             ),

@@ -8939,19 +8939,36 @@ bool IsPinOrBookmarkRequest(PageActionKind kind) {
   }
 }
 
+// Whether `item` moves with the tab `moving`: it is that tab, or a pane of its
+// split.
+bool InUnit(const TabItem& moving, const TabItem& item) {
+  return item.id == moving.id ||
+         (!moving.split_id.empty() && item.split_id == moving.split_id);
+}
+
+// Whether the split of `moving` can move as one row: no pane is marked (a
+// pinned split's) and all are in the same group or in none, as the page draws
+// one. True for a tab in no split.
+bool MovesAsOne(const std::vector<TabItem>& items, const TabItem& moving) {
+  return moving.split_id.empty() ||
+         std::ranges::none_of(items, [&moving](const TabItem& item) {
+           return InUnit(moving, item) &&
+                  (item.group_id != moving.group_id || !item.tag.empty());
+         });
+}
+
 // A tab row dropped in the list (tab_move): `tab` goes before `before`, or,
 // when `before` is 0, after the last listed tab outside it (Mac: before the
 // next tab, else after the previous one, BrowserState.swift:8175-8193).
 // Any pane of a split names it: the framework's anchored moves take the split
 // as one unit, its panes together and in their order (Mac BrowserState.swift:
 // 7149-7152, :7755-7839). `before` in the split itself is nothing (:7780-7783),
-// and so is a split with a pane in a group or a marked pane (a pinned
-// split's).
-// Never into a group: MoveTabIntoGroup does that. A tab in a group leaves it,
-// whether its place changes or not (Mac
+// and so is a split that does not move as one.
+// Never into a group: MoveTabIntoGroup does that. A tab or a split in a group
+// leaves it, whether its place changes or not (Mac
 // SidebarTabListViewController.swift:3027-3080): the moves name no group. Where
 // its own place is the one named, only leaving is left to do: `before` is `tab`
-// for the slot right before the group whose first tab it is
+// (a split's first pane) for the slot right before the group it is first in
 // (SidebarGroupDropResolver.swift:274-276), and 0 when no other tab is listed.
 void MoveDraggedTab(TabBackend* backend,
                     int64_t window,
@@ -8959,19 +8976,12 @@ void MoveDraggedTab(TabBackend* backend,
                     int32_t tab,
                     int32_t before) {
   const auto moving = std::ranges::find(items, tab, &TabItem::id);
-  if (moving == items.end()) {
+  if (moving == items.end() || !MovesAsOne(items, *moving)) {
     return;
   }
   const auto in_unit = [&moving](const TabItem& item) {
-    return item.id == moving->id ||
-           (!moving->split_id.empty() && item.split_id == moving->split_id);
+    return InUnit(*moving, item);
   };
-  if (!moving->split_id.empty() &&
-      std::ranges::any_of(items, [&in_unit](const TabItem& item) {
-        return in_unit(item) && (!item.group_id.empty() || !item.tag.empty());
-      })) {
-    return;
-  }
   const bool grouped = !moving->group_id.empty();
   if (before == 0) {
     const auto last =
@@ -8993,15 +9003,16 @@ void MoveDraggedTab(TabBackend* backend,
   }
 }
 
-// A tab row dropped into the tab group `group` (tab_move with a group): `tab`
-// goes before the member `before`, or, when `before` is 0, after the last
-// member, inside the group (Mac TabGroupCellView.swift:1794-1826). One anchored
-// move that names the group does what Mac does in three steps, the move,
-// leaving the old group and joining this one
-// (SidebarTabListViewController.swift:5976-6043). Nothing for a pane of a
-// split, for a `before` that is no member or a split's later pane, and where
-// neither the place nor the group would change
-// (SidebarGroupDropResolver.swift:170-201).
+// A tab row or a split row dropped into the tab group `group` (tab_move with a
+// group): `tab`, or the whole split it is a pane of, goes before the member
+// `before`, or, when `before` is 0, after the last member, inside the group
+// (Mac TabGroupCellView.swift:1794-1826). One anchored move that names the
+// group does what Mac does in three steps, the move, leaving the old group and
+// joining this one (SidebarTabListViewController.swift:5976-6043). Nothing for
+// a split that does not move as one, for a `before` that is no member or a
+// split's later pane, and where neither the place nor the group would change
+// (SidebarGroupDropResolver.swift:170-201): the moving tabs' own places in
+// their group and the one right after them.
 void MoveTabIntoGroup(TabBackend* backend,
                       int64_t window,
                       const std::vector<TabItem>& items,
@@ -9009,7 +9020,7 @@ void MoveTabIntoGroup(TabBackend* backend,
                       int32_t before,
                       const std::string& group) {
   const auto moving = std::ranges::find(items, tab, &TabItem::id);
-  if (moving == items.end() || !moving->split_id.empty()) {
+  if (moving == items.end() || !MovesAsOne(items, *moving)) {
     return;
   }
   std::vector<const TabItem*> members;
@@ -9023,10 +9034,16 @@ void MoveTabIntoGroup(TabBackend* backend,
                                members.begin());
   };
   const size_t end = members.size();
-  const size_t own = place_of(tab);
+  const auto in_unit = [&moving](const TabItem* item) {
+    return InUnit(*moving, *item);
+  };
+  const auto own = static_cast<size_t>(std::ranges::find_if(members, in_unit) -
+                                       members.begin());
+  const auto size =
+      static_cast<size_t>(std::ranges::count_if(members, in_unit));
   const size_t to = before == 0 ? end : place_of(before);
   if (members.empty() || (before != 0 && to == end) ||
-      (own != end && (to == own || to == own + 1))) {
+      (own != end && to >= own && to <= own + size)) {
     return;
   }
   if (before == 0) {

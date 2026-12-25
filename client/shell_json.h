@@ -256,7 +256,7 @@ enum class PageActionKind {
   // id: a split segment's close button pressed with Alt held.
   kTabRemoveFromSplit,
   // id, before, group (optional): a tab row or a split row dragged to another
-  // place in the list, a tab row also into a tab group.
+  // place in the list, or into a tab group.
   kTabMove,
   // guid, before: a tab group's header dragged to another place in the list.
   kGroupMove,
@@ -286,7 +286,7 @@ struct PageAction {
   // `guid`, or what `guid`'s cell or bookmark becomes, is to stand before, 0
   // for after the last tab of the list.
   int32_t before = 0;
-  // kTabMove: the tab group the tab is to stand in, `before` a member of it, or
+  // kTabMove: the tab group the row is to stand in, `before` a member of it, or
   // 0 for after its last one; "" for a place outside every group.
   std::string group;
   // kTabSplit: the tab of the row dropped on (any pane of a split row), and the

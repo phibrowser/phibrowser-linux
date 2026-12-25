@@ -146,7 +146,7 @@ describe('dragging a tab row', () => {
     }
   });
 
-  it('lets no split row of a tab group be dragged, and follows the split out of the group', () => {
+  it('lets a split row be dragged in a tab group, out of it and in it again', () => {
     const splits = [{ id: 's', layout: 'vertical' as const, tabs: [1, 2] }];
     const groups = [{ id: 'g', title: '', color: 'blue' as const, collapsed: false }];
     const panes = (group?: string) =>
@@ -154,11 +154,11 @@ describe('dragging a tab row', () => {
     const { list, emit } = setup([...panes('g'), makeTab(3)], { splits, groups });
     const draggable = () => list.querySelector('.split-row')!.getAttribute('draggable') === 'true';
     expect(list.querySelector('.tab-group .split-row')).not.toBeNull();
-    expect(draggable()).toBe(false);
+    expect(draggable()).toBe(true);
     emit({ tabs: { items: [...panes(), makeTab(3)], splits } });
     expect(draggable()).toBe(true);
     emit({ tabs: { items: [...panes('g'), makeTab(3)], splits, groups } });
-    expect(draggable()).toBe(false);
+    expect(draggable()).toBe(true);
   });
 
   it('carries only its own empty marker and allows a move', () => {
@@ -668,9 +668,6 @@ describe('dropping a tab at the edges of the list', () => {
       ['its own upper half', 40],
       ['its own lower half', 66],
       ['the upper half of the row after it', 76],
-      ["a group header's lower half", 135],
-      ["a group's row, upper half", 150],
-      ["a group's row, lower half", 175],
     ])('shows no line and does nothing over %s', (_what, y) => {
       const { list, line, bridge } = setup(TABS, AROUND);
       const { data } = start(splitOf(list), segment(list, 2));
@@ -681,6 +678,22 @@ describe('dropping a tab at the edges of the list', () => {
       bridge.sent.length = 0;
       drag('drop', list, y, data);
       expect(bridge.sent).toEqual([]);
+    });
+
+    // Mac SidebarTabListViewController.swift:5976-6043: every pane joins.
+    it.each([
+      ["its header's lower half", 135, '143px', 5],
+      ["its row's upper half", 150, '143px', 5],
+      ["its row's lower half", 175, '179px', 0],
+    ])('joins a group over %s', (_what, y, top, before) => {
+      const { list, line, bridge } = setup(TABS, AROUND);
+      const { data } = start(splitOf(list), segment(list, 3));
+      drag('dragOver', list, y, data);
+      expect(line()?.style.top).toBe(top);
+      expect(line()?.getAttribute('data-in-group')).toBe('true');
+      bridge.sent.length = 0;
+      drag('drop', list, y, data);
+      expect(bridge.sent).toEqual([{ type: 'tab_move', id: 2, before, group: 'g' }]);
     });
 
     it('goes first from the New Tab row at the top', () => {
@@ -768,6 +781,91 @@ describe('dropping a tab at the edges of the list', () => {
       expect(drag('dragOver', list, 10, data)).toBe(true);
       drag('drop', list, 10, data);
       expect(bridge.sent).toEqual([]);
+    });
+  });
+
+  /*
+   * A split row of a tab group dragged (Mac TabGroupCellView.swift:1162-1186: it
+   * carries its first pane). The boxes: 1 at 0, the header at 36, 2 at 72, the
+   * split 3 | 4 at 108, 5 at 144, 6 at 180, the New Tab row at 216.
+   */
+  describe("a tab group's split row", () => {
+    const GROUPS = {
+      groups: [{ id: 'g', title: '', color: 'blue' as const, collapsed: false }],
+      splits: [{ id: 's', layout: 'vertical' as const, tabs: [3, 4] }],
+    };
+    const TABS = [
+      makeTab(1),
+      makeTab(2, { group: 'g' }),
+      makeTab(3, { group: 'g', split: 's' }),
+      makeTab(4, { group: 'g', split: 's' }),
+      makeTab(5, { group: 'g' }),
+      makeTab(6),
+    ];
+
+    it.each([
+      ['above the row over the group', 10, '-1px', 1],
+      ['right before its own group', 40, '35px', 2],
+      ['right after its own group', 185, '179px', 6],
+      ['at the New Tab row', 225, '215px', 0],
+      ['below the list', 350, '215px', 0],
+    ])('lands at every slot outside a group: %s', (_what, y, top, before) => {
+      const { list, line, bridge } = setup(TABS, GROUPS);
+      const split = list.querySelector('.split-row')!;
+      const { data, started } = start(split);
+      expect(started).toBe(true);
+      expect(sidebarDrag()).toMatchObject({ kind: 'tab', id: 3, split: true });
+      expect(drag('dragOver', list, y, data)).toBe(false);
+      expect(line()?.style.top).toBe(top);
+      expect(line()?.hasAttribute('data-in-group')).toBe(false);
+      bridge.sent.length = 0;
+      drag('drop', list, y, data);
+      fireEvent.dragEnd(split, { dataTransfer: data });
+      expect(bridge.sent).toEqual([{ type: 'tab_move', id: 3, before }]);
+      expect(line()).toBeNull();
+    });
+
+    it.each([
+      ["its header's lower half", 60, '71px', 2],
+      ['the upper half of the first member', 80, '71px', 2],
+      ['the lower half of the last member', 170, '179px', 0],
+    ])('moves inside its group: %s', (_what, y, top, before) => {
+      const { list, line, bridge } = setup(TABS, GROUPS);
+      const { data } = start(list.querySelector('.split-row')!);
+      drag('dragOver', list, y, data);
+      expect(line()?.style.top).toBe(top);
+      expect(line()?.getAttribute('data-in-group')).toBe('true');
+      bridge.sent.length = 0;
+      drag('drop', list, y, data);
+      expect(bridge.sent).toEqual([{ type: 'tab_move', id: 3, before, group: 'g' }]);
+    });
+
+    it.each([
+      ['the lower half of the member above', 100],
+      ['its own upper half', 115],
+      ['its own lower half', 135],
+      ['the upper half of the member below', 150],
+    ])('shows no line and does nothing over %s', (_what, y) => {
+      const { list, line, bridge } = setup(TABS, GROUPS);
+      const { data } = start(list.querySelector('.split-row')!);
+      drag('dragOver', list, 10, data);
+      expect(line()).not.toBeNull();
+      expect(drag('dragOver', list, y, data)).toBe(false);
+      expect(line()).toBeNull();
+      bridge.sent.length = 0;
+      drag('drop', list, y, data);
+      expect(bridge.sent).toEqual([]);
+    });
+
+    it('leaves a group it is the only row of by the header', () => {
+      const alone = TABS.filter(({ id }) => id !== 2 && id !== 5);
+      const { list, line, bridge } = setup(alone, GROUPS);
+      const { data } = start(list.querySelector('.split-row')!);
+      drag('dragOver', list, 40, data);
+      expect(line()?.style.top).toBe('35px');
+      bridge.sent.length = 0;
+      drag('drop', list, 40, data);
+      expect(bridge.sent).toEqual([{ type: 'tab_move', id: 3, before: 3 }]);
     });
   });
 
@@ -970,6 +1068,39 @@ describe('dropping a tab on the middle of a row', () => {
       drag('drop', list, 16, data);
       expect(bridge.sent).toEqual([{ type: 'tab_move', id, before: 1 }]);
     }
+  });
+
+  /*
+   * Mac merges no split into a tab or another split (SidebarTabListViewController
+   * .swift:3434, :3461, TabGroupCellView.swift:1707, :1731). The boxes: 1 at 0, the
+   * split 2 | 3 at 36, the header at 72, 4 at 108, the split 5 | 6 at 144.
+   */
+  it.each([
+    ['in no group, over a tab row', 2, 16, '-1px', { before: 1 }],
+    ["in no group, over a member's row", 2, 124, '107px', { before: 4, group: 'g' }],
+    ["in no group, over a member's split row", 2, 160, '143px', { before: 5, group: 'g' }],
+    ['in a group, over a tab row', 5, 16, '-1px', { before: 1 }],
+    ["in a group, over a tab row's lower half", 5, 20, '35px', { before: 2 }],
+    ["in no group, over a member's lower half", 2, 128, '143px', { before: 5, group: 'g' }],
+    ['in a group, over a split row', 5, 52, '35px', { before: 2 }],
+    ["in a group, over a member's row", 5, 124, '107px', { before: 4, group: 'g' }],
+  ])('makes no split of a split row %s: it goes by the halves', (_what, id, y, top, place) => {
+    const own = (tab: number, split: string) => makeTab(tab, { group: 'g', split });
+    const tabs = [makeTab(1), pane(2, 's'), pane(3, 's'), makeTab(4, { group: 'g' })];
+    const { list, line, bridge } = setup([...tabs, own(5, 't'), own(6, 't')], {
+      splits: [
+        { id: 's', layout: 'vertical', tabs: [2, 3] },
+        { id: 't', layout: 'vertical', tabs: [5, 6] },
+      ],
+      groups: SLICE.groups,
+    });
+    const { data } = start(list.querySelector(`.split-row:has([data-tab-id="${String(id)}"])`)!);
+    drag('dragOver', list, y, data, 60);
+    expect(list.querySelector('.split-drop-placeholder')).toBeNull();
+    expect(line()?.style.top).toBe(top);
+    bridge.sent.length = 0;
+    drag('drop', list, y, data, 60);
+    expect(bridge.sent).toEqual([{ type: 'tab_move', id, ...place }]);
   });
 
   it.each(['leave', 'end', 'elsewhere'])('takes the preview away and sends nothing: %s', (how) => {

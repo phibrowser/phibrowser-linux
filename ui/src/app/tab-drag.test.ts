@@ -144,9 +144,9 @@ describe('where a dragged tab lands', () => {
     ['the upper half of the header of the group below it', MIXED, 220, 105],
     ['the New Tab row at the bottom, dragging the last tab', FOUR, 150, 104],
     ['the New Tab row at the top, dragging the first tab', TOP, 110, 101],
-    // Not a place for a drag that joins no group (a split row's): a group
-    // header's lower half and a member. The bookmark section would make a
-    // bookmark.
+    // Not a place for a drag that joins no group (the last argument left out):
+    // a group header's lower half and a member. The bookmark section would make
+    // a bookmark.
     ["a group header's lower half", MIXED, 100, 105],
     ['a group member, upper half', MIXED, 110, 105],
     ['a group member, lower half', MIXED, 170, 105],
@@ -158,7 +158,7 @@ describe('where a dragged tab lands', () => {
     expect(dropSlot(layout, y, source)).toBeNull();
   });
 
-  // A single tab's row over a group (the last argument): each slot in it names
+  // A tab's or a split's row over a group (the last argument): each slot in it names
   // the group, 0 the place after its last member.
   it.each([
     ["A, a header's lower half", 101, 100, { before: 103, lineY: 108, group: 'g' }],
@@ -171,6 +171,7 @@ describe('where a dragged tab lands', () => {
     ['A, the row after the group, upper half', 101, 185, { before: 105, lineY: 180 }],
     ["A, a header's upper half", 101, 80, { before: 103, lineY: 72 }],
     ['C, right below the group', 105, 170, { before: 0, lineY: 180, group: 'g' }],
+    ['the split, right above the group', 102, 100, { before: 103, lineY: 108, group: 'g' }],
     // A member in its own group and into another one.
     ["the last member, its header's lower half", 104, 100, { before: 103, lineY: 108, group: 'g' }],
     ['the last member, the first one', 104, 110, { before: 103, lineY: 108, group: 'g' }],
@@ -181,7 +182,7 @@ describe('where a dragged tab lands', () => {
     ['the first member, the split above', 103, 60, { before: 103, lineY: 72 }],
     ['the last member, the row below', 104, 185, { before: 105, lineY: 180 }],
     ['the only member of a collapsed group, above it', 106, 200, { before: 106, lineY: 216 }],
-  ])('a tab row that may join a group: %s', (_name, source, y, slot) => {
+  ])('a row that may join a group: %s', (_name, source, y, slot) => {
     expect(dropSlot(MIXED, y, source, true)).toEqual(slot);
   });
 

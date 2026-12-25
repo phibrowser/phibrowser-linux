@@ -1018,16 +1018,88 @@ TEST_F(TabsControllerTest, AMovedSplitIsListedAnewOnlyWithTheNextReport) {
   EXPECT_EQ(1, backend_.CountCalls("before "));
 }
 
-// A pane of a split that stands in a group: neither is broken.
-TEST_F(TabsControllerTest, AMoveOfAPaneInAGroupDoesNothing) {
+// TabsToMove with its split alone in the group "g2".
+TabsSnapshot GroupedSplit() {
   TabsSnapshot snapshot = TabsToMove();
   snapshot.items[5].group_id = "g2";
   snapshot.items[6].group_id = "g2";
-  const ShellId shell = OpenWithTwoTabs(snapshot);
-  Send(shell, Move(106, 106));
+  return snapshot;
+}
+
+// A split in a group leaves it whole, at every place outside every group, by
+// the one move that names no group (Mac SidebarTabListViewController.swift:
+// 3027-3049: all panes leave together).
+TEST_F(TabsControllerTest, AMoveOfAGroupedSplitTakesItOutOfItsGroup) {
+  const ShellId shell = OpenWithTwoTabs(GroupedSplit());
+  const std::string w = std::to_string(kWindow);
   Send(shell, Move(106, 101));
+  Send(shell, Move(107, 101));
+  Send(shell, Move(106, 104));  // Before another group, not into it.
+  Send(shell, Move(106, 108));  // Right after its own group, where it stands.
   Send(shell, Move(107, 0));
+  const std::vector<std::string> expected = {
+      "before " + w + " 106 101", "before " + w + " 107 101",
+      "before " + w + " 106 104", "before " + w + " 106 108",
+      "after " + w + " 107 108 "};
+  EXPECT_EQ(expected, backend_.calls);
+}
+
+// As for a group's first tab (AGroupsFirstTabBeforeItsGroupOnlyLeavesIt).
+TEST_F(TabsControllerTest, AGroupsFirstSplitBeforeItsGroupOnlyLeavesIt) {
+  const ShellId shell = OpenWithTwoTabs(GroupedSplit());
+  const std::string w = std::to_string(kWindow);
+  Send(shell, Move(106, 106));
+  Send(shell, Move(107, 106));
+  const std::vector<std::string> expected = {"group_remove " + w + " 106",
+                                             "group_remove " + w + " 107"};
+  EXPECT_EQ(expected, backend_.calls);
+}
+
+TEST_F(TabsControllerTest, TheOnlySplitGroupedMovedToTheEndLeavesItsGroup) {
+  TabsSnapshot snapshot = GroupedSplit();
+  snapshot.items = {snapshot.items[5], snapshot.items[6]};
+  const ShellId shell = OpenWithTwoTabs(snapshot);
+  Send(shell, Move(106, 0));
+  const std::vector<std::string> expected = {"group_remove " +
+                                             std::to_string(kWindow) + " 106"};
+  EXPECT_EQ(expected, backend_.calls);
+}
+
+TEST_F(TabsControllerTest, AMoveOfAGroupedSplitNotAllowedDoesNothing) {
+  TabsSnapshot snapshot = GroupedSplit();
+  snapshot.items[4].group_id = "g2";  // A member above the split.
+  const ShellId shell = OpenWithTwoTabs(snapshot);
+  Send(shell, Move(106, 107));  // Its own second pane.
+  Send(shell, Move(106, 106));  // Not its group's first place.
+  Send(shell, Move(106, 999));  // The anchor is not listed.
   EXPECT_TRUE(backend_.calls.empty());
+  Change(kWindow, GroupedSplit(), WindowChangeReason::kTabs);
+  backend_.calls.clear();
+  Send(shell, Move(106, 105));  // Inside another group.
+  EXPECT_TRUE(backend_.calls.empty());
+}
+
+TEST_F(TabsControllerTest, ASplitAcrossTwoGroupsDoesNotMove) {
+  TabsSnapshot snapshot = GroupedSplit();
+  snapshot.items[6].group_id = "g3";
+  const ShellId shell = OpenWithTwoTabs(snapshot);
+  Send(shell, Move(106, 101));
+  Send(shell, Move(107, 101));
+  Send(shell, Move(106, 0));
+  EXPECT_TRUE(backend_.calls.empty());
+}
+
+TEST_F(TabsControllerTest, AGroupedSplitWithAMarkedPaneDoesNotMove) {
+  TabsSnapshot snapshot = GroupedSplit();
+  snapshot.items[5].tag = "pin-1";
+  const ShellId shell = OpenWithTwoTabs(snapshot);
+  backend_.calls.clear();
+  Send(shell, Move(106, 101));
+  Send(shell, Move(107, 101));
+  Send(shell, Move(107, 0));
+  EXPECT_EQ(0, backend_.CountCalls("before "));
+  EXPECT_EQ(0, backend_.CountCalls("after "));
+  EXPECT_EQ(0, backend_.CountCalls("group_remove "));
 }
 
 TEST_F(TabsControllerTest, AMoveTheListDoesNotAllowDoesNothing) {
@@ -1268,12 +1340,101 @@ TEST_F(TabsControllerTest, AMoveIntoAGroupTheListDoesNotAllowDoesNothing) {
   Send(shell, MoveInto(201, 207, "g2"));  // Between the panes of a split.
   Send(shell, MoveInto(201, 202, "gx"));  // No such group.
   Send(shell, MoveInto(201, 0, "gx"));
-  Send(shell, MoveInto(206, 202, "g1"));  // A pane.
-  Send(shell, MoveInto(206, 0, "g1"));
   Send(shell, MoveInto(999, 202, "g1"));  // Not listed.
   Send(shell, MoveInto(999, 0, "g1"));
   Send(shell, MoveInto(201, 999, "g1"));  // The anchor is not listed.
   EXPECT_TRUE(backend_.calls.empty());
+}
+
+// A split joins a group whole, by the one move a tab makes (Mac
+// SidebarTabListViewController.swift:5982-6024: every pane with one call).
+TEST_F(TabsControllerTest, AMoveOfASplitIntoAGroupTakesEveryPaneAlong) {
+  TabsSnapshot snapshot = GroupDrops();
+  snapshot.items[5].group_id = "";
+  snapshot.items[6].group_id = "";
+  const ShellId shell = OpenWithTwoTabs(snapshot);
+  const std::string w = std::to_string(kWindow);
+  Send(shell, MoveInto(206, 203, "g1"));
+  Send(shell, MoveInto(207, 202, "g1"));  // Any pane names its split.
+  Send(shell, MoveInto(206, 0, "g1"));
+  const std::vector<std::string> expected = {"before " + w + " 206 203 g1",
+                                             "before " + w + " 207 202 g1",
+                                             "after " + w + " 206 203 g1"};
+  EXPECT_EQ(expected, backend_.calls);
+}
+
+TEST_F(TabsControllerTest, AMoveOfAGroupedSplitGoesIntoAnotherGroup) {
+  const ShellId shell = OpenWithTwoTabs(GroupDrops());
+  const std::string w = std::to_string(kWindow);
+  Send(shell, MoveInto(206, 202, "g1"));
+  Send(shell, MoveInto(206, 0, "g1"));
+  const std::vector<std::string> expected = {"before " + w + " 206 202 g1",
+                                             "after " + w + " 206 203 g1"};
+  EXPECT_EQ(expected, backend_.calls);
+}
+
+// GroupDrops with J and D in the group "g2" too, around its split.
+TabsSnapshot SplitAmongMembers() {
+  TabsSnapshot snapshot = GroupDrops();
+  snapshot.items[4].group_id = "g2";
+  snapshot.items[7].group_id = "g2";
+  return snapshot;
+}
+
+TEST_F(TabsControllerTest, AMoveOfASplitInsideItsGroupKeepsItThere) {
+  const ShellId shell = OpenWithTwoTabs(SplitAmongMembers());
+  const std::string w = std::to_string(kWindow);
+  Send(shell, MoveInto(206, 205, "g2"));
+  Send(shell, MoveInto(207, 0, "g2"));
+  const std::vector<std::string> expected = {"before " + w + " 206 205 g2",
+                                             "after " + w + " 207 208 g2"};
+  EXPECT_EQ(expected, backend_.calls);
+}
+
+// Mac: a drop on or inside the split's own span does nothing
+// (BrowserState.swift:7780-7783): its own places are before its first pane, on
+// its later ones and before the member after it.
+TEST_F(TabsControllerTest, AMoveOfASplitToItsOwnPlaceInItsGroupDoesNothing) {
+  const ShellId shell = OpenWithTwoTabs(SplitAmongMembers());
+  for (int32_t pane : {206, 207}) {
+    Send(shell, MoveInto(pane, 206, "g2"));
+    Send(shell, MoveInto(pane, 207, "g2"));
+    Send(shell, MoveInto(pane, 208, "g2"));
+  }
+  // The split last in its group, and its only content.
+  Change(kWindow, GroupDrops(), WindowChangeReason::kTabs);
+  backend_.calls.clear();
+  Send(shell, MoveInto(206, 0, "g2"));
+  Send(shell, MoveInto(207, 0, "g2"));
+  EXPECT_TRUE(backend_.calls.empty());
+}
+
+TEST_F(TabsControllerTest, AMoveOfASplitIntoAGroupNotAllowedDoesNothing) {
+  const ShellId shell = OpenWithTwoTabs(GroupDrops());
+  Send(shell, MoveInto(206, 204, "g1"));  // The anchor is no member.
+  Send(shell, MoveInto(206, 999, "g1"));
+  Send(shell, MoveInto(206, 202, "gx"));  // No such group.
+  Send(shell, MoveInto(206, 0, "gx"));
+  EXPECT_TRUE(backend_.calls.empty());
+  // Its panes in two groups.
+  TabsSnapshot apart = GroupDrops();
+  apart.items[6].group_id = "g3";
+  Change(kWindow, apart, WindowChangeReason::kTabs);
+  backend_.calls.clear();
+  Send(shell, MoveInto(206, 202, "g1"));
+  Send(shell, MoveInto(207, 0, "g1"));
+  EXPECT_TRUE(backend_.calls.empty());
+}
+
+TEST_F(TabsControllerTest, ASplitWithAMarkedPaneDoesNotJoinAGroup) {
+  TabsSnapshot snapshot = GroupDrops();
+  snapshot.items[5].tag = "pin-1";
+  const ShellId shell = OpenWithTwoTabs(snapshot);
+  backend_.calls.clear();
+  Send(shell, MoveInto(206, 202, "g1"));
+  Send(shell, MoveInto(207, 0, "g1"));
+  EXPECT_EQ(0, backend_.CountCalls("before "));
+  EXPECT_EQ(0, backend_.CountCalls("after "));
 }
 
 // The page's list may be older than the client's: the named member has left

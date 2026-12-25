@@ -343,8 +343,19 @@ describe('a split row dragged over the pinned grid', () => {
     },
   };
 
-  it('opens one empty slot, and its drop pins the split there by one message', () => {
-    const { region, list, grid, line, bridge, emit, send, start, end } = setup('ABCD', SPLIT);
+  const GROUPED = {
+    tabs: {
+      items: SPLIT.tabs.items.map((tab) => (tab.split ? { ...tab, group: 'g' } : tab)),
+      splits: SPLIT.tabs.splits,
+      groups: [{ id: 'g', title: '', color: 'blue' as const, collapsed: false }],
+    },
+  };
+
+  it.each([
+    ['in no group', SPLIT],
+    ['in a tab group', GROUPED],
+  ])('opens one empty slot, and its drop pins the split there: %s', (_what, tabs) => {
+    const { region, list, grid, line, bridge, emit, send, start, end } = setup('ABCD', tabs);
     const split = list.querySelector('.split-row')!;
     const data = start(split);
     send('dragOver', list, rowAt(0, 'upper'), data);

@@ -42,8 +42,8 @@ export interface DropUnit extends Span {
  * drop by halves; on their middle a tab makes a split instead (splitDrop). A
  * group header takes one in its upper half, the New Tab row (at the top of the
  * tab rows or at their bottom) as the slot next to it. The lower
- * half of a header and a member join the group, which only a single tab's row
- * does; a drop on the bookmark section would make a bookmark: nothing lands
+ * half of a header and a member join the group, which only a tab's or a split's
+ * row does; a drop on the bookmark section would make a bookmark: nothing lands
  * there. `divider` is the one under that section: its upper half is the
  * section's (nothing lands there from the list), its lower half the first slot.
  * `other` is a row of no unit kind above (a split's pane drawn as a row of its

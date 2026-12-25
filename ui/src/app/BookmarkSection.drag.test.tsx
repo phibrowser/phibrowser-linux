@@ -473,12 +473,16 @@ describe.each([
     ['between two rows', 'A', 160, { parent: '', before_guid: 'F' }],
     ['before a row of an open folder', 'F1', 212, { parent: 'F', before_guid: 'F1' }],
     ['last in a closed folder', 'C', 293, { parent: 'C', before_guid: '' }],
-  ])('drops a split row as one bookmark: %s', (_what, over, y, place) => {
+    ['from a tab group, between two rows', 'A', 160, { parent: '', before_guid: 'F' }, 'g'],
+    ['from a tab group, into a closed folder', 'C', 293, { parent: 'C', before_guid: '' }, 'g'],
+  ])('drops a split row as one bookmark: %s', (_what, over, y, place, group = '') => {
     const { bridge, emit, layout, list, row, line, targets } = setup(ROWS, together);
+    const pane = group ? { split: 's', group } : { split: 's' };
     emit({
       tabs: {
-        items: [makeTab(1), makeTab(2, { split: 's' }), makeTab(3, { split: 's' })],
+        items: [makeTab(1), makeTab(2, pane), makeTab(3, pane)],
         splits: [{ id: 's', layout: 'vertical', tabs: [2, 3] }],
+        groups: group ? [{ id: group, title: '', color: 'blue', collapsed: false }] : [],
       },
     });
     layout();

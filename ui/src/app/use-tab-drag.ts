@@ -263,8 +263,8 @@ export function useTabDrag(
         return;
       }
       const source = dragged.kind === 'tab' ? dragged.id : null;
-      // Of what can be dragged here only a single tab's row joins a group.
-      const joins = dragged.kind === 'tab' && !dragged.split;
+      // Of what can be dragged here only a tab's or a split's row joins a group.
+      const joins = dragged.kind === 'tab';
       const layout = measure(list, client.getState().tabs?.items);
       show(
         splitDrop(layout, event.clientX, event.clientY, source) ??

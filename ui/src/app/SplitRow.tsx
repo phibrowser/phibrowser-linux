@@ -19,8 +19,6 @@ import { SplitDropPlaceholder, TabFavicon, TabMuteButton } from './TabRow';
 
 interface SplitRowProps extends SplitRowData {
   readonly client: ClientStore;
-  /** The row can be dragged as one, whichever segment is pressed. */
-  readonly draggable: boolean;
   /** The place among the panes a dragged tab would take, while it is over the row's middle. */
   readonly dropSlot?: number | undefined;
 }
@@ -47,7 +45,7 @@ interface SplitRowProps extends SplitRowData {
  * Enter or Space on the row acts as Mac's row action does: the active pane,
  * else the first (SidebarItem.swift:128-132).
  */
-function SplitRowView({ client, panes, showUnloaded, draggable, dropSlot }: SplitRowProps) {
+function SplitRowView({ client, panes, showUnloaded, dropSlot }: SplitRowProps) {
   const active = panes.some((pane) => pane.active);
   const [hovered, setHovered] = useState(false);
   const [altDown, setAltDown] = useState(false);
@@ -78,7 +76,7 @@ function SplitRowView({ client, panes, showUnloaded, draggable, dropSlot }: Spli
         .join(' | ')}
       tabIndex={0}
       data-panes={panes.length}
-      draggable={draggable}
+      draggable
       onMouseEnter={(event) => {
         setHovered(true);
         setAltDown(event.altKey);
@@ -162,8 +160,5 @@ function SplitRowView({ client, panes, showUnloaded, draggable, dropSlot }: Spli
 export const SplitRow = memo(
   SplitRowView,
   (prev, next) =>
-    prev.client === next.client &&
-    prev.draggable === next.draggable &&
-    prev.dropSlot === next.dropSlot &&
-    sameSplitRow(prev, next),
+    prev.client === next.client && prev.dropSlot === next.dropSlot && sameSplitRow(prev, next),
 );
