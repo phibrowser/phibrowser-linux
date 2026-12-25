@@ -528,11 +528,12 @@ std::vector<std::string> PinnedActions::PinPages(
     }
     return std::vector<std::string>();
   };
-  // A marked tab is in no group (Mac BrowserState.swift:9958-9959).
-  for (int32_t tab : grouped) {
-    if (!backend_->RemoveTabFromGroup(where.instance, tab)) {
-      return refused("a pane of a split bookmark could not leave its group");
-    }
+  // A marked tab is in no group (Mac BrowserState.swift:9958-9959). The panes
+  // are one split: one call takes all of them out, and a call for each would
+  // name a split that is in no group and be refused.
+  if (!grouped.empty() &&
+      !backend_->RemoveTabFromGroup(where.instance, grouped.front())) {
+    return refused("a pane of a split bookmark could not leave its group");
   }
   guids = store_->CreatePinUnit(where.profile_id, where.space_id, panes, layout,
                                 index);
@@ -862,12 +863,17 @@ void PinnedActions::PinSplit(const Where& where,
     }
     opening_.erase(where.instance);
   };
-  // Mac detaches the panes from their tab group first (:1243-1251).
+  // Mac detaches the panes from their tab group first, in one call
+  // (BrowserState+Split.swift:1286-1302). One call takes the whole split
+  // out: the backend widens a pane to its split, so a call for each pane
+  // would name a split that is in no group and be refused.
   for (const TabItem* pane : panes) {
-    if (!pane->group_id.empty() &&
-        !backend_->RemoveTabFromGroup(where.instance, pane->id)) {
-      undo();
-      return;
+    if (!pane->group_id.empty()) {
+      if (!backend_->RemoveTabFromGroup(where.instance, pane->id)) {
+        undo();
+        return;
+      }
+      break;
     }
   }
   // One unit in slot order with the split's layout, in one write (Mac

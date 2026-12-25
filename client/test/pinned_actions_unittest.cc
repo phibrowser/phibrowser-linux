@@ -438,9 +438,48 @@ TEST(PinnedActionsTest, PinSplitTakesGroupedPanesOutOfTheGroupFirst) {
   right.group_id = "g1";
   f.actions.PinSplit(At(), {left, right}, Split("s1", {5, 6}));
   EXPECT_EQ(f.backend.calls,
-            (std::vector<std::string>{"group_remove 7 5", "group_remove 7 6",
-                                      "tag 7 5 G1", "keep 7 5", "tag 7 6 G2",
-                                      "keep 7 6"}));
+            (std::vector<std::string>{"group_remove 7 5", "tag 7 5 G1",
+                                      "keep 7 5", "tag 7 6 G2", "keep 7 6"}));
+}
+
+// One removal takes the whole split out of its group (Mac's one call, widened
+// to the split); a second call names a split that is in no group and the
+// framework answers false for it.
+TEST(PinnedActionsTest, PinSplitOfAGroupedSplitAsksForTheRemovalOnce) {
+  for (int panes : {2, 3}) {
+    SCOPED_TRACE(panes);
+    Fixture f;
+    f.backend.on_call = [&f](const std::string&) {
+      if (f.backend.CountCalls("group_remove") > 1) {
+        f.backend.removals_from_group_succeed = false;
+      }
+    };
+    std::vector<TabItem> tabs;
+    std::vector<int32_t> ids;
+    for (int i = 0; i < panes; ++i) {
+      const std::string url = "https://p" + std::to_string(i) + "/";
+      tabs.push_back(Pane(5 + i, url.c_str(), "s1"));
+      tabs.back().group_id = "g1";
+      ids.push_back(5 + i);
+    }
+    f.actions.PinSplit(At(), tabs, Split("s1", ids));
+    EXPECT_EQ(f.backend.CountCalls("group_remove"), 1);
+    EXPECT_EQ(f.backend.CountCalls("tag "), panes);
+    EXPECT_EQ(f.store.calls.size(), 1u);
+  }
+}
+
+// A removal that fails pins nothing.
+TEST(PinnedActionsTest, PinSplitWhoseGroupRemovalFailsPinsNothing) {
+  Fixture f;
+  f.backend.removals_from_group_succeed = false;
+  TabItem left = Pane(5, "https://l/", "s1");
+  TabItem right = Pane(6, "https://r/", "s1");
+  left.group_id = right.group_id = "g1";
+  f.actions.PinSplit(At(), {left, right}, Split("s1", {5, 6}));
+  EXPECT_EQ(f.backend.calls, (std::vector<std::string>{"group_remove 7 5"}));
+  EXPECT_TRUE(f.store.calls.empty());
+  EXPECT_TRUE(f.actions.Binding(7, {left, right}).empty());
 }
 
 // A store that keeps fewer panes in a unit than the split has (the old

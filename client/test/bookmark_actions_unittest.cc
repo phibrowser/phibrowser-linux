@@ -3201,10 +3201,9 @@ TEST(BookmarkActionsTest, AGroupedSplitOfABookmarkLeavesItsGroupToBePinned) {
     }
   }
   EXPECT_TRUE(f.DropSplit(""));
-  EXPECT_EQ(
-      f.backend.calls,
-      (Lines{"group_remove 7 9000", "group_remove 7 9001", "tag 7 9000 G1",
-             "tag 7 9001 G2", "keep 7 9000", "keep 7 9001"}));
+  EXPECT_EQ(f.backend.calls,
+            (Lines{"group_remove 7 9000", "tag 7 9000 G1", "tag 7 9001 G2",
+                   "keep 7 9000", "keep 7 9001"}));
   SplitToGrid stays;
   stays.Open();
   stays.tabs.back().group_id = "g1";
