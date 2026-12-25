@@ -93,13 +93,9 @@ std::unique_ptr<SpaceSource> NewSource(const std::string&) {
 // F9 and F10: free in the defaults, so a reserved key that appears is one a
 // file moved a command to.
 constexpr int32_t kVkF9 = 0x78;
-constexpr int32_t kVkF10 = 0x79;
-// New Tab's records, as the file holds them.
+// New Tab's record, as the file holds it.
 constexpr char kNewTabOnF9[] =
     R"([{"commandId":34014,"key":{"vk":120,"ctrl":true,"shift":false,)"
-    R"("alt":false}}])";
-constexpr char kNewTabOnF10[] =
-    R"([{"commandId":34014,"key":{"vk":121,"ctrl":true,"shift":false,)"
     R"("alt":false}}])";
 
 class ClientDelegateShortcutsTest : public testing::Test {
@@ -514,6 +510,13 @@ TEST_F(ClientDelegateShortcutRecoveryTest,
 
 // Needs sign-in, which a build without it (PHI_OSS_BUILD) does not have.
 #if !defined(PHI_OSS_BUILD)
+// The account's key and record: only these tests use them, and a build
+// without them would stop on an unused constant.
+constexpr int32_t kVkF10 = 0x79;
+constexpr char kNewTabOnF10[] =
+    R"([{"commandId":34014,"key":{"vk":121,"ctrl":true,"shift":false,)"
+    R"("alt":false}}])";
+
 // Each account has its own file: signing in brings the account's keys and
 // signing out the guest's again.
 TEST_F(ClientDelegateShortcutsTest, AccountsHaveTheirOwnFiles) {
