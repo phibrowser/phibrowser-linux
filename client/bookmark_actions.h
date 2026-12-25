@@ -297,14 +297,21 @@ class BookmarkActions {
   // saved one, never a custom icon; its tab stays open as that bookmark's, no
   // longer kept loaded. The record goes last, so that a refused step leaves it:
   // the bookmark is taken back and the tab gets its mark back. Nothing for a
-  // pane of a pinned split, a record whose tab is a pane of a split or in a tab
-  // group, one without an address, or a place that is not in the tree. True
-  // when it was moved.
+  // record whose tab is a pane of a split or in a tab group, one without an
+  // address, or a place that is not in the tree. True when it was moved.
+  // A pane of a pinned split stands for the whole split (Mac
+  // savePinnedSplitAsBookmark, :9410-9496): one split bookmark of its pages
+  // (PinnedActions::SplitPagesOf, which says when nothing is done), and its
+  // records go. With every pane open in this Browser they stay open as that
+  // bookmark's split, one of `splits` or, when they are in none, made first;
+  // with only some open the bookmark is closed and those are normal tabs. When
+  // a later step is refused, a split just made stays.
   bool MovePinToBookmarks(const Where& where,
                           const std::vector<TabItem>& tabs,
                           const std::string& guid,
                           const std::string& parent,
-                          const std::string& before);
+                          const std::string& before,
+                          const std::vector<TabSplit>& splits = {});
   // The editor's Save from its "New Folder..." page (Mac EditPinnedTabView.
   // swift:932-941, BookmarkModel+Sidebar.swift:490-496): a folder named
   // `folder_name` (trimmed) at the top level of this Space, then Edit() with
@@ -399,6 +406,18 @@ class BookmarkActions {
                       const std::vector<TabItem>& tabs,
                       const std::string& guid,
                       const std::function<bool()>& then);
+  // MovePinToBookmarks of a pane of a pinned split.
+  bool MovePinnedSplitToBookmarks(const Where& where,
+                                  const std::vector<TabItem>& tabs,
+                                  const std::string& guid,
+                                  const std::string& parent,
+                                  const std::string& before,
+                                  const std::vector<TabSplit>& splits);
+  // The icon a bookmark of the pinned `page` gets: the open page's, read into
+  // `live`, else the record's saved one, null for none.
+  const FaviconBitmap* IconFor(const Where& where,
+                               const PinnedActions::Page& page,
+                               FaviconBitmap* live) const;
   // MoveToTabs and MoveToPinned of the split bookmark `node`.
   bool MoveSplitToTabs(const Where& where,
                        const std::vector<TabItem>& tabs,

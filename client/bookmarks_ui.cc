@@ -211,7 +211,8 @@ void PinnedBookmarksUi::OnPinDroppedOnBookmarks(phi_framework::ShellId shell,
   const std::optional<std::string> before = DropPlace(shell, action);
   if (listed && before &&
       bookmarks_->MovePinToBookmarks(WhereOf(shell), host_.RawTabs(shell),
-                                     action.guid, action.parent, *before)) {
+                                     action.guid, action.parent, *before,
+                                     host_.Splits(shell))) {
     host_.RefreshAllTabs();
   }
   // The page hides the dropped cell until its next pinned slice, so it gets one

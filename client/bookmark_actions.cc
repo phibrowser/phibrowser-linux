@@ -442,43 +442,60 @@ std::string BookmarkActions::AddTab(const Where& where,
 
 namespace {
 
-// The bookmark of `split` (Mac SplitBookmarkFields, BrowserState+
-// Bookmark.swift:14-43): two to four panes in slot order, each with a URL,
-// or false. A URL is kept as a single tab's bookmark keeps it (AddPage:
-// trimmed, the framework's form). `first` is the first pane's tab.
-bool SplitBookmark(const std::vector<TabItem>& tabs,
-                   const TabSplit& split,
-                   BookmarkNode* node,
-                   int32_t* first) {
-  std::vector<const TabItem*> panes;
-  for (int32_t id : split.tabs) {
-    const TabItem* pane = FindTab(tabs, id);
-    if (!pane || TrimSpaces(pane->url).empty()) {
-      return false;
-    }
-    panes.push_back(pane);
-  }
-  if (panes.size() < 2 || panes.size() > kMaxSplitPanes) {
+// The bookmark of a split of `panes` in slot order (Mac SplitBookmarkFields,
+// BrowserState+Bookmark.swift:14-43): two to four, each with a URL, or false. A
+// URL is kept as a single tab's bookmark keeps it (AddPage: trimmed, the
+// framework's form).
+bool SplitBookmark(const std::vector<PinnedActions::Page>& panes,
+                   bool stacked,
+                   BookmarkNode* node) {
+  if (panes.size() < 2 || panes.size() > kMaxSplitPanes ||
+      std::ranges::any_of(panes, [](const PinnedActions::Page& pane) {
+        return TrimSpaces(pane.url).empty();
+      })) {
     return false;
   }
-  node->url = TrimSpaces(panes[0]->url);
+  node->url = TrimSpaces(panes[0].url);
   // An empty first title is the first URL (:33).
-  node->title = panes[0]->title.empty() ? node->url : panes[0]->title;
+  node->title = panes[0].title.empty() ? node->url : panes[0].title;
   node->panes.clear();
   for (size_t slot = 1; slot < panes.size(); ++slot) {
     SplitPane pane;
-    pane.url = TrimSpaces(panes[slot]->url);
+    pane.url = TrimSpaces(panes[slot].url);
     // A title that is empty or only repeats the first pane's is not kept
     // (:30-32).
-    if (panes[slot]->title != panes[0]->title) {
-      pane.title = panes[slot]->title;
+    if (panes[slot].title != panes[0].title) {
+      pane.title = panes[slot].title;
     }
     node->panes.push_back(std::move(pane));
   }
   // SplitLayout's raw values (BrowserState+Split.swift:21-27): "vertical"
   // is side by side, "horizontal" stacked.
-  node->layout = split.horizontal ? "horizontal" : "vertical";
-  *first = panes[0]->id;
+  node->layout = stacked ? "horizontal" : "vertical";
+  return true;
+}
+
+// The same of the live `split`. `first` is the first pane's tab.
+bool SplitBookmark(const std::vector<TabItem>& tabs,
+                   const TabSplit& split,
+                   BookmarkNode* node,
+                   int32_t* first) {
+  std::vector<PinnedActions::Page> panes;
+  for (int32_t id : split.tabs) {
+    const TabItem* pane = FindTab(tabs, id);
+    if (!pane) {
+      return false;
+    }
+    PinnedActions::Page page;
+    page.url = pane->url;
+    page.title = pane->title;
+    page.tab = id;
+    panes.push_back(std::move(page));
+  }
+  if (!SplitBookmark(panes, split.horizontal, node)) {
+    return false;
+  }
+  *first = panes[0].tab;
   return true;
 }
 
@@ -1340,28 +1357,84 @@ bool BookmarkActions::MovePinToBookmarks(const Where& where,
                                          const std::vector<TabItem>& tabs,
                                          const std::string& guid,
                                          const std::string& parent,
-                                         const std::string& before) {
+                                         const std::string& before,
+                                         const std::vector<TabSplit>& splits) {
   const std::optional<PinnedActions::Page> page =
       Usable() ? pinned_->PageOf(where, tabs, guid) : std::nullopt;
-  if (!page || !HasPlace(where, parent, before)) {
+  if (!page) {
+    return MovePinnedSplitToBookmarks(where, tabs, guid, parent, before,
+                                      splits);
+  }
+  if (!HasPlace(where, parent, before)) {
     return false;
   }
   return MakeAt(
       where, parent, before,
       [&] {
-        // The page's icon, else the record's saved one.
         FaviconBitmap live;
-        const bool has_live =
-            page->tab != 0 &&
-            backend_->FaviconBgra(where.instance, page->tab, &live) &&
-            live.Valid();
         return AddPage(where, page->url, page->title, parent,
-                       has_live ? &live : pinned_->IconOf(guid));
+                       IconFor(where, *page, &live));
       },
       [&](const std::string& made) {
         return pinned_->HandOver(where, guid, page->tab, made);
       },
       "the dropped pinned tab stays pinned");
+}
+
+const FaviconBitmap* BookmarkActions::IconFor(const Where& where,
+                                              const PinnedActions::Page& page,
+                                              FaviconBitmap* live) const {
+  const bool has_live = page.tab != 0 &&
+                        backend_->FaviconBgra(where.instance, page.tab, live) &&
+                        live->Valid();
+  return has_live ? live : pinned_->IconOf(page.guid);
+}
+
+bool BookmarkActions::MovePinnedSplitToBookmarks(
+    const Where& where,
+    const std::vector<TabItem>& tabs,
+    const std::string& guid,
+    const std::string& parent,
+    const std::string& before,
+    const std::vector<TabSplit>& splits) {
+  const std::optional<PinnedActions::SplitPages> pages =
+      Usable() ? pinned_->SplitPagesOf(where, tabs, splits, guid)
+               : std::nullopt;
+  BookmarkNode node;
+  if (!pages || !SplitBookmark(pages->panes, pages->stacked, &node) ||
+      !HasPlace(where, parent, before)) {
+    return false;
+  }
+  node.parent = parent;
+  const bool all_open = std::ranges::none_of(
+      pages->panes,
+      [](const PinnedActions::Page& pane) { return pane.tab == 0; });
+  return MakeAt(
+      where, parent, before,
+      [&] {
+        FaviconBitmap live;
+        return store_->CreateSplitBookmark(
+            where.profile_id, where.space_id, node,
+            IconFor(where, pages->panes[0], &live));
+      },
+      [&](const std::string& made) {
+        std::string split = pages->split;
+        if (all_open && split.empty()) {
+          split = pinned_->JoinSplit(where, tabs, guid);
+          if (split.empty()) {
+            return false;
+          }
+        }
+        if (!pinned_->HandOverSplit(where, tabs, guid)) {
+          return false;
+        }
+        // Last, as nothing can fail any more.
+        if (all_open) {
+          BindSplit(where, tabs, made, split);
+        }
+        return true;
+      },
+      "the dropped pinned split stays pinned");
 }
 
 bool BookmarkActions::EditIntoNewFolder(const Where& where,

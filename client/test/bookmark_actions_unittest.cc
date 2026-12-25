@@ -3446,7 +3446,6 @@ TEST(BookmarkActionsTest, ACellThatCannotBeABookmarkIsLeftAsItIs) {
   };
   const Case cases[] = {
       {"no record", "zz", "", ""},
-      {"a pane of a pinned split", "P2", "", ""},
       {"no address", "P5", "", ""},
       {"its tab is a split's pane", "P6", "", ""},
       {"its tab is in a group", "P7", "", ""},
@@ -3576,5 +3575,433 @@ TEST(BookmarkActionsTest, ADroppedCellsTabIsNotUnkeptWithTheSettingOff) {
   EXPECT_EQ(f.backend.calls, (Lines{"favicon 7 21", "tag 7 21 B1"}));
 }
 
+// A pinned split's cell dropped in the section (Mac savePinnedSplitAsBookmark,
+// BrowserState.swift:9410-9496): `count` panes U1, U2..., stored side by side,
+// then the pinned tab P. Tab 20 is a normal one.
+struct PinnedSplitToMarks : Fixture {
+  explicit PinnedSplitToMarks(size_t count = 2) {
+    store.Tree("S") = {Mark("c", "", "https://c/"), Folder("f", ""),
+                       Mark("b", "f", "https://b/")};
+    for (size_t i = 1; i <= count; ++i) {
+      unit.push_back("U" + std::to_string(i));
+    }
+    for (const std::string& guid : unit) {
+      PinRecord r;
+      r.guid = guid;
+      r.url = "https://" + guid + "/";
+      r.title = "t-" + guid;
+      r.unit = unit;
+      r.layout = "vertical";
+      pins.records.push_back(r);
+    }
+    PinRecord single;
+    single.guid = "P";
+    single.url = "https://P/";
+    pins.records.push_back(single);
+    actions.SetProblemSink(
+        [this](const std::string& line) { problems.push_back(line); });
+    pinned.SetProblemSink(
+        [this](const std::string& line) { problems.push_back(line); });
+    pinned.SetMarkClaim([this](const std::string& mark) {
+      return std::ranges::count(store.Tree("S"), mark, &BookmarkNode::guid) > 0;
+    });
+  }
+  // Tab 30 + n is the pane Un, on another page than the saved one.
+  void Open(const std::vector<int32_t>& panes) {
+    for (const int32_t id : panes) {
+      const std::string guid = "U" + std::to_string(id - 30);
+      const std::string url = " https://" + guid + "/x ";
+      tabs.push_back(
+          Tab(id, url.c_str(), guid.c_str(), id == panes.back(), "Page"));
+      backend.favicons[id] = SolidFavicon(16, 16, 5);
+    }
+  }
+  // The open panes are the split "sp", in the slot order `slots`.
+  void Join(const std::vector<int32_t>& slots, bool stacked = false) {
+    splits = {Split(slots, stacked)};
+    for (TabItem& tab : tabs) {
+      if (std::ranges::count(slots, tab.id) > 0) {
+        tab.split_id = "sp";
+      }
+    }
+  }
+  // As the window does before anything can be dragged.
+  void Settle() {
+    pinned.KeepLoaded(At(), pinned.View(At(), tabs));
+    actions.View(At(), tabs, "S");
+    backend.calls.clear();
+    store.calls.clear();
+  }
+  bool Drop(const char* parent = "", const char* before = "") {
+    return actions.MovePinToBookmarks(At(), tabs, "U1", parent, before, splits);
+  }
+  TabItem& Pane(int32_t id) {
+    return *std::ranges::find(tabs, id, &TabItem::id);
+  }
+  std::vector<std::string> unit;
+  std::vector<TabItem> tabs = {Tab(20, "https://n/")};
+  std::vector<TabSplit> splits;
+  std::vector<std::string> problems;
+};
+
+// The live split's order and layout win over the stored ones (:9417-9432). The
+// titles are the saved ones, the addresses the open pages'.
+TEST(BookmarkActionsTest, AnOpenPinnedSplitBecomesOneBookmarkOpenAsThatSplit) {
+  struct Case {
+    std::vector<int32_t> slots;
+    std::string pages;
+  };
+  const std::string u1 = "https://U1/x | t-U1";
+  const std::string u2 = "https://U2/x | t-U2";
+  const std::string u3 = "https://U3/x | t-U3";
+  const std::string u4 = "https://U4/x | t-U4";
+  const Case cases[] = {
+      {{32, 31}, u2 + " + " + u1},
+      {{31, 32, 33}, u1 + " + " + u2 + " + " + u3},
+      {{34, 31, 32, 33}, u4 + " + " + u1 + " + " + u2 + " + " + u3},
+  };
+  for (const Case& drop : cases) {
+    const size_t count = drop.slots.size();
+    SCOPED_TRACE(count);
+    PinnedSplitToMarks f(count);
+    std::vector<int32_t> panes = drop.slots;
+    std::ranges::sort(panes);
+    f.Open(panes);
+    f.Join(drop.slots, /*stacked=*/true);
+    f.Settle();
+    EXPECT_TRUE(f.Drop("", "c"));
+    EXPECT_EQ(f.store.calls,
+              (Lines{"split S [] " + drop.pages + " horizontal +icon",
+                     "move B1 [] before c"}));
+    EXPECT_EQ(f.pins.calls, (Lines{"remove unit U1"}));
+    EXPECT_EQ(GuidsOf(f.pins.records), "P");
+    // Each mark is cleared, then no pane is kept loaded; no page is opened,
+    // closed, moved or selected.
+    Lines calls = {"favicon 7 " + std::to_string(drop.slots[0])};
+    for (const int32_t pane : panes) {
+      calls.push_back("tag 7 " + std::to_string(pane) + " ");
+    }
+    for (const int32_t pane : panes) {
+      calls.push_back("unkeep 7 " + std::to_string(pane));
+    }
+    EXPECT_EQ(f.backend.calls, calls);
+    EXPECT_EQ(f.store.split_bindings, (Saved{{"sp", "B1"}}));
+    EXPECT_TRUE(f.problems.empty());
+  }
+}
+
+// Until the framework reports the cleared marks the Browser's tabs still carry
+// the removed records': no pane is moved and the row keeps its split.
+TEST(BookmarkActionsTest,
+     APinnedSplitsPanesStayPutBeforeTheirMarksAreReported) {
+  PinnedSplitToMarks f;
+  f.Open({31, 32});
+  f.Join({31, 32});
+  f.Settle();
+  EXPECT_TRUE(f.Drop());
+  f.backend.calls.clear();
+  for (const bool reported : {false, true, false}) {
+    SCOPED_TRACE(reported);
+    f.Pane(31).tag = reported ? "" : "U1";
+    f.Pane(32).tag = reported ? "" : "U2";
+    const PinnedView view = f.pinned.View(At(), f.tabs);
+    const BookmarkView marks = f.actions.View(At(), view.normal, "S");
+    f.pinned.ClearOrphans(At(), view);
+    f.pinned.KeepLoaded(At(), view);
+    for (const std::string& call : f.backend.calls) {
+      EXPECT_FALSE(call.starts_with("toend") || call.starts_with("keep"))
+          << call;
+    }
+    const BookmarkRow row = RowOf(marks, "B1");
+    EXPECT_EQ(row.tab, 31);
+    EXPECT_TRUE(row.active);
+    ASSERT_EQ(marks.normal.size(), 1u);
+    EXPECT_EQ(marks.normal[0].id, 20);
+  }
+  EXPECT_EQ(f.store.split_bindings, (Saved{{"sp", "B1"}}));
+}
+
+TEST(BookmarkActionsTest, AClosedPinnedSplitsBookmarkHasItsSavedPages) {
+  for (const char* layout : {"vertical", "horizontal"}) {
+    SCOPED_TRACE(layout);
+    PinnedSplitToMarks f(3);
+    for (size_t i = 0; i < 3; ++i) {
+      f.pins.records[i].layout = layout;
+    }
+    f.pins.records[2].title = "t-U1";  // Repeats the first: not kept.
+    f.pins.favicons["U1"] = SolidFavicon(16, 16, 9);
+    f.Settle();
+    EXPECT_TRUE(f.Drop("f"));
+    EXPECT_EQ(f.store.calls,
+              (Lines{std::string("split S [f] https://U1/ | t-U1 + https://U2/ "
+                                 "| t-U2 + https://U3/ |  ") +
+                     layout + " +icon"}));
+    EXPECT_EQ(f.pins.calls, (Lines{"remove unit U1"}));
+    EXPECT_TRUE(f.backend.calls.empty());
+    EXPECT_TRUE(f.store.split_bindings.empty());
+  }
+}
+
+// Open but in no split of all of them, they are made one first, as a press on
+// the cell makes it, and the page the user is on stays in front (:9478-9485).
+TEST(BookmarkActionsTest, AnOpenPinnedSplitInPiecesIsJoinedFirst) {
+  PinnedSplitToMarks apart;
+  apart.pins.records[0].layout = apart.pins.records[1].layout = "horizontal";
+  apart.Open({31, 32});
+  apart.Settle();
+  EXPECT_TRUE(apart.Drop());
+  EXPECT_EQ(apart.store.calls, (Lines{"split S [] https://U1/x | t-U1 + "
+                                      "https://U2/x | t-U2 horizontal +icon"}));
+  EXPECT_EQ(apart.backend.calls,
+            (Lines{"favicon 7 31", "split 7 32 31", "layout 7 s1 horizontal",
+                   "tag 7 31 ", "tag 7 32 ", "unkeep 7 31", "unkeep 7 32"}));
+  EXPECT_EQ(apart.store.split_bindings, (Saved{{"s1", "B1"}}));
+
+  PinnedSplitToMarks out(3);
+  out.Open({31, 32, 33});
+  out.Join({31, 33}, /*stacked=*/true);
+  out.Settle();
+  EXPECT_TRUE(out.Drop());
+  EXPECT_EQ(out.store.calls,
+            (Lines{"split S [] https://U1/x | t-U1 + https://U2/x | t-U2 + "
+                   "https://U3/x | t-U3 horizontal +icon"}));
+  EXPECT_EQ(std::ranges::count(out.backend.calls, "join 7 sp 32 1"), 1);
+  EXPECT_EQ(out.store.split_bindings, (Saved{{"sp", "B1"}}));
+}
+
+// A split still there keeps its own order, the others join it at the grid's
+// slots: the bookmark is saved in the order the split then has.
+TEST(BookmarkActionsTest, APinnedSplitJoinedOutOfOrderIsSavedAsItStands) {
+  PinnedSplitToMarks f(3);
+  f.Open({31, 32, 33});
+  f.Join({33, 31});
+  f.Settle();
+  EXPECT_TRUE(f.Drop());
+  EXPECT_EQ(std::ranges::count(f.backend.calls, "join 7 sp 32 1"), 1);
+  EXPECT_EQ(f.store.calls,
+            (Lines{"split S [] https://U3/x | t-U3 + https://U2/x | t-U2 + "
+                   "https://U1/x | t-U1 vertical +icon"}));
+}
+
+// Joining shows a pane; the drop does not change the page in front.
+TEST(BookmarkActionsTest, AJoinedPinnedSplitLeavesAnotherTabInFront) {
+  for (const bool pieces : {false, true}) {
+    SCOPED_TRACE(pieces);
+    PinnedSplitToMarks f(3);
+    f.Open({31, 32, 33});
+    if (pieces) {
+      f.Join({31, 32});
+    }
+    f.Pane(33).active = false;
+    f.Pane(20).active = true;
+    f.Settle();
+    EXPECT_TRUE(f.Drop());
+    const Lines& calls = f.backend.calls;
+    EXPECT_EQ(std::ranges::count(calls, "activate 7 20"), 1);
+    EXPECT_GT(std::ranges::find(calls, "activate 7 20"),
+              std::ranges::find_if(calls, [](const std::string& call) {
+                return call.starts_with("join");
+              }));
+  }
+}
+
+// The Browser's list says nothing of the split until the framework reports it:
+// the row's binding is there when it does.
+TEST(BookmarkActionsTest, AJustJoinedPinnedSplitIsTheRowsOnceReported) {
+  PinnedSplitToMarks f;
+  f.Open({31, 32});
+  f.Settle();
+  EXPECT_TRUE(f.Drop());
+  f.backend.calls.clear();
+  for (const bool reported : {false, true}) {
+    SCOPED_TRACE(reported);
+    if (reported) {
+      for (const int32_t pane : {31, 32}) {
+        f.Pane(pane).tag = "";
+        f.Pane(pane).split_id = "s1";
+      }
+    }
+    const PinnedView view = f.pinned.View(At(), f.tabs);
+    const BookmarkView marks = f.actions.View(At(), view.normal, "S");
+    f.pinned.ClearOrphans(At(), view);
+    f.pinned.KeepLoaded(At(), view);
+    EXPECT_TRUE(std::ranges::none_of(
+        f.backend.calls,
+        [](const std::string& call) { return call.starts_with("toend"); }));
+    if (reported) {
+      EXPECT_EQ(RowOf(marks, "B1").tab, 31);
+      EXPECT_EQ(marks.normal.size(), 1u);
+    }
+  }
+}
+
+// Joined, then refused: the split made stays, the rest is as before.
+TEST(BookmarkActionsTest, ARefusalAfterTheJoinKeepsThePinnedSplit) {
+  PinnedSplitToMarks f;
+  f.Open({31, 32});
+  f.Settle();
+  f.pins.remove_refused = {"U1"};
+  const std::vector<BookmarkNode> before = f.store.Tree("S");
+  EXPECT_FALSE(f.Drop());
+  EXPECT_EQ(f.backend.calls,
+            (Lines{"favicon 7 31", "split 7 32 31", "tag 7 31 ", "tag 7 32 ",
+                   "tag 7 31 U1", "tag 7 32 U2"}));
+  EXPECT_EQ(f.store.Tree("S"), before);
+  EXPECT_TRUE(f.store.split_bindings.empty());
+}
+
+TEST(BookmarkActionsTest, APinnedSplitThatCannotBeJoinedStaysPinned) {
+  for (const size_t count : {2, 3}) {
+    SCOPED_TRACE(count);
+    PinnedSplitToMarks f(count);
+    f.Open(count == 2 ? std::vector<int32_t>{31, 32}
+                      : std::vector<int32_t>{31, 32, 33});
+    f.Settle();
+    (count == 2 ? f.backend.splits_succeed : f.backend.joins_succeed) = false;
+    const std::vector<BookmarkNode> before = f.store.Tree("S");
+    EXPECT_FALSE(f.Drop());
+    EXPECT_EQ(f.store.Tree("S"), before);
+    EXPECT_TRUE(f.store.split_bindings.empty());
+    EXPECT_TRUE(f.pins.calls.empty());
+    EXPECT_TRUE(
+        std::ranges::none_of(f.backend.calls, [](const std::string& call) {
+          return call.starts_with("tag") || call.starts_with("unkeep");
+        }));
+    EXPECT_EQ(f.problems.size(), 1u);
+  }
+}
+
+// Nothing that is open is lost: the open panes are normal tabs where they are.
+TEST(BookmarkActionsTest, APartlyOpenPinnedSplitsBookmarkIsClosed) {
+  PinnedSplitToMarks f(3);
+  f.Open({31, 33});
+  f.Join({31, 33});
+  f.Settle();
+  EXPECT_TRUE(f.Drop());
+  EXPECT_EQ(f.store.calls,
+            (Lines{"split S [] https://U1/x | t-U1 + https://U2/ | t-U2 + "
+                   "https://U3/x | t-U3 vertical +icon"}));
+  EXPECT_EQ(f.backend.calls, (Lines{"favicon 7 31", "tag 7 31 ", "tag 7 33 ",
+                                    "unkeep 7 31", "unkeep 7 33"}));
+  EXPECT_EQ(f.pins.calls, (Lines{"remove unit U1"}));
+  EXPECT_TRUE(f.store.split_bindings.empty());
+  f.Pane(31).tag = f.Pane(33).tag = "";
+  const BookmarkView view =
+      f.actions.View(At(), f.pinned.View(At(), f.tabs).normal, "S");
+  EXPECT_EQ(view.normal.size(), 3u);
+  EXPECT_EQ(RowOf(view, "B1").tab, 0);
+}
+
+TEST(BookmarkActionsTest, APinnedSplitThatCannotBeABookmarkIsLeftAsItIs) {
+  struct Case {
+    const char* what;
+    void (*spoil)(PinnedSplitToMarks&);
+    const char* parent = "";
+    const char* before = "";
+  };
+  const auto nothing = [](PinnedSplitToMarks&) {};
+  const Case cases[] = {
+      {"an open pane without an address",
+       [](PinnedSplitToMarks& f) { f.Pane(32).url = " "; }},
+      {"a closed pane without an address",
+       [](PinnedSplitToMarks& f) {
+         std::erase_if(f.tabs, [](const TabItem& tab) { return tab.id == 32; });
+         f.pins.records[1].url = "";
+       }},
+      {"a pane in a tab group",
+       [](PinnedSplitToMarks& f) { f.Pane(32).group_id = "g"; }},
+      {"a split with another tab",
+       [](PinnedSplitToMarks& f) { f.Join({31, 32, 20}); }},
+      {"a split that is not listed",
+       [](PinnedSplitToMarks& f) { f.splits.clear(); }},
+      {"a unit that is not whole",
+       [](PinnedSplitToMarks& f) {
+         f.pins.records.erase(f.pins.records.begin() + 1);
+       }},
+      {"stores that are not open",
+       [](PinnedSplitToMarks& f) { f.pins.usable = false; }},
+      {"an unknown folder", nothing, "nope"},
+      {"before a row of another folder", nothing, "", "b"},
+  };
+  for (const Case& drop : cases) {
+    SCOPED_TRACE(drop.what);
+    PinnedSplitToMarks f;
+    f.Open({31, 32});
+    f.Join({31, 32});
+    f.Settle();
+    drop.spoil(f);
+    EXPECT_FALSE(f.Drop(drop.parent, drop.before));
+    EXPECT_TRUE(f.store.calls.empty());
+    EXPECT_TRUE(f.pins.calls.empty());
+    EXPECT_TRUE(f.backend.calls.empty());
+  }
+  // Two pairs of one unit of four: no call makes one split of them.
+  PinnedSplitToMarks pairs(4);
+  pairs.Open({31, 32, 33, 34});
+  pairs.Join({31, 32});
+  pairs.Settle();
+  TabSplit other = Split({33, 34});
+  other.id = "s2";
+  pairs.splits.push_back(other);
+  pairs.Pane(33).split_id = pairs.Pane(34).split_id = "s2";
+  EXPECT_FALSE(pairs.Drop());
+  EXPECT_TRUE(pairs.store.calls.empty());
+  EXPECT_TRUE(pairs.backend.calls.empty());
+}
+
+TEST(BookmarkActionsTest, ARefusedStepOfAPinnedSplitsDropChangesNothing) {
+  struct Case {
+    const char* what;
+    void (*fail)(PinnedSplitToMarks&);
+    Lines tags;
+    Lines pins;
+  };
+  const Case cases[] = {
+      {"no bookmark",
+       [](PinnedSplitToMarks& f) { f.store.fail_bookmarks = true; },
+       {},
+       {}},
+      {"no place",
+       [](PinnedSplitToMarks& f) { f.store.fail_move = true; },
+       {},
+       {}},
+      {"a mark that stays",
+       [](PinnedSplitToMarks& f) {
+         f.backend.on_call = [&f](const std::string& call) {
+           f.backend.actions_succeed = call != "tag 7 32 ";
+         };
+       },
+       {"tag 7 31 ", "tag 7 32 ", "tag 7 31 U1"},
+       {}},
+      {"records that stay",
+       [](PinnedSplitToMarks& f) { f.pins.remove_refused = {"U1"}; },
+       {"tag 7 31 ", "tag 7 32 ", "tag 7 31 U1", "tag 7 32 U2"},
+       {"remove unit U1"}},
+  };
+  for (const Case& one : cases) {
+    SCOPED_TRACE(one.what);
+    PinnedSplitToMarks f;
+    f.Open({31, 32});
+    f.Join({31, 32});
+    f.Settle();
+    const std::vector<BookmarkNode> before = f.store.Tree("S");
+    const std::vector<PinRecord> records = f.pins.records;
+    one.fail(f);
+    EXPECT_FALSE(f.Drop("", "c"));
+    Lines calls = {"favicon 7 31"};
+    calls.insert(calls.end(), one.tags.begin(), one.tags.end());
+    EXPECT_EQ(f.backend.calls, calls);
+    EXPECT_EQ(f.pins.calls, one.pins);
+    EXPECT_EQ(f.store.Tree("S"), before);
+    EXPECT_EQ(f.pins.records, records);
+    EXPECT_TRUE(f.store.split_bindings.empty());
+    ASSERT_EQ(f.problems.size(), 1u);
+    EXPECT_NE(f.problems[0].find("the dropped pinned split stays pinned"),
+              std::string::npos);
+    EXPECT_EQ(f.problems[0].find("http"), std::string::npos);
+  }
+}
+
 }  // namespace
+
 }  // namespace phi_client

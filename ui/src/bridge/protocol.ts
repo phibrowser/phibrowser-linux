@@ -898,9 +898,10 @@ export interface GroupBookmarkMessage {
 }
 
 /**
- * A pinned cell dropped in the bookmark section: the record `guid`, no pane of a
- * pinned split, becomes a bookmark there, its place as for `tab_bookmark`. The
- * page hides the cell until its next `pinned` slice.
+ * A pinned cell dropped in the bookmark section: the record `guid` becomes a
+ * bookmark there, its place as for `tab_bookmark`; a pane of a pinned split
+ * stands for the whole split, which becomes one split bookmark. The page hides
+ * the cell until its next `pinned` slice.
  */
 export interface PinBookmarkMessage {
   readonly type: 'pin_bookmark';

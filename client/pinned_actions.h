@@ -219,6 +219,7 @@ class PinnedActions {
     std::string url;
     std::string title;
     int32_t tab = 0;
+    std::string guid;  // The record.
   };
   std::optional<Page> PageOf(const Where& where,
                              const std::vector<TabItem>& tabs,
@@ -231,6 +232,37 @@ class PinnedActions {
                 const std::string& guid,
                 int32_t open,
                 const std::string& now);
+  // What the cell of `guid`, any record of a pinned split, stands for when it
+  // is kept elsewhere (Mac savePinnedSplitAsBookmark, BrowserState.swift:
+  // 9410-9434): each pane as PageOf has it, in the slot order of its split when
+  // every pane is open in one split of them alone (`split`, one of `splits`),
+  // in the one JoinSplit gives them when they are all open, else in the grid's;
+  // `stacked` is the layout of the split they are in, else
+  // the saved one. None when the pinned split is not whole, for a pane without
+  // an address or in a tab group, for panes in two splits, and when their split
+  // is not in `splits` or has a tab that is no pane of the pinned split.
+  struct SplitPages {
+    std::vector<Page> panes;
+    bool stacked = false;
+    std::string split;
+  };
+  std::optional<SplitPages> SplitPagesOf(const Where& where,
+                                         const std::vector<TabItem>& tabs,
+                                         const std::vector<TabSplit>& splits,
+                                         const std::string& guid) const;
+  // The open panes of the pinned split of `guid` become one split as a press on
+  // its cell makes them one; the tab in front stays there. The split's id, ""
+  // when they are not all in one: what was joined by then stays so.
+  std::string JoinSplit(const Where& where,
+                        const std::vector<TabItem>& tabs,
+                        const std::string& guid);
+  // The pages of the pinned split of `guid` are kept elsewhere by now: its open
+  // panes lose their marks and stay where they are, its records go in one
+  // write, and the panes are no longer kept loaded. False when a step is
+  // refused: the records and the marks are then as before.
+  bool HandOverSplit(const Where& where,
+                     const std::vector<TabItem>& tabs,
+                     const std::string& guid);
   // Unpin: the record goes; this Browser's tab bound to it, if
   // any, becomes a normal tab, else the saved URL opens as a normal tab.
   // Without `before` the tab goes to the new-tab position and a page that was
@@ -404,6 +436,24 @@ class PinnedActions {
                        const std::vector<TabItem>& tabs,
                        const std::vector<PinRecord>& unit,
                        const std::string& focus);
+  // The open tab of a pane of a pinned split.
+  struct OpenPane {
+    int32_t tab = 0;    // 0: not open.
+    size_t at = 0;      // Strip position; a tab opened just now comes last.
+    std::string split;  // The split it is in, "" for none.
+  };
+  // The panes of the records `unit` in `tabs`, one for each.
+  static std::vector<OpenPane> PanesOf(const std::vector<std::string>& unit,
+                                       const std::vector<TabItem>& tabs);
+  // Makes one split of `panes`, all open, in their order, and shows the one at
+  // `focused` (Mac tryRecreatePendingPinnedSplit, BrowserState+Split.swift:
+  // 1600-1612): those in none join the split a pane is in; with no split left a
+  // new one is made, `stacked` or side by side. Its id, "" when not all of them
+  // are in it.
+  std::string JoinPanes(int64_t instance,
+                        const std::vector<OpenPane>& panes,
+                        size_t focused,
+                        bool stacked);
   void Bound(int64_t instance, int32_t tab);
   // `tab` is no record's any more: not kept loaded.
   void Unbound(int64_t instance, int32_t tab);

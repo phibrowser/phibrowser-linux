@@ -1230,14 +1230,15 @@ TEST_F(BookmarkTest, ADroppedCellThatNamesNoCellOrPlaceIsShownAgain) {
     source_.pins.records[pane].unit = {"S1", "S2"};
     source_.pins.records[pane].layout = "vertical";
   }
+  source_.pins.records[2].url = "";
   const ShellId shell = Start();
   source_.bookmarks.calls.clear();
   source_.pins.calls.clear();
   tabs_.calls.clear();
   const size_t told = PostsWith(shell, "\"bookmarks\"");
   const std::string drops[] = {
-      PinBookmark("nope", "", ""),         // No cell.
-      PinBookmark("S1", "", ""),           // A pinned split's.
+      PinBookmark("nope", "", ""),  // No cell.
+      PinBookmark("S1", "", ""),  // Of a split with a pane without an address.
       PinBookmark("P", "nope", ""),        // No folder.
       PinBookmark("P", "b", ""),           // A bookmark.
       PinBookmark("P", "", "a"),           // A row of another folder.
@@ -1264,6 +1265,82 @@ TEST_F(BookmarkTest, ADroppedCellThatNamesNoCellOrPlaceIsShownAgain) {
   source_.bookmarks.calls.clear();
   refused(PinBookmark("P", "open", ""));
   refused(PinBookmark("P", "", "b"));
+}
+
+// A pinned split's cell (Mac BrowserState.swift:9410-9496) is one row, open as
+// the split its panes stay in: in the first list after the drop, whose panes
+// still have their old marks, as in the later ones. In the Space's other
+// window, where it was open too, the row is closed and the panes are normal
+// tabs.
+TEST_F(BookmarkTest, ADroppedPinnedSplitIsARowOpenAsItsSplit) {
+  source_.bookmarks.Tree("default-space") = {Mark("a", "", "https://a/")};
+  source_.pins.records = {Pin("S1"), Pin("S2"), Pin("R")};
+  for (const size_t pane : {0, 1}) {
+    source_.pins.records[pane].unit = {"S1", "S2"};
+    source_.pins.records[pane].layout = "vertical";
+  }
+  const auto open_in = [&](int64_t window) {
+    tabs_.windows[window] = ThreeTabs();
+    TabSplit split;
+    split.id = "s" + std::to_string(window);
+    split.tabs = {1, 2};
+    tabs_.windows[window].splits = {split};
+    for (const int32_t pane : {1, 2}) {
+      tabs_.windows[window].items[static_cast<size_t>(pane) - 1].split_id =
+          split.id;
+      Retag(tabs_, window, pane, pane == 1 ? "S1" : "S2");
+    }
+  };
+  open_in(100);
+  const ShellId first = Start();
+  const ShellId second = SecondWindow(101);
+  open_in(101);
+  ReportTabs(101);
+  tabs_.calls.clear();
+  source_.bookmarks.calls.clear();
+  source_.pins.calls.clear();
+  const size_t posts = host_.posts.size();
+  std::vector<size_t> during;
+  tabs_.on_call = [&](const std::string& call) {
+    if (during.size() < 2 && call.starts_with("tag 100 ")) {
+      during.push_back(host_.posts.size());
+    }
+  };
+  Page(first, PinBookmark("S1", "", "", true));
+  tabs_.on_call = nullptr;
+  // The page hears nothing before the marks are cleared.
+  EXPECT_EQ(during, (std::vector<size_t>{posts, posts}));
+  EXPECT_EQ(source_.pins.calls, (std::vector<std::string>{"remove unit S1"}));
+  const std::vector<std::string> rows = {"B1", "a"};
+  for (const char* when : {"before the report", "after it"}) {
+    SCOPED_TRACE(when);
+    const std::string state = LastPage(first, "\"bookmarks\"");
+    EXPECT_EQ(RowsOf(state), rows);
+    EXPECT_NE(state.find("\"tab\":1,"), std::string::npos) << state;
+    EXPECT_NE(state.find("\"tab\":2,"), std::string::npos) << state;
+    EXPECT_NE(state.find("\"active\":true"), std::string::npos) << state;
+    const std::string normal = LastPage(first, "\"tabs\"");
+    EXPECT_EQ(normal.find("\"id\":1,"), std::string::npos) << normal;
+    EXPECT_EQ(normal.find("\"id\":2,"), std::string::npos) << normal;
+    const std::string cells = LastPage(first, "\"pinned\"");
+    EXPECT_EQ(cells.find("\"guid\":\"S"), std::string::npos) << cells;
+    EXPECT_NE(cells.find("\"guid\":\"R\""), std::string::npos) << cells;
+    ReportTabs(100);
+  }
+  for (const char* verb :
+       {"activate", "open", "close", "toend 100", "before", "place", "reload",
+        "inplace", "keep", "split 100", "unsplit", "unpane", "join"}) {
+    EXPECT_EQ(tabs_.CountCalls(verb), 0) << verb;
+  }
+  ReportTabs(101);
+  const std::string there = LastPage(second, "\"bookmarks\"");
+  EXPECT_EQ(RowsOf(there), rows);
+  EXPECT_EQ(there.find("\"tab\":1,"), std::string::npos) << there;
+  EXPECT_EQ(LastPage(second, "\"pinned\"").find("\"guid\":\"S"),
+            std::string::npos);
+  const std::string normal = LastPage(second, "\"tabs\"");
+  EXPECT_NE(normal.find("\"id\":1,"), std::string::npos) << normal;
+  EXPECT_NE(normal.find("\"id\":2,"), std::string::npos) << normal;
 }
 
 TEST_F(BookmarkTest, ACellDroppedWhileNoBrowserIsPresentedIsShownAgain) {

@@ -231,11 +231,11 @@ describe('isBookmarkable', () => {
     favicon: 0,
     stored: 0,
   });
-  it("takes a listed cell that is no pinned split's", () => {
+  it("takes a listed cell, a pinned split's too", () => {
     const cells = [cell('P'), { ...cell('U'), panes: [cell('U2')] }];
     expect(['P', 'U', 'U2', 'gone'].map((guid) => isBookmarkable(cells, guid))).toEqual([
       true,
-      false,
+      true,
       false,
       false,
     ]);

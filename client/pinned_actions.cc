@@ -248,26 +248,15 @@ void PinnedActions::OpenPinnedSplit(const Where& where,
   TabsSnapshot now;
   const std::vector<TabItem>& live =
       backend_->Snapshot(where.instance, &now) ? now.items : tabs;
-  struct Slot {
-    int32_t tab = 0;
-    size_t at = 0;  // Strip position; a tab opened now comes last.
-    std::string split;
-  };
-  std::vector<Slot> slots(unit.size());
+  std::vector<OpenPane> slots = PanesOf(unit.front().unit, live);
   size_t focused = 0;
   for (size_t i = 0; i < unit.size(); ++i) {
     if (unit[i].guid == focus) {
       focused = i;
     }
-    for (size_t j = 0; j < live.size(); ++j) {
-      if (!live[j].tag.empty() && live[j].tag == unit[i].guid) {
-        slots[i] = {live[j].id, j, live[j].split_id};
-        break;
-      }
-    }
   }
   // Every pane open in a split (Mac :1516, :1558-1562): only the focus moves.
-  if (std::all_of(slots.begin(), slots.end(), [](const Slot& slot) {
+  if (std::all_of(slots.begin(), slots.end(), [](const OpenPane& slot) {
         return slot.tab != 0 && !slot.split.empty();
       })) {
     backend_->ActivateTab(where.instance, slots[focused].tab);
@@ -297,49 +286,74 @@ void PinnedActions::OpenPinnedSplit(const Where& where,
     slots[i].at = next++;
   }
   opening_.erase(where.instance);
-  // A split a pane is still in (the first in the grid's order): the others
-  // join it, each at the slot of its place in the unit (Mac :1600-1609).
-  const auto kept = std::find_if(slots.begin(), slots.end(), [](const Slot& s) {
-    return !s.split.empty();
-  });
-  if (kept != slots.end()) {
-    const std::string split = kept->split;
-    for (size_t i = 0; i < slots.size(); ++i) {
-      if (slots[i].split.empty()) {
-        backend_->AddTabToSplit(where.instance, split, slots[i].tab,
-                                static_cast<int>(i));
+  JoinPanes(where.instance, slots, focused,
+            unit.front().layout == "horizontal");
+}
+
+std::vector<PinnedActions::OpenPane> PinnedActions::PanesOf(
+    const std::vector<std::string>& unit,
+    const std::vector<TabItem>& tabs) {
+  std::vector<OpenPane> panes(unit.size());
+  for (size_t i = 0; i < unit.size(); ++i) {
+    for (size_t j = 0; j < tabs.size(); ++j) {
+      if (!tabs[j].tag.empty() && tabs[j].tag == unit[i]) {
+        panes[i] = {tabs[j].id, j, tabs[j].split_id};
+        break;
       }
     }
-    backend_->ActivateTab(where.instance, slots[focused].tab);
-    return;
   }
-  // No split left (:1610): made of all panes with the stored layout. As
-  // OpenPagesAsSplit: the first two side by side, the focus on the primary
-  // pane, stacked if stored so; then each further pane joins at its slot.
+  return panes;
+}
+
+std::string PinnedActions::JoinPanes(int64_t instance,
+                                     const std::vector<OpenPane>& panes,
+                                     size_t focused,
+                                     bool stacked) {
+  // A split a pane is still in (the first in the grid's order): the others
+  // join it, each at the slot of its place in the unit (Mac :1600-1609).
+  const auto kept = std::ranges::find_if(
+      panes, [](const OpenPane& pane) { return !pane.split.empty(); });
+  if (kept != panes.end()) {
+    bool whole = true;
+    for (size_t i = 0; i < panes.size(); ++i) {
+      if (panes[i].split.empty()) {
+        whole = backend_->AddTabToSplit(instance, kept->split, panes[i].tab,
+                                        static_cast<int>(i)) &&
+                whole;
+      } else {
+        whole = whole && panes[i].split == kept->split;
+      }
+    }
+    backend_->ActivateTab(instance, panes[focused].tab);
+    return whole ? kept->split : std::string();
+  }
+  // No split left (:1610): made of all panes. As OpenPagesAsSplit: the first
+  // two side by side, the focus on the primary pane, stacked if stored so; then
+  // each further pane joins at its slot.
   const size_t primary = focused < 2 ? focused : 0;
-  const std::string made = backend_->CreateSplit(
-      where.instance, slots[primary].tab, slots[1 - primary].tab, false);
+  const std::string made = backend_->CreateSplit(instance, panes[primary].tab,
+                                                 panes[1 - primary].tab, false);
   if (made.empty()) {
-    backend_->ActivateTab(where.instance, slots[focused].tab);
-    return;
+    backend_->ActivateTab(instance, panes[focused].tab);
+    return std::string();
   }
-  if (unit.front().layout == "horizontal") {
-    backend_->SetSplitLayout(where.instance, made, true);
+  if (stacked) {
+    backend_->SetSplitLayout(instance, made, true);
   }
   // The framework orders a pair by strip position; the grid's order is the
   // slots' (:1577).
-  if (slots[0].at > slots[1].at) {
-    backend_->ReverseSplit(where.instance, made);
+  if (panes[0].at > panes[1].at) {
+    backend_->ReverseSplit(instance, made);
   }
-  for (size_t i = 2; i < slots.size(); ++i) {
-    if (!backend_->AddTabToSplit(where.instance, made, slots[i].tab,
-                                 static_cast<int>(i))) {
-      break;
-    }
+  bool whole = true;
+  for (size_t i = 2; whole && i < panes.size(); ++i) {
+    whole = backend_->AddTabToSplit(instance, made, panes[i].tab,
+                                    static_cast<int>(i));
   }
   if (focused != primary) {
-    backend_->ActivateTab(where.instance, slots[focused].tab);
+    backend_->ActivateTab(instance, panes[focused].tab);
   }
+  return whole ? made : std::string();
 }
 
 void PinnedActions::OpenBound(const Where& where,
@@ -564,6 +578,7 @@ std::optional<PinnedActions::Page> PinnedActions::PageOf(
   page.url = TrimSpaces(open ? open->url : record->url);
   page.title = record->title;
   page.tab = open ? open->id : 0;
+  page.guid = guid;
   return page.url.empty() ? std::nullopt : std::optional(page);
 }
 
@@ -584,6 +599,152 @@ bool PinnedActions::HandOver(const Where& where,
   if (open != 0) {
     Unbound(where.instance, open);
     remarked_[where.instance][open] = {guid, now};
+  }
+  return true;
+}
+
+std::optional<PinnedActions::SplitPages> PinnedActions::SplitPagesOf(
+    const Where& where,
+    const std::vector<TabItem>& tabs,
+    const std::vector<TabSplit>& splits,
+    const std::string& guid) const {
+  if (!store_ || !store_->Usable()) {
+    return std::nullopt;
+  }
+  const std::vector<PinRecord> records =
+      store_->Pins(where.profile_id, where.space_id);
+  const PinRecord* record = Find(records, guid);
+  const std::vector<const PinRecord*> unit =
+      record ? UnitOf(records, *record) : std::vector<const PinRecord*>();
+  if (unit.empty()) {
+    return std::nullopt;
+  }
+  SplitPages pages;
+  pages.stacked = unit.front()->layout == "horizontal";
+  std::string shared;  // The split of the open panes that are in one.
+  for (const PinRecord* member : unit) {
+    const TabItem* open = TabOf(tabs, member->guid);
+    Page page;
+    page.url = TrimSpaces(open ? open->url : member->url);
+    page.title = member->title;
+    page.tab = open ? open->id : 0;
+    page.guid = member->guid;
+    if (page.url.empty() || (open && !open->group_id.empty())) {
+      return std::nullopt;
+    }
+    if (open && !open->split_id.empty()) {
+      if (!shared.empty() && shared != open->split_id) {
+        return std::nullopt;
+      }
+      shared = open->split_id;
+    }
+    pages.panes.push_back(std::move(page));
+  }
+  if (shared.empty()) {
+    return pages;
+  }
+  const auto split = std::ranges::find(splits, shared, &TabSplit::id);
+  if (split == splits.end()) {
+    return std::nullopt;
+  }
+  std::vector<Page> ordered;
+  for (int32_t tab : split->tabs) {
+    const auto pane = std::ranges::find(pages.panes, tab, &Page::tab);
+    if (pane == pages.panes.end()) {
+      return std::nullopt;
+    }
+    ordered.push_back(*pane);
+  }
+  pages.stacked = split->horizontal;
+  if (ordered.size() == pages.panes.size()) {
+    pages.split = shared;
+  } else if (std::ranges::find(pages.panes, 0, &Page::tab) !=
+             pages.panes.end()) {
+    return pages;
+  }
+  // The panes out of the split, where JoinPanes puts them.
+  for (size_t i = 0; i < pages.panes.size(); ++i) {
+    const Page& pane = pages.panes[i];
+    if (std::ranges::find(ordered, pane.tab, &Page::tab) == ordered.end()) {
+      ordered.insert(ordered.begin() + static_cast<std::ptrdiff_t>(
+                                           std::min(i, ordered.size())),
+                     pane);
+    }
+  }
+  pages.panes = std::move(ordered);
+  return pages;
+}
+
+std::string PinnedActions::JoinSplit(const Where& where,
+                                     const std::vector<TabItem>& tabs,
+                                     const std::string& guid) {
+  const std::vector<PinRecord> records =
+      store_ ? store_->Pins(where.profile_id, where.space_id)
+             : std::vector<PinRecord>();
+  const PinRecord* record = Find(records, guid);
+  if (!record || UnitOf(records, *record).empty()) {
+    return std::string();
+  }
+  const std::vector<OpenPane> panes = PanesOf(record->unit, tabs);
+  size_t focused = 0;
+  for (size_t i = 0; i < panes.size(); ++i) {
+    const TabItem* open = FindTab(tabs, panes[i].tab);
+    if (!open) {
+      return std::string();
+    }
+    if (open->active) {
+      focused = i;
+    }
+  }
+  const std::string split =
+      JoinPanes(where.instance, panes, focused, record->layout == "horizontal");
+  // Joining brings a pane to the front.
+  const auto front = std::ranges::find_if(tabs, &TabItem::active);
+  if (front != tabs.end() && front->id != panes[focused].tab) {
+    backend_->ActivateTab(where.instance, front->id);
+  }
+  return split;
+}
+
+bool PinnedActions::HandOverSplit(const Where& where,
+                                  const std::vector<TabItem>& tabs,
+                                  const std::string& guid) {
+  if (!store_) {
+    return false;
+  }
+  const std::vector<PinRecord> records =
+      store_->Pins(where.profile_id, where.space_id);
+  const PinRecord* record = Find(records, guid);
+  if (!record || UnitOf(records, *record).empty()) {
+    return false;
+  }
+  std::vector<std::pair<int32_t, std::string>> cleared;
+  const auto refused = [&] {
+    for (const auto& [tab, mark] : cleared) {
+      backend_->SetTabTag(where.instance, tab, mark);
+    }
+    return false;
+  };
+  for (const std::string& member : record->unit) {
+    const TabItem* open = TabOf(tabs, member);
+    if (!open) {
+      continue;
+    }
+    if (!backend_->SetTabTag(where.instance, open->id, "")) {
+      return refused();
+    }
+    cleared.emplace_back(open->id, member);
+  }
+  if (!store_->RemovePinUnit(guid, where.profile_id, where.space_id)) {
+    return refused();
+  }
+  for (const std::string& member : record->unit) {
+    icons_.erase(member);
+  }
+  // Out of what is bound here too: a list that still has the old marks would
+  // take the panes for tabs whose record went, and move them to the end.
+  for (const auto& [tab, mark] : cleared) {
+    Unbound(where.instance, tab);
   }
   return true;
 }

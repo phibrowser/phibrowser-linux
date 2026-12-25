@@ -18,13 +18,12 @@ import type { Span } from './tab-drag';
 export const BOOKMARK_DRAG_TYPE = 'application/x-phi-bookmark';
 
 /**
- * Whether the section takes the cell `guid` of `cells`, the grid's: a single
- * pinned tab. A pinned split, which Mac saves as a split bookmark
- * (BrowserState.swift:9354-9363), is not taken yet.
+ * Whether the section takes the cell `guid` of `cells`, the grid's: a listed
+ * one. A pinned split's, which its first pane names, becomes one split bookmark
+ * (Mac BrowserState.swift:9354-9363).
  */
 export function isBookmarkable(cells: readonly PinnedCell[] | undefined, guid: string): boolean {
-  const cell = cells?.find((one) => one.guid === guid);
-  return cell !== undefined && !cell.panes;
+  return cells?.some((cell) => cell.guid === guid) ?? false;
 }
 
 /** A row of the section as drawn, its margins included. */

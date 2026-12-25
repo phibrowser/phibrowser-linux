@@ -605,9 +605,8 @@ describe('a pinned cell dragged over the tab list', () => {
 });
 
 /*
- * The bookmark section takes its own rows, tab rows and pinned cells: the cell of
- * a pinned split dropped in it, and a folder dropped in the list or the grid, do
- * nothing.
+ * The bookmark section takes its own rows, tab rows and pinned cells, a pinned
+ * split's too; a folder dropped in the list or the grid does nothing.
  */
 describe('a drag between the bookmark section and the others', () => {
   const bookmark = (guid: string, folder = false) => ({
@@ -714,7 +713,7 @@ describe('a drag between the bookmark section and the others', () => {
     utils.emit({ pinned: { items: [{ ...first!, panes: cells('Z') }, ...others] } });
   };
 
-  it("takes no pinned split's cell", () => {
+  it("takes a pinned split's cell, which stays hidden until the next pinned slice", () => {
     const utils = withBookmarks();
     split(utils);
     const { row, cell, mark, line, shown, bridge, send, start, end } = utils;
@@ -724,14 +723,22 @@ describe('a drag between the bookmark section and the others', () => {
     expect(line()).not.toBeNull();
     expect(send('dragOver', mark('X'), ON_X, data)).toBe(false);
     expect(line()).toBeNull();
-    expect(shown()).toBe(0);
+    expect(shown()).toBe(1);
     send('drop', mark('X'), ON_X, data);
     end(cell('A'), data);
-    expect(bridge.sent).toEqual([]);
+    expect(bridge.sent).toEqual([
+      { type: 'pin_bookmark', guid: 'A', parent: '', before_guid: 'X' },
+    ]);
+    expect(cell('A').style.visibility).toBe('hidden');
+    // Refused: the cell is back.
+    split(utils);
     expect(cell('A').style.visibility).toBe('');
   });
 
-  it.each([415, 430])("takes no pinned split's cell on the divider (y %i)", (y) => {
+  it.each([
+    [415, 1],
+    [430, 0],
+  ])("takes a pinned split's cell on the upper half of the divider only (y %i)", (y, count) => {
     const utils = withBookmarks();
     split(utils);
     const { list, row, cell, line, shown, bridge, send, start } = utils;
@@ -741,9 +748,11 @@ describe('a drag between the bookmark section and the others', () => {
     expect(line()).not.toBeNull();
     expect(send('dragOver', divider, [100, y], data)).toBe(false);
     expect(line()).toBeNull();
-    expect(shown()).toBe(0);
+    expect(shown()).toBe(count);
     send('drop', divider, [100, y], data);
-    expect(bridge.sent).toEqual([]);
+    expect(bridge.sent).toEqual(
+      count ? [{ type: 'pin_bookmark', guid: 'A', parent: '', before_guid: '' }] : [],
+    );
   });
 
   it('takes a bookmark over the tab rows, with the New Tab row out of its stuck place', () => {

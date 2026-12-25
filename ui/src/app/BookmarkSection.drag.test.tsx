@@ -676,14 +676,19 @@ describe.each([
     return { ...utils, data, ends };
   }
 
-  it.each([
+  // A pinned split's cell too, whose first pane names it (Mac BrowserState.swift:
+  // 9354-9363).
+  const PLACES = [
     ['between two top-level rows', 'A', 160, ['71px', '1'], { parent: '', before_guid: 'F' }],
     ['before a row of a folder', 'F1', 212, ['107px', '2'], { parent: 'F', before_guid: 'F1' }],
     ['at the end of an open folder', 'F1', 230, ['143px', '2'], { parent: 'F', before_guid: '' }],
     ['first in a closed folder', 'C', 293, null, { parent: 'C', before_guid: '', first: true }],
     ['at the end of the top level', 'D', 345, ['251px', '1'], { parent: '', before_guid: '' }],
-  ])('drops as one bookmark: %s', (_what, over, y, shown, place) => {
-    const { bridge, list, row, line, targets, data, ends } = withPins();
+  ] as const;
+  it.each(
+    (['P', 'U'] as const).flatMap((guid) => PLACES.map((place) => [guid, ...place] as const)),
+  )('drops the cell %s as one bookmark: %s', (guid, _what, over, y, shown, place) => {
+    const { bridge, list, row, line, targets, data, ends } = withPins(guid);
     for (const type of ['dragEnter', 'dragOver'] as const) {
       data.dropEffect = 'none';
       expect(drag(type, row(over), y, data)).toBe(false);
@@ -693,7 +698,7 @@ describe.each([
       expect(listLine(list)).toBeNull();
     }
     expect(drag('drop', row(over), y, data)).toBe(false);
-    expect(bridge.sent).toEqual([{ type: 'pin_bookmark', guid: 'P', ...place }]);
+    expect(bridge.sent).toEqual([{ type: 'pin_bookmark', guid, ...place }]);
     expect(line()).toBeNull();
     expect(targets()).toEqual([]);
     expect(ends).toEqual(['bookmarks']);
@@ -727,22 +732,6 @@ describe.each([
     drag('drop', tab(2), 440, data);
     expect(bridge.sent).toEqual([{ type: 'pin_unpin', guid: 'P', before: 0 }]);
     expect(ends).toEqual(['list']);
-  });
-
-  it("shows and sends nothing for a pinned split's cell", () => {
-    const { bridge, list, row, line, targets, data, ends } = withPins('U');
-    for (const [over, y] of [
-      ['A', 140],
-      ['C', 293],
-    ] as const) {
-      expect(drag('dragOver', row(over), y, data)).toBe(false);
-      expect(line()).toBeNull();
-      expect(targets()).toEqual([]);
-      expect(listLine(list)).toBeNull();
-    }
-    expect(drag('drop', row('A'), 140, data)).toBe(false);
-    expect(bridge.sent).toEqual([]);
-    expect(ends).toEqual([undefined]);
   });
 
   it.each(['leaving the list', 'an end without a drop'])('shows nothing more after %s', (what) => {
@@ -1008,6 +997,7 @@ describe.each([
     ['grouped tab', { type: 'tab_bookmark', id: 4 }],
     ['group', { type: 'group_bookmark', guid: 'g' }],
     ['cell', { type: 'pin_bookmark', guid: 'P' }],
+    ['pinned split', { type: 'pin_bookmark', guid: 'U' }],
   ] as const;
 
   it.each(KINDS)('folded, marks its header and takes a %s there as its first row', (kind, sent) => {
@@ -1052,22 +1042,6 @@ describe.each([
     drag('drop', divider, top + 14, data);
     expect(bridge.sent).toEqual([]);
     expect(sidebarDrag()).toBeNull();
-  });
-
-  it.each(['folded', 'empty'] as const)("%s, takes no pinned split's cell", (state) => {
-    const { bridge, list, begin, shown, divider } = withoutRows(state);
-    const header = list.querySelector('.bm-header');
-    const data = begin('pinned split');
-    for (const [over, y] of [
-      [header, 120],
-      [divider, DIVIDER_TOP[state] + 5],
-    ] as const) {
-      if (!over) continue;
-      expect(drag('dragOver', over, y, data)).toBe(false);
-      expect(shown()).toEqual([null, [], null]);
-    }
-    drag('drop', divider, DIVIDER_TOP[state] + 5, data);
-    expect(bridge.sent).toEqual([]);
   });
 
   it.each([
