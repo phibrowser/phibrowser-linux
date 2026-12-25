@@ -65,7 +65,8 @@ void AppMenuUi::OnProfileButtonClick(phi_framework::ShellId shell,
   opened.browser = host_.PresentedBrowser(shell);
   opened.placeholder = host_.PresentsPlaceholder(shell);
   MenuSpec menu = BuildProfileButtonMenu(
-      *commands, opened.browser, action.x, std::max(0, action.y - 5),
+      *commands, opened.browser, host_.KeepsProfileData(shell), action.x,
+      std::max(0, action.y - 5),
       ProfileMenuOffersSignIn(kSupportsAuthentication,
                               host_.ShownFooterButtons().signed_in),
       host_.KeyTexts());

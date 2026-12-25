@@ -1240,17 +1240,19 @@ TEST(AppMenuSpacesTest, IdsStayUniqueAndNonEmpty) {
 }
 
 // The profile button's menu is Mac's
-// (populateProfileMenu, AppController+Menu.swift:2435-2455) without Manage
-// Bookmarks (not in this menu yet); Sign in only for a guest
-// (below); the shortcut texts are the "..." menu's for the same command.
+// (populateProfileMenu, AppController+Menu.swift:2532-2572): Manage Bookmarks
+// is the second row and shows no shortcut (:2554-2555, a row without a
+// command writes none); Sign in only for a guest (below); the shortcut texts
+// are the "..." menu's for the same command.
 TEST(AppMenuTest, TheProfileButtonMenuIsMacsRowsWithTheirShortcuts) {
   FakeCommandHost host;
   const MenuSpec menu =
-      BuildProfileButtonMenu(host, 100, 8, 655, false, DefaultKeys());
+      BuildProfileButtonMenu(host, 100, true, 8, 655, false, DefaultKeys());
   EXPECT_EQ(8, menu.x);
   EXPECT_EQ(655, menu.y);
-  EXPECT_EQ((std::vector<std::string>{"Download List", "Manage Extensions", "-",
-                                      "New Tab", "New Incognito Space",
+  EXPECT_EQ((std::vector<std::string>{"Download List", "Manage Bookmarks",
+                                      "Manage Extensions", "-", "New Tab",
+                                      "New Incognito Space",
                                       "New Incognito Window", "-", "Settings"}),
             Labels(menu.items));
   std::vector<std::string> shortcuts;
@@ -1261,7 +1263,7 @@ TEST(AppMenuTest, TheProfileButtonMenuIsMacsRowsWithTheirShortcuts) {
       EXPECT_TRUE(item.submenu.empty()) << item.label;
     }
   }
-  EXPECT_EQ((std::vector<std::string>{"", "", "Ctrl+T", "Ctrl+Alt+N",
+  EXPECT_EQ((std::vector<std::string>{"", "", "", "Ctrl+T", "Ctrl+Alt+N",
                                       "Ctrl+Shift+N", "Ctrl+,"}),
             shortcuts);
 }
@@ -1270,17 +1272,22 @@ TEST(AppMenuTest, TheProfileButtonMenuIsMacsRowsWithTheirShortcuts) {
 // Downloads (as the popup's footer, downloads_ui.cc).
 TEST(AppMenuTest, TheProfileButtonMenuRowsRunTheExistingCommands) {
   FakeCommandHost host;
-  const MenuSpec menu = BuildProfileButtonMenu(host, 100, 0, 0, false);
-  ASSERT_EQ(8U, menu.items.size());
+  const MenuSpec menu = BuildProfileButtonMenu(host, 100, true, 0, 0, false);
+  ASSERT_EQ(9U, menu.items.size());
   AppMenuAction action;
   ASSERT_TRUE(ResolveAppMenuItem(menu.items[0].id, &action));
   EXPECT_EQ(AppMenuAction::Kind::kClient, action.kind);
   EXPECT_EQ(Command::kShowDownloads, action.command);
-  EXPECT_EQ(app_menu_id::kManageExtensions, menu.items[1].id);
-  EXPECT_EQ(app_menu_id::kNewTab, menu.items[3].id);
-  EXPECT_EQ(app_menu_id::kNewIncognitoSpace, menu.items[4].id);
-  EXPECT_EQ(app_menu_id::kNewIncognitoWindow, menu.items[5].id);
-  EXPECT_EQ(app_menu_id::kSettings, menu.items[7].id);
+  // Manage Bookmarks is the "..." menu's row of the same name.
+  EXPECT_EQ(app_menu_id::kManageBookmarks, menu.items[1].id);
+  ASSERT_TRUE(ResolveAppMenuItem(menu.items[1].id, &action));
+  EXPECT_EQ(AppMenuAction::Kind::kClient, action.kind);
+  EXPECT_EQ(Command::kShowBookmarkManager, action.command);
+  EXPECT_EQ(app_menu_id::kManageExtensions, menu.items[2].id);
+  EXPECT_EQ(app_menu_id::kNewTab, menu.items[4].id);
+  EXPECT_EQ(app_menu_id::kNewIncognitoSpace, menu.items[5].id);
+  EXPECT_EQ(app_menu_id::kNewIncognitoWindow, menu.items[6].id);
+  EXPECT_EQ(app_menu_id::kSettings, menu.items[8].id);
 }
 
 // As the "..." menu's rows: Chromium's command asks the framework, the
@@ -1288,19 +1295,41 @@ TEST(AppMenuTest, TheProfileButtonMenuRowsRunTheExistingCommands) {
 TEST(AppMenuTest, TheProfileButtonMenuRowsFollowTheInstanceAndTheFramework) {
   FakeCommandHost host;
   host.disabled_commands.insert(40012);
-  MenuSpec menu = BuildProfileButtonMenu(host, 100, 0, 0, false);
-  ASSERT_EQ(8U, menu.items.size());
+  MenuSpec menu = BuildProfileButtonMenu(host, 100, true, 0, 0, false);
+  ASSERT_EQ(9U, menu.items.size());
   EXPECT_FALSE(menu.items[0].enabled);
   EXPECT_TRUE(menu.items[1].enabled);
+  EXPECT_TRUE(menu.items[2].enabled);
 
   host.disabled_commands.clear();
-  menu = BuildProfileButtonMenu(host, 0, 0, 0, false);
+  menu = BuildProfileButtonMenu(host, 0, true, 0, 0, false);
   EXPECT_FALSE(menu.items[0].enabled);
   EXPECT_FALSE(menu.items[1].enabled);
-  EXPECT_TRUE(menu.items[3].enabled);
+  EXPECT_FALSE(menu.items[2].enabled);
   EXPECT_TRUE(menu.items[4].enabled);
   EXPECT_TRUE(menu.items[5].enabled);
-  EXPECT_TRUE(menu.items[7].enabled);
+  EXPECT_TRUE(menu.items[6].enabled);
+  EXPECT_TRUE(menu.items[8].enabled);
+}
+
+// Mac greys Manage Bookmarks while the active window is incognito
+// (AppController+Menu.swift:3792-3796, :1281-1283); the other rows stay as
+// they are. A window is enough: the row does not look at the framework.
+TEST(AppMenuTest, ManageBookmarksInTheProfileButtonMenuIsGreyOffTheRecord) {
+  FakeCommandHost host;
+  const MenuSpec menu = BuildProfileButtonMenu(host, 100, false, 0, 0, false);
+  const MenuItem* row = FindById(menu.items, app_menu_id::kManageBookmarks);
+  ASSERT_NE(nullptr, row);
+  EXPECT_FALSE(row->enabled);
+  EXPECT_TRUE(FindById(menu.items, app_menu_id::kManageExtensions)->enabled);
+  EXPECT_TRUE(FindById(menu.items, app_menu_id::kNewTab)->enabled);
+  EXPECT_TRUE(FindById(menu.items, app_menu_id::kSettings)->enabled);
+  // The framework's answer for Download List does not reach it.
+  host.disabled_commands.insert(40012);
+  EXPECT_TRUE(
+      FindById(BuildProfileButtonMenu(host, 100, true, 0, 0, false).items,
+               app_menu_id::kManageBookmarks)
+          ->enabled);
 }
 
 // A user who is not signed in gets "Sign in"
@@ -1309,11 +1338,11 @@ TEST(AppMenuTest, TheProfileButtonMenuRowsFollowTheInstanceAndTheFramework) {
 // shortcut, always on (:4002-4004).
 TEST(AppMenuTest, TheProfileButtonMenuEndsWithSignInForAGuest) {
   FakeCommandHost host;
-  const MenuSpec menu = BuildProfileButtonMenu(host, 100, 0, 0, true);
-  EXPECT_EQ((std::vector<std::string>{"Download List", "Manage Extensions", "-",
-                                      "New Tab", "New Incognito Space",
-                                      "New Incognito Window", "-", "Settings",
-                                      "Sign in"}),
+  const MenuSpec menu = BuildProfileButtonMenu(host, 100, true, 0, 0, true);
+  EXPECT_EQ((std::vector<std::string>{
+                "Download List", "Manage Bookmarks", "Manage Extensions", "-",
+                "New Tab", "New Incognito Space", "New Incognito Window", "-",
+                "Settings", "Sign in"}),
             Labels(menu.items));
   const MenuItem& last = menu.items.back();
   EXPECT_EQ(app_menu_id::kSignIn, last.id);
@@ -1354,7 +1383,8 @@ TEST(AppMenuTest, AMovedCommandShowsItsNewKey) {
       {{kCommandIdNewTab, CustomKey(0x78, phi_framework::kShellKeyCtrl)}}));
   const MenuSpec menu = MenuWithKeys(host, keys);
   EXPECT_EQ("Ctrl+F9", FindById(menu.items, app_menu_id::kNewTab)->shortcut);
-  const MenuSpec profile = BuildProfileButtonMenu(host, 100, 0, 0, false, keys);
+  const MenuSpec profile =
+      BuildProfileButtonMenu(host, 100, true, 0, 0, false, keys);
   EXPECT_EQ("Ctrl+F9", FindById(profile.items, app_menu_id::kNewTab)->shortcut);
 }
 

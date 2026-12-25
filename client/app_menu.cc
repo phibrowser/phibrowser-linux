@@ -688,6 +688,7 @@ bool ProfileMenuOffersSignIn(bool supports_authentication, bool signed_in) {
 
 MenuSpec BuildProfileButtonMenu(CommandHost& host,
                                 int64_t window_id,
+                                bool keeps_profile_data,
                                 int x,
                                 int y,
                                 bool sign_in,
@@ -699,6 +700,11 @@ MenuSpec BuildProfileButtonMenu(CommandHost& host,
       CommandRow(app_menu_id::kDownloadList, i18n::T("profile.menu.downloads"),
                  window_id != 0 && host.IsChromiumCommandEnabled(
                                        window_id, kIdcShowDownloads)),
+      // Mac AppController+Menu.swift:2554-2555: no shortcut here; greyed
+      // while the window is incognito (:3792-3796).
+      CommandRow(app_menu_id::kManageBookmarks,
+                 i18n::T("profile.menu.bookmarks"),
+                 window_id != 0 && keeps_profile_data),
       CommandRow(app_menu_id::kManageExtensions,
                  i18n::T("profile.menu.extensions"), window_id != 0),
       Divider(),

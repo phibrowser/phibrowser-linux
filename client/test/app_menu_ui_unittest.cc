@@ -578,6 +578,7 @@ TEST_F(AppMenuUiTest, ALockedAgentSpaceGreysTheProfileMenuAsTheAppMenu) {
     return row.find("\"enabled\":false") != std::string::npos;
   };
   EXPECT_TRUE(off("app_download_list"));
+  EXPECT_TRUE(off(app_menu_id::kManageBookmarks));
   EXPECT_TRUE(off(app_menu_id::kManageExtensions));
   EXPECT_TRUE(off(app_menu_id::kNewTab));
   EXPECT_FALSE(off(app_menu_id::kNewIncognitoSpace));
@@ -586,7 +587,9 @@ TEST_F(AppMenuUiTest, ALockedAgentSpaceGreysTheProfileMenuAsTheAppMenu) {
 }
 
 // As the "..." menu's rows in these states: none of its filters reaches
-// these commands, so every row is on (guard test).
+// these commands, so every row is on (guard test); only Manage Bookmarks
+// follows the window's answer that it keeps no profile data (Mac greys it
+// while the window is incognito, AppController+Menu.swift:3792-3796).
 TEST_F(AppMenuUiTest, TheProfileMenuIsWhollyOnInTheOtherWindowStates) {
   const auto all_on = [&] {
     ClickProfile(&menu_);
@@ -599,7 +602,17 @@ TEST_F(AppMenuUiTest, TheProfileMenuIsWhollyOnInTheOtherWindowStates) {
   host_.placeholder.clear();
   host_.no_spaces.insert(kShell);  // An incognito window.
   host_.keeps_no_data.insert(kShell);
-  all_on();
+  ClickProfile(&menu_);
+  {
+    const std::string menu = LastMenu();
+    const std::string bookmarks =
+        OverlayMenuRow(menu, app_menu_id::kManageBookmarks);
+    ASSERT_FALSE(bookmarks.empty()) << menu;
+    EXPECT_NE(bookmarks.find("\"enabled\":false"), std::string::npos) << menu;
+    // It is the only grey row: the rest of the menu is on.
+    EXPECT_EQ(menu.find("\"enabled\":false"), menu.rfind("\"enabled\":false"))
+        << menu;
+  }
   host_.no_spaces.clear();
   host_.keeps_no_data.clear();
   host_.current_spaces[kShell] = {"space.incognito.1", "Default"};

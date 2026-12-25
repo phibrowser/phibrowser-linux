@@ -144,6 +144,7 @@
   "app.spacesMenu.deleteProfile.emptyPlaceholder": "Mac key; Localizable.xcstrings:16962. Was ui_strings.h kNoProfilesToDelete.",
   "app.spacesMenu.urlRules": "Mac key; Localizable.xcstrings:17562. Was ui_strings.h kUrlRules.",
   "profile.menu.downloads": "Mac key; Localizable.xcstrings:67524. Was ui_strings.h kDownloadList.",
+  "profile.menu.bookmarks": "Mac key; Localizable.xcstrings:70691.",
   "profile.menu.extensions": "Mac key; Localizable.xcstrings:67584. Was ui_strings.h kManageExtensionsRow.",
   "profile.menu.signIn": "Mac key; Localizable.xcstrings:67884. Was ui_strings.h kSignInRow.",
   "linux.profiles.deleteConfirmation.message": "Linux only: Linux's own sentence; Mac has no body for the profile delete confirmation. Body of the Delete Profile dialog.",

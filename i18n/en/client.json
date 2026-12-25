@@ -144,6 +144,7 @@
   "app.spacesMenu.deleteProfile.emptyPlaceholder": "No Profiles to Delete",
   "app.spacesMenu.urlRules": "URL Rules\u2026",
   "profile.menu.downloads": "Download List",
+  "profile.menu.bookmarks": "Manage Bookmarks",
   "profile.menu.extensions": "Manage Extensions",
   "profile.menu.signIn": "Sign in",
   "linux.profiles.deleteConfirmation.message": "Cookies, history, extensions, and other browser data in this profile will be permanently removed.",

@@ -196,6 +196,7 @@ constexpr Row kRows[] = {
      "No Profiles to Delete"},
     {"app.spacesMenu.urlRules", nullptr, "URL Rules\u2026"},
     {"profile.menu.downloads", nullptr, "Download List"},
+    {"profile.menu.bookmarks", nullptr, "Manage Bookmarks"},
     {"profile.menu.extensions", nullptr, "Manage Extensions"},
     {"profile.menu.signIn", nullptr, "Sign in"},
     {"linux.profiles.deleteConfirmation.message", nullptr,

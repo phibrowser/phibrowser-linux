@@ -479,6 +479,24 @@ TEST_F(IncognitoWindowTest, ItsTabMenuHasNoPinBookmarkOrSpaceRows) {
   EXPECT_FALSE(HasItem(menu, "move_to_space"));
 }
 
+// Mac AppController+Menu.swift:3792-3796: the avatar button's Manage Bookmarks
+// is listed and grey in an incognito window, and a choice does nothing.
+TEST_F(IncognitoWindowTest, ItsProfileMenuGreysManageBookmarks) {
+  Start();
+  const ShellId incognito = Incognito(300);
+  controller_.OnOverlayReady(incognito);
+  Page(incognito,
+       "{\"v\":1,\"type\":\"profile_menu\",\"x\":8,\"y\":660,"
+       "\"width\":24,\"height\":24}");
+  const std::string menu = LastMenu(incognito);
+  const std::string row = OverlayMenuRow(menu, "app_manage_bookmarks");
+  ASSERT_FALSE(row.empty()) << menu;
+  EXPECT_NE(row.find("\"enabled\":false"), std::string::npos) << row;
+  commands_.calls.clear();
+  ChooseIn(incognito, "app_manage_bookmarks");
+  EXPECT_TRUE(commands_.calls.empty());
+}
+
 TEST_F(IncognitoWindowTest, ItsAreaMenuHasNoSpaceOrFolderRows) {
   Start();
   const ShellId incognito = Incognito(300);

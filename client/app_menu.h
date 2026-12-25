@@ -162,13 +162,17 @@ MenuSpec BuildAppMenu(CommandHost& host,
 
 // The menu of the sidebar footer's profile button at (x, y):
 // Mac's rows (populateProfileMenu,
-// AppController+Menu.swift:2435-2455) without Manage Bookmarks (not in this
-// menu yet), each running the "..." menu's command with its shortcut text. A
-// row is enabled as the "..." menu's row of the same kind is. `key_text` gives
-// the key of each command the menu writes (none: no key is written). `sign_in`:
-// the user is not signed in, and the menu ends with "Sign in" (Mac :2472-2475).
+// AppController+Menu.swift:2532-2572), each running the "..." menu's command
+// with its shortcut text; Manage Bookmarks shows none (:2554-2555). A row is
+// enabled as the "..." menu's row of the same kind is. `keeps_profile_data`:
+// the window shows a Browser that keeps its data; Manage Bookmarks is grey
+// when it does not (Mac greys it while the window is incognito, :3792-3796).
+// `key_text` gives the key of each command the menu writes (none: no key is
+// written). `sign_in`: the user is not signed in, and the menu ends with "Sign
+// in" (Mac :2472-2475).
 MenuSpec BuildProfileButtonMenu(CommandHost& host,
                                 int64_t window_id,
+                                bool keeps_profile_data,
                                 int x,
                                 int y,
                                 bool sign_in,

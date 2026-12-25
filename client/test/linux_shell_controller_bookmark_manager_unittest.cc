@@ -906,6 +906,33 @@ TEST_F(BookmarkManagerIncognitoSpaceTest, AnIncognitoSpaceHasNoBookmarksMenu) {
   EXPECT_EQ(commands_.calls.size(), calls);
 }
 
+// Mac AppController+Menu.swift:3792-3796: the avatar button's Manage Bookmarks
+// is there and grey while the window is incognito; a choice does nothing.
+TEST_F(BookmarkManagerIncognitoSpaceTest,
+       AnIncognitoSpaceGreysManageBookmarksInTheProfileMenu) {
+  Start();
+  Page(first_,
+       "{\"v\":1,\"type\":\"profile_menu\",\"x\":8,\"y\":660,"
+       "\"width\":24,\"height\":24}");
+  EXPECT_EQ(std::optional<bool>(true),
+            RowEnabled(LastMenu(first_), "app_manage_bookmarks"));
+  ChooseIn(first_, "app_new_tab");
+  NewIncognitoSpace(first_, 100);
+  Arrives(200);
+  ASSERT_EQ(PresentedIn(first_), 200);
+  Page(first_,
+       "{\"v\":1,\"type\":\"profile_menu\",\"x\":8,\"y\":660,"
+       "\"width\":24,\"height\":24}");
+  const std::string menu = LastMenu(first_);
+  EXPECT_EQ(std::optional<bool>(false),
+            RowEnabled(menu, "app_manage_bookmarks"))
+      << menu;
+  EXPECT_EQ(std::optional<bool>(true), RowEnabled(menu, "app_new_tab"));
+  const size_t calls = commands_.calls.size();
+  ChooseIn(first_, "app_manage_bookmarks");
+  EXPECT_EQ(commands_.calls.size(), calls);
+}
+
 // Mac BookmarkManagerViewController.swift:490-492: they do not count.
 TEST_F(BookmarkManagerIncognitoSpaceTest, AnIncognitoSpaceIsNoSecondSpace) {
   source_.spaces.resize(1);

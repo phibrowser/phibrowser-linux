@@ -2504,6 +2504,26 @@ TEST_F(MenusTest, TheProfileButtonOpensItsMenuAndItsRowsRun) {
       << testing::PrintToString(commands_.calls);
 }
 
+// Mac AppController+Menu.swift:1692-1699: the Bookmarks page in a new tab of
+// the presented Browser, every time, as the "..." menu's row does.
+TEST_F(MenusTest, ManageBookmarksFromTheProfileMenuOpensTheBookmarksPage) {
+  const ShellId shell = Start();
+  const std::string click =
+      "{\"v\":1,\"type\":\"profile_menu\",\"x\":8,\"y\":660,"
+      "\"width\":24,\"height\":24}";
+  for (int time = 1; time <= 2; ++time) {
+    Page(shell, click);
+    const std::string open = LastOpen(shell, "menu");
+    EXPECT_NE(open.find("\"id\":\"app_manage_bookmarks\""), std::string::npos)
+        << open;
+    commands_.calls.clear();
+    Choose(shell, "app_manage_bookmarks");
+    EXPECT_EQ(commands_.calls,
+              std::vector<std::string>{"new_tab 100 'chrome://bookmarks'"})
+        << "choice " << time;
+  }
+}
+
 // Needs sign-in, which a build without it (PHI_OSS_BUILD) does not have; there
 // the profile menu has no Sign in row (app_menu_ui_unittest.cc).
 #if !defined(PHI_OSS_BUILD)
