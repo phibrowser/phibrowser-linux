@@ -636,6 +636,118 @@ describe('many Spaces', () => {
   });
 });
 
+// Mac SpacesStripRowView.swift:806-857: the menu of the icon under the pointer;
+// the press switches nothing.
+describe('a right press on an item', () => {
+  it('asks for the menu of that Space at the pointer and switches nothing', () => {
+    const { bridge, emit } = setup();
+    emit(state('a'));
+    const item = screen.getByRole('button', { name: 'Space b' });
+    fireEvent.pointerDown(item, { button: 2 });
+    const kept = fireEvent.contextMenu(item, { clientX: 40.6, clientY: -0.4 });
+    expect(kept).toBe(false); // No native menu.
+    expect(bridge.sent).toEqual([{ type: 'space_menu', space_id: 'b', x: 41, y: 0 }]);
+  });
+
+  it('hands the keyboard back to the web page when the press took it', () => {
+    const { bridge, emit } = setup();
+    emit(state('a'));
+    const item = screen.getByRole('button', { name: 'Space b' });
+    const press = new MouseEvent('mousedown', { button: 2, bubbles: true });
+    const focus = new Event('focus');
+    Object.defineProperty(press, 'timeStamp', { value: 5000 });
+    Object.defineProperty(focus, 'timeStamp', { value: 5001 });
+    fireEvent(window, focus);
+    fireEvent(item, press);
+    expect(bridge.sent).toEqual([{ type: 'focus_content' }]);
+  });
+
+  it('asks for nothing while a Space is being made', () => {
+    const { bridge, emit } = setup({ icon: 'phi:phi-icon-sun', theme: '' });
+    emit(state('a'));
+    expect(fireEvent.contextMenu(screen.getByRole('button', { name: 'Space b' }))).toBe(false);
+    expect(bridge.sent).toEqual([]);
+  });
+
+  it('takes the hover card away, and one that was still to come', () => {
+    vi.useFakeTimers();
+    try {
+      const { bridge, emit } = setup();
+      emit(state('a'));
+      const item = screen.getByRole('button', { name: 'Space b' });
+      const hover = () => {
+        fireEvent.pointerEnter(item, { clientX: 5, clientY: 5 });
+        fireEvent.pointerMove(item, { clientX: 6, clientY: 6, movementX: 1 });
+      };
+      const sent = (type: string) => bridge.sent.filter((m) => m.type === type).length;
+      hover();
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(sent('space_card')).toBe(1);
+      fireEvent.contextMenu(item);
+      expect(sent('space_card_hide')).toBe(1);
+      fireEvent.pointerLeave(item);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      hover();
+      fireEvent.contextMenu(item);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(sent('space_card')).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+// The menu of an icon hangs the picker under that icon, cut to the row (Mac
+// SpacesStripRowView.swift:985-1000).
+describe('the icon picker question for a named Space', () => {
+  const rect = (left: number, width: number): DOMRect => new DOMRect(left, 40, width, 24);
+  const ask = (boxOfB: DOMRect, draft: { icon: string; theme: string } | null = null) => {
+    const { bridge, emit, view } = setup(draft);
+    emit(state('a'));
+    const row = view.container.querySelector<HTMLElement>('.space-viewport')!;
+    vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(rect(10, 100));
+    const item = screen.getByRole('button', { name: 'Space b' });
+    vi.spyOn(item, 'getBoundingClientRect').mockReturnValue(boxOfB);
+    act(() => {
+      bridge.emit({ type: 'open_icon_picker', space_id: 'b' });
+    });
+    return bridge.sent.filter((m) => m.type === 'icon_picker');
+  };
+
+  it('is answered with that item, not the current one', () => {
+    expect(ask(rect(40, 24))).toMatchObject([
+      { space_id: 'b', x: 40, y: 40, width: 24, height: 24 },
+    ]);
+  });
+
+  it('is answered with the part of an item that shows', () => {
+    expect(ask(rect(100, 24))).toMatchObject([{ space_id: 'b', x: 100, width: 10 }]);
+  });
+
+  it('gets no answer for an item out of view', () => {
+    expect(ask(rect(110, 24))).toEqual([]);
+  });
+
+  it('gets no answer while a Space is being made', () => {
+    expect(ask(rect(40, 24), { icon: 'phi:phi-icon-sun', theme: '' })).toEqual([]);
+  });
+
+  it('gets no answer for a Space the strip does not show', () => {
+    const { bridge, emit } = setup();
+    emit(state('a'));
+    act(() => {
+      bridge.emit({ type: 'open_icon_picker', space_id: 'gone' });
+    });
+    expect(bridge.sent).toEqual([]);
+  });
+});
+
 // An agent task's pip, after the other Spaces (Mac
 // SpacesStripView.swift:975-977, :1159-1169, :1336-1368).
 describe('agent Spaces', () => {
@@ -690,14 +802,13 @@ describe('agent Spaces', () => {
     expect(bridge.sent).toEqual([{ type: 'space_select', space_id: 'agentspace-1' }]);
   });
 
-  // Mac's only row is Show Transcript (:1444-1454); Linux keeps none.
-  it('have no context menu: a right press asks for nothing', () => {
+  it('have the menu of their own icon too', () => {
     const { bridge, emit } = setup();
     emit(state('a', [space('a'), agent('agentspace-1', 'working')]));
     const pip = screen.getByRole('button', { name: 'R1' });
     fireEvent.pointerDown(pip, { button: 2 });
-    fireEvent.contextMenu(pip);
-    expect(bridge.sent).toEqual([]);
+    fireEvent.contextMenu(pip, { clientX: 70, clientY: 50 });
+    expect(bridge.sent).toEqual([{ type: 'space_menu', space_id: 'agentspace-1', x: 70, y: 50 }]);
   });
 });
 

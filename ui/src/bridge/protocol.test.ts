@@ -55,6 +55,7 @@ describe('client -> page fixtures', () => {
       'open_create_form',
       'open_downloads',
       'open_icon_picker',
+      'open_icon_picker_space',
       'open_pin_icon_picker',
       'open_profile_dialog',
       'open_theme_picker',
@@ -228,6 +229,17 @@ describe('client -> page fixtures', () => {
     expect(bad((c) => (c.state.tabs.splits = {} as never))).toBeNull();
     expect(bad((c) => (c.state.tabs.splits[0] = 3 as never))).toBeNull();
     expect(bad((c) => (c.state.tabs.splits[0]!.layout = 'horizontal'))).not.toBeNull();
+  });
+
+  it('reads the icon picker question for a named Space', () => {
+    const read = (space_id: unknown) =>
+      parseClientMessage(JSON.stringify({ v: 1, type: 'open_icon_picker', space_id }));
+    expect(parseClientMessage(CLIENT_TO_PAGE.get('open_icon_picker_space')!)).toEqual({
+      type: 'open_icon_picker',
+      space_id: 's-2',
+    });
+    expect(read('')).toBeNull();
+    expect(read(3)).toBeNull();
   });
 
   it.each(['open_icon_picker', 'open_theme_picker', 'open_create_form'])(
@@ -1342,6 +1354,7 @@ describe('page -> client fixtures', () => {
     tab_menu: { type: 'tab_menu', id: 101, x: 120, y: 340 },
     area_menu: { type: 'area_menu', x: 80, y: 500 },
     space_overflow: { type: 'space_overflow', x: 230, y: 60 },
+    space_menu: { type: 'space_menu', space_id: 's-2', x: 56, y: 52 },
     app_menu: { type: 'app_menu', x: 250, y: 32, width: 24, height: 24 },
     site_menu: { type: 'site_menu', x: 618, y: 6, width: 24, height: 24 },
     app_menu_right: { type: 'app_menu', x: 708, y: 8, width: 24, height: 24, right: true },

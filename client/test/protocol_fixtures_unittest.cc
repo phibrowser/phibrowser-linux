@@ -117,6 +117,7 @@ TEST(ProtocolFixturesTest, ClientToPageFixturesAreTheOnesTheClientKnows) {
                                    "copy_url",
                                    "open_create_form",
                                    "open_icon_picker",
+                                   "open_icon_picker_space",
                                    "open_pin_icon_picker",
                                    "state-pinned",
                                    "state-pinned-split",
@@ -533,6 +534,8 @@ TEST(ProtocolFixturesTest, SpaceCreateResultMessageIsTheFixture) {
 TEST(ProtocolFixturesTest, PickerEventsAreTheFixtures) {
   EXPECT_TRUE(JsonEq(LoadCompact("client-to-page", "open_icon_picker"),
                      MakeOpenIconPickerMessage()));
+  EXPECT_TRUE(JsonEq(LoadCompact("client-to-page", "open_icon_picker_space"),
+                     MakeOpenIconPickerMessage("s-2")));
   EXPECT_TRUE(JsonEq(LoadCompact("client-to-page", "open_theme_picker"),
                      MakeOpenThemePickerMessage()));
   EXPECT_TRUE(JsonEq(LoadCompact("client-to-page", "open_create_form"),
@@ -625,6 +628,7 @@ TEST(ProtocolFixturesTest, PageToClientFixturesAreTheOnesTheClientKnows) {
                                    "space_create",
                                    "icon_picker",
                                    "space_overflow",
+                                   "space_menu",
                                    "space_select",
                                    "space_move",
                                    "space_card",
@@ -1275,6 +1279,11 @@ TEST(ProtocolFixturesTest, MenuAndPickerFixturesAreRead) {
   EXPECT_EQ(PageActionKind::kSpaceOverflow, action.kind);
   EXPECT_EQ(230, action.x);
   EXPECT_EQ(60, action.y);
+  action = ReadAction("space_menu");
+  EXPECT_EQ(PageActionKind::kSpaceMenu, action.kind);
+  EXPECT_EQ("s-2", action.space_id);
+  EXPECT_EQ(56, action.x);
+  EXPECT_EQ(52, action.y);
   action = ReadAction("app_menu");
   EXPECT_EQ(PageActionKind::kAppMenu, action.kind);
   EXPECT_EQ(250, action.x);

@@ -65,16 +65,18 @@ void SpaceIconPickerUi::ForgetWindow(phi_framework::ShellId shell) {
   asked_theme_.erase(shell);
 }
 
-void SpaceIconPickerUi::Ask(phi_framework::ShellId shell) {
+void SpaceIconPickerUi::Ask(phi_framework::ShellId shell,
+                            const std::string& space_id) {
   if (!host_.HasWindow(shell) || !host_.SpacesOn()) {
     return;
   }
-  const std::string current = host_.CurrentSpace(shell).id;
-  if (current.empty()) {
+  const bool named = !space_id.empty();
+  const std::string space = named ? space_id : host_.CurrentSpace(shell).id;
+  if (space.empty()) {
     return;
   }
-  asked_[shell] = current;
-  host_.PostToShellPage(shell, MakeOpenIconPickerMessage());
+  asked_[shell] = {space, named};
+  host_.PostToShellPage(shell, MakeOpenIconPickerMessage(space_id));
 }
 
 void SpaceIconPickerUi::Open(phi_framework::ShellId shell,
@@ -83,12 +85,14 @@ void SpaceIconPickerUi::Open(phi_framework::ShellId shell,
   if (it == asked_.end()) {
     return;  // Nobody asked: the answer is stale or not the page's.
   }
-  const std::string space_id = std::move(it->second);
+  const auto [space_id, named] = std::move(it->second);
   asked_.erase(it);
   // The page answers for the Space it shows. One that switched since the
   // question (or since the answer) gets no picker: the menu was for another.
+  // A Space asked for by name need not be shown (Mac
+  // SpacesStripRowView.swift:985-1000).
   if (!host_.HasWindow(shell) || anchor.space_id != space_id ||
-      host_.CurrentSpace(shell).id != space_id) {
+      (!named && host_.CurrentSpace(shell).id != space_id)) {
     return;
   }
   const std::vector<SpaceInfo> spaces = host_.Spaces(shell);
@@ -101,7 +105,7 @@ void SpaceIconPickerUi::Open(phi_framework::ShellId shell,
   picker.selected = space->icon;
   const uint32_t id = host_.Overlay().OpenIconPicker(
       shell, std::move(picker),
-      [this, shell, space_id](const OverlayResult& result) {
+      [this, shell, space_id = space_id](const OverlayResult& result) {
         OnResult(shell, space_id, result);
       });
   if (id != 0) {

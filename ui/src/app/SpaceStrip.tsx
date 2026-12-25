@@ -15,7 +15,8 @@ import { isAgentImage } from '../bridge/agent-images';
 import { AgentMark } from '../shared/AgentMark';
 import { PhiIcon } from './PhiIcon';
 import { showsProfile } from './hover-card-content';
-import { answerPicker } from './picker-anchor';
+import { answerPicker, visiblePart } from './picker-anchor';
+import { keepPageKeyboard } from './press-keyboard';
 import { t } from './i18n';
 import type { CreateDraft } from './create-draft';
 import { STEP, startRevealing, stepStart, stripWindow, type StripWindow } from './strip-scroll';
@@ -336,7 +337,20 @@ export function SpaceStrip({
           return;
         }
         if (event.type !== 'open_icon_picker' && event.type !== 'open_theme_picker') return;
-        const item = viewport.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+        const row = viewport.current;
+        if (event.type === 'open_icon_picker' && event.space_id !== undefined) {
+          // From the menu of an item: under that item, where it is, cut to the
+          // row; none out of view (Mac SpacesStripRowView.swift:985-1000).
+          const { space_id: asked } = event;
+          const named = [...(row?.querySelectorAll<HTMLElement>('[data-space-id]') ?? [])].find(
+            (element) => element.dataset['spaceId'] === asked,
+          );
+          if (!row || !named || creating) return;
+          const box = visiblePart(named.getBoundingClientRect(), row.getBoundingClientRect());
+          if (box) answerPicker(client, event.type, asked, box);
+          return;
+        }
+        const item = row?.querySelector<HTMLElement>('[aria-pressed="true"]');
         if (!item) return;
         // The wheel may have moved it out of view (Mac SpacesStripRowView.swift:975-979).
         reveal();
@@ -347,7 +361,7 @@ export function SpaceStrip({
           item.getBoundingClientRect(),
         );
       }),
-    [client, stopTimer, reveal],
+    [client, stopTimer, reveal, creating],
   );
 
   if (!shown) return null;
@@ -404,6 +418,19 @@ export function SpaceStrip({
     if (isWhole(index)) select(space);
     else peeking.current = space.id;
   };
+  // The menu of the item under the pointer; the press switches nothing (Mac
+  // SpacesStripRowView.swift:806-857).
+  const onContextMenu = (event: React.MouseEvent, space: SpaceItem) => {
+    event.preventDefault();
+    if (creating || dragging) return;
+    hideCard();
+    client.send({
+      type: 'space_menu',
+      space_id: space.id,
+      x: Math.max(0, Math.round(event.clientX)),
+      y: Math.max(0, Math.round(event.clientY)),
+    });
+  };
   const onWheel = (event: React.WheelEvent<HTMLDivElement>) => {
     // The row is horizontal; only the vertical wheel moves it (Mac
     // SpacesStripWheelTracker: horizontal gestures belong to the Space swipe).
@@ -435,6 +462,12 @@ export function SpaceStrip({
         style={space.id === hidden ? { opacity: 0 } : undefined}
         onPointerDown={(event) => {
           onPointerDown(event, space, index);
+        }}
+        onMouseDown={(event) => {
+          keepPageKeyboard(client, event.nativeEvent);
+        }}
+        onContextMenu={(event) => {
+          onContextMenu(event, space);
         }}
         onClick={(event) => {
           // A click from the keyboard (Enter, Space) has no pointer; a mouse

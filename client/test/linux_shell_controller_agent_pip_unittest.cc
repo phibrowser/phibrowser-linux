@@ -813,6 +813,32 @@ TEST_F(AgentFogTest, ATabsMenuAndTheAreaMenuAreAllOff) {
   EXPECT_EQ(RowEnabled(area, "new_space"), std::optional<bool>(false));
 }
 
+// The lock is of the clicked Space (Mac AppController+Menu.swift:2280): the
+// locked Space's own icon opens a menu that is all grey, another Space's
+// rows are on and run.
+TEST_F(AgentFogTest, TheMenuOfASpacesIconFollowsThatSpacesLock) {
+  Watch();
+  const auto open = [this](const std::string& space) {
+    Page(first_, R"({"v":1,"type":"space_menu","space_id":")" + space +
+                     R"(","x":10,"y":10})");
+    return LastMenu(first_);
+  };
+  const std::string locked = open(CurrentOf(first_));
+  for (const char* row : {"rename_space", "change_icon", "edit_theme",
+                          "change_profile", "new_folder", "delete_space"}) {
+    EXPECT_EQ(RowEnabled(locked, row), std::optional<bool>(false)) << row;
+  }
+  const std::string other = open("default-space");
+  EXPECT_EQ(RowEnabled(other, "rename_space"), std::optional<bool>(true));
+  EXPECT_EQ(RowEnabled(other, "new_folder"), std::optional<bool>(true));
+  ChooseIn(first_, "new_folder");
+  EXPECT_EQ("default-space", CurrentOf(first_));
+  EXPECT_EQ(1, std::ranges::count_if(
+                   source_.bookmarks.calls, [](const std::string& call) {
+                     return call.rfind("folder default-space", 0) == 0;
+                   }));
+}
+
 // "Split with New Tab" is locked as the other split commands are.
 // Mac: it is a Tab menu row, grey while the agent controls
 // (AppController+Menu.swift:3592-3598), its key swallowed (CD :434-440).

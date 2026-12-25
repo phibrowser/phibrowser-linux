@@ -203,6 +203,9 @@ class ShellFeatureHost {
   // Whether the window shows an agent Space whose agent holds control
   // (agent_lock.h): its menus grey what does not act.
   virtual bool AgentLocked(phi_framework::ShellId shell) const = 0;
+  // Whether `space_id` is an agent Space whose agent holds control, whatever
+  // any window shows (Mac AgentSpaceManager.isAgentOwned).
+  virtual bool AgentControls(const std::string& space_id) const = 0;
   // Whether what the window shows takes part in Spaces (client/
   // window_answers.h): no Space rows in its menus without it.
   virtual bool TakesPartInSpaces(phi_framework::ShellId shell) const = 0;

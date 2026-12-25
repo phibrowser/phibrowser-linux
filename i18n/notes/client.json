@@ -121,6 +121,8 @@
   "app.activeSpaceContextMenu.newSpaceAction": "Mac key; Localizable.xcstrings:8331. Was ui_strings.h kAreaNewSpace.",
   "app.activeSpaceContextMenu.renameSpaceAction": "Mac key; Localizable.xcstrings:8451. Was ui_strings.h kAreaRenameSpace.",
   "app.spacesMenu.changeIcon": "Mac key; Localizable.xcstrings:16722. Was ui_strings.h kAreaChangeIcon.",
+  "app.tabAreaMenu.changeIcon": "Mac key; Localizable.xcstrings:17682. The menu of a Space's icon in the strip.",
+  "app.activeSpaceContextMenu.themeSubmenuTitle": "Mac key; Localizable.xcstrings:8511. The menu of a Space's icon in the strip.",
   "linux.tabAreaContextMenu.editTheme": "Linux only: today's English kept; Mac's rows for it say \"Edit Theme\\u2026\" with U+2026 (see app.spacesMenu.changeTheme, the Spaces menu's row). The sidebar menu's row has none.",
   "app.activeSpaceContextMenu.deleteSpaceAction": "Mac key; Localizable.xcstrings:8271. Was ui_strings.h kAreaDeleteSpace.",
   "common.tabAreaContextMenu.bottomButtonsSubmenu": "Mac key; Localizable.xcstrings:39766. Was ui_strings.h kAreaBottomButtons.",

@@ -257,6 +257,9 @@ bool AgentLockAllowsPageAction(const PageAction& action,
     case PageActionKind::kBmEditEnd:
     // The feedback form is the application's, not the Space's.
     case PageActionKind::kFeedbackButton:
+    // Any Space's icon, the locked one's too: its menu greys its own rows
+    // (Mac AppController+Menu.swift:2292-2299).
+    case PageActionKind::kSpaceMenu:
     // The strip's hover card only shows what the strip shows.
     case PageActionKind::kSpaceCard:
     case PageActionKind::kSpaceCardHide:
@@ -305,6 +308,10 @@ bool AgentLockAllowsMenuCommand(const MenuCommand& command,
       return true;
     case Kind::kKey:
       return AgentLockAllows(command.command);
+    // From the menu of another Space's icon it is made in that Space; the
+    // empty area's names none and is the locked one's.
+    case Kind::kNewFolder:
+      return !command.space.empty() && command.space != locked_space;
     case Kind::kPinSplit:
     case Kind::kPinTab:
     case Kind::kDuplicateTab:
@@ -331,7 +338,6 @@ bool AgentLockAllowsMenuCommand(const MenuCommand& command,
     case Kind::kBookmarkRow:
     case Kind::kNewTabInWindow:
     case Kind::kReopenClosedTabInWindow:
-    case Kind::kNewFolder:
     case Kind::kReopenClosedTab:
     case Kind::kOpenVisited:
     case Kind::kOpenInNewTab:

@@ -484,6 +484,11 @@ class LinuxShellController::FeatureHost final : public ShellFeatureHost {
     const Window* window = controller_->FindWindow(shell);
     return window && controller_->AgentLocked(*window);
   }
+  bool AgentControls(const std::string& space_id) const override {
+    const SpaceModel::AgentSpace* agent =
+        controller_->space_model_.FindAgentSpace(space_id);
+    return agent && agent->agent_controls;
+  }
   bool TakesPartInSpaces(phi_framework::ShellId shell) const override {
     const Window* window = controller_->FindWindow(shell);
     return window && controller_->TakesPartInSpaces(*window);
@@ -1834,6 +1839,7 @@ LinuxShellController::Window& LinuxShellController::AddWindow(
 void LinuxShellController::ForgetWindow(phi_framework::ShellId shell) {
   announced_closes_.erase(shell);
   user_tab_keyboard_.erase(shell);
+  waiting_space_rows_.erase(shell);
   auto it = windows_.find(shell);
   if (it == windows_.end()) {
     return;
@@ -1976,6 +1982,12 @@ std::string LinuxShellController::StartupSpace() const {
 }
 
 void LinuxShellController::SendSpacesState(Window& window) {
+  // A row that waits for another Space than the one shown now is void.
+  if (const auto row = waiting_space_rows_.find(window.shell);
+      row != waiting_space_rows_.end() &&
+      row->second.space != window.current_space) {
+    waiting_space_rows_.erase(row);
+  }
   window.state.current_space = window.current_space;
   SendState(window, StateSlices::kSpaces);
   // The overlay draws dark while the current Space is an Incognito Space:
@@ -3800,6 +3812,10 @@ void LinuxShellController::FailMaterialize(int64_t ghost,
   const phi_framework::ShellId shell = note.shell;
   const std::string& space = note.space;
   FailUserSpaceWaits(shell, space);
+  if (const auto row = waiting_space_rows_.find(shell);
+      row != waiting_space_rows_.end() && row->second.space == space) {
+    waiting_space_rows_.erase(row);
+  }
   // Mac's log line, the two consequences apart (SpaceManager.swift:
   // 4352-4366); no dialog since 2026-08-12.
   std::fprintf(
@@ -4245,6 +4261,7 @@ void LinuxShellController::OnSpaceBrowserCreated(int64_t window_id,
     pending_.erase(it);
     if (profile_change_ && profile_change_->token == request_token) {
       FinishProfileChange(shell, window_id);  // Change Profile (09).
+      RunWaitingSpaceRow(shell);
       return;
     }
   } else if (auto rebuilt = materialized_.find(window_id);
@@ -4446,6 +4463,7 @@ void LinuxShellController::OnSpaceBrowserCreated(int64_t window_id,
     }
   }
   RunPendingMoves(shell, space, window_id);
+  RunWaitingSpaceRow(shell);
   if (request_token != 0) {
     HandWaitingTabs(space, profile, window_id);
   }
@@ -8883,6 +8901,7 @@ bool IsSpaceRequest(PageActionKind kind) {
     case PageActionKind::kSpaceSelect:
     case PageActionKind::kSpaceMove:
     case PageActionKind::kSpaceOverflow:
+    case PageActionKind::kSpaceMenu:
     case PageActionKind::kSpaceProfileMenu:
     case PageActionKind::kSpaceProfileCreate:
     case PageActionKind::kIconPicker:
@@ -9261,6 +9280,9 @@ void LinuxShellController::HandleAction(phi_framework::ShellId shell,
       extensions_ui_.OnButtonReported(
           shell, {action.x, action.y, action.width, action.height});
       return;
+    case PageActionKind::kSpaceMenu:
+      context_menus_.OpenSpaceMenu(shell, action.space_id, action.x, action.y);
+      return;
     case PageActionKind::kSpaceOverflow:
       context_menus_.OpenOverflowMenu(shell, action.x, action.y);
       return;
@@ -9402,6 +9424,7 @@ void LinuxShellController::HandleAction(phi_framework::ShellId shell,
     case PageActionKind::kProfileMenu:
     case PageActionKind::kFeedbackButton:
     case PageActionKind::kSpaceOverflow:
+    case PageActionKind::kSpaceMenu:
     case PageActionKind::kIconPicker:
     case PageActionKind::kThemePicker:
     case PageActionKind::kSpaceCard:

@@ -42,10 +42,13 @@ class SpaceIconPickerUi {
 
   // The menu row: asks the shell page for the current Space item's box (the
   // page answers with the icon_picker action), for the Space current now.
-  void Ask(phi_framework::ShellId shell);
+  // With `space_id` (the menu of a Space's own icon) for that Space's item,
+  // current or not (Mac SpacesStripRowView.swift:985-1000).
+  void Ask(phi_framework::ShellId shell, const std::string& space_id = "");
   // The page's icon_picker action: opens the picker under `anchor` (the
   // item's box) when it answers this window's request for the Space it
-  // asked about, which is still the current one.
+  // asked about, which is still the current one unless it was asked for by
+  // name.
   void Open(phi_framework::ShellId shell, const PageAction& anchor);
 
   // The Edit Theme strip of the same item, the
@@ -72,9 +75,15 @@ class SpaceIconPickerUi {
                      const OverlayResult& result);
 
   ShellFeatureHost& host_;
-  // Per window, the Space that was current when the row asked the page for
-  // its anchor; used up by the page's answer. One map for each picker.
-  std::map<phi_framework::ShellId, std::string> asked_;
+  // The Space a row asked the page the anchor of; `named` for the menu of
+  // that Space's own icon, else it was the current one.
+  struct Asked {
+    std::string space;
+    bool named = false;
+  };
+  // Per window, what waits for the page's answer, which uses it up. One map
+  // for each picker; the theme's Space was current when the row asked.
+  std::map<phi_framework::ShellId, Asked> asked_;
   std::map<phi_framework::ShellId, std::string> asked_theme_;
 };
 

@@ -54,6 +54,7 @@
 #include "client/key_commands.h"
 #include "client/layout_mode.h"
 #include "client/link_tab_grouping.h"
+#include "client/menu_command.h"
 #include "client/overlay_manager.h"
 #include "client/overlay_port.h"
 #include "client/parked_windows_json.h"
@@ -1187,6 +1188,13 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
     MovedTabs moved;
     bool same_profile;
   };
+  // A row of a Space icon's menu that needs the Space shown first: it runs
+  // once the window presents that Space's Browser (Mac onSwapSettled,
+  // AppController+Menu.swift:2302-2325). One for each window.
+  struct WaitingSpaceRow {
+    std::string space;
+    MenuCommand::Kind kind;  // kEditTheme or kNewFolder.
+  };
   // A page that opens in a Space's Browser once it is there: a settings
   // page (OpenProfilePage) or a URL a Space URL rule routed there, which
   // opens by the bypassing call (RouteUrlToSpace).
@@ -1910,6 +1918,14 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   void RunPendingMoves(phi_framework::ShellId shell,
                        const std::string& space,
                        int64_t instance);
+  // Switches `shell` to `space` and runs the row there: at once when its
+  // Browser is presented, else as it arrives (RunWaitingSpaceRow). No timer:
+  // it is dropped when the window shows another Space (SendSpacesState) or
+  // goes, when the Space's Browser cannot be had or shown, and with the Space.
+  void RunInShownSpace(phi_framework::ShellId shell,
+                       const std::string& space,
+                       MenuCommand::Kind kind);
+  void RunWaitingSpaceRow(phi_framework::ShellId shell);
   void AskRenameSpace(phi_framework::ShellId shell,
                       const std::string& space_id);
   void AskDeleteSpace(phi_framework::ShellId shell,
@@ -2725,6 +2741,7 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   std::map<std::string, WaitingTabs> waiting_tabs_;
   // Tab moves waiting for the target Space's Browser (RunPendingMoves).
   std::vector<PendingMove> pending_moves_;
+  std::map<phi_framework::ShellId, WaitingSpaceRow> waiting_space_rows_;
   std::function<int64_t()> now_ms_;
   // What the feature modules are given of the windows (FeatureHost, in the
   // .cc), and the modules; last, so they are destroyed before what they

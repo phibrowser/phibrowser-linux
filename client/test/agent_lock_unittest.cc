@@ -124,6 +124,7 @@ constexpr ActionRow kActions[] = {
     {PageActionKind::kTabMenu, true},
     {PageActionKind::kAreaMenu, true},
     {PageActionKind::kSpaceOverflow, true},
+    {PageActionKind::kSpaceMenu, true},
     {PageActionKind::kAppMenu, true},
     {PageActionKind::kDownloads, true},
     {PageActionKind::kMorePress, true},
@@ -205,6 +206,24 @@ TEST(AgentLockTest, ThePickersAreLockedForTheAgentSpaceOnly) {
     action.space_id = "s2";
     EXPECT_TRUE(AgentLockAllowsPageAction(action, "agentspace-1"));
   }
+}
+
+// The menu of the locked Space's own icon opens too, its rows grey (Mac
+// AppController+Menu.swift:2292-2299).
+TEST(AgentLockTest, TheMenuOfTheLockedSpacesIconOpens) {
+  PageAction action;
+  action.kind = PageActionKind::kSpaceMenu;
+  action.space_id = "agentspace-1";
+  EXPECT_TRUE(AgentLockAllowsPageAction(action, "agentspace-1"));
+}
+
+TEST(AgentLockTest, NewFolderActsInAnotherNamedSpaceOnly) {
+  MenuCommand command;
+  command.kind = MenuCommand::Kind::kNewFolder;
+  command.space = "s2";
+  EXPECT_TRUE(AgentLockAllowsMenuCommand(command, "agentspace-1"));
+  command.space = "agentspace-1";
+  EXPECT_FALSE(AgentLockAllowsMenuCommand(command, "agentspace-1"));
 }
 
 TEST(AgentLockTest, AMenuRowActsOnlyWhenItsCommandWould) {

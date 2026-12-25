@@ -44,6 +44,12 @@ class ContextMenusUi {
                      int x,
                      int y);
   void OpenOverflowMenu(phi_framework::ShellId shell, int x, int y);
+  // The menu of the strip's icon of `space_id`, which need not be the
+  // window's current Space. Nothing for a Space the strip does not list.
+  void OpenSpaceMenu(phi_framework::ShellId shell,
+                     const std::string& space_id,
+                     int x,
+                     int y);
   void OpenProfileMenu(phi_framework::ShellId shell, int x, int y);
 
  private:
@@ -58,6 +64,9 @@ class ContextMenusUi {
   void OnAreaResult(phi_framework::ShellId shell,
                     const std::string& space,
                     const OverlayResult& result);
+  void OnSpaceResult(phi_framework::ShellId shell,
+                     const std::string& space_id,
+                     const OverlayResult& result);
   void OnOverflowResult(phi_framework::ShellId shell,
                         const OverlayResult& result);
   void OnProfileResult(phi_framework::ShellId shell,

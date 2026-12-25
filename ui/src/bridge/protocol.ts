@@ -584,10 +584,12 @@ export interface SpaceCreateResultMessage {
 /**
  * Client -> page: the menu's Change Icon... asks for the current Space item's
  * box; the page answers with icon_picker and the client opens the picker in
- * the overlay. An event.
+ * the overlay. With `space_id` (the menu of a Space's own icon) for that
+ * Space's item instead. An event.
  */
 export interface OpenIconPickerMessage {
   readonly type: 'open_icon_picker';
+  readonly space_id?: string;
 }
 /**
  * Client -> page: the Space icon picker or the Edit Theme strip opened or
@@ -1010,6 +1012,15 @@ export interface GroupOverviewCloseMessage {
 }
 export interface AreaMenuMessage {
   readonly type: 'area_menu';
+  readonly x: number;
+  readonly y: number;
+}
+/**
+ * Page -> client: a right click on the icon of the Space `space_id` in the strip, at the pointer.
+ */
+export interface SpaceMenuMessage {
+  readonly type: 'space_menu';
+  readonly space_id: string;
   readonly x: number;
   readonly y: number;
 }
@@ -1494,6 +1505,7 @@ export type PageMessage =
   | GroupOverviewMessage
   | GroupOverviewCloseMessage
   | AreaMenuMessage
+  | SpaceMenuMessage
   | SpaceOverflowMessage
   | AppMenuMessage
   | SiteMenuMessage
@@ -2273,8 +2285,14 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     const open = value['open'];
     return typeof open === 'boolean' ? { type: 'extensions_popup', open } : null;
   }
+  if (value['type'] === 'open_icon_picker') {
+    const spaceId = value['space_id'];
+    if (spaceId === undefined) return { type: 'open_icon_picker' };
+    return typeof spaceId === 'string' && spaceId !== ''
+      ? { type: 'open_icon_picker', space_id: spaceId }
+      : null;
+  }
   if (
-    value['type'] === 'open_icon_picker' ||
     value['type'] === 'open_theme_picker' ||
     value['type'] === 'open_create_form' ||
     value['type'] === 'open_profile_dialog'

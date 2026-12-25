@@ -4,6 +4,7 @@
 #include "client/context_menus_ui.h"
 #include "client/key_commands.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -39,6 +40,12 @@ const TabItem* FindTab(const std::vector<TabItem>& tabs, int32_t id) {
     }
   }
   return nullptr;
+}
+
+const SpaceInfo* FindListed(const std::vector<SpaceInfo>& spaces,
+                            const std::string& space_id) {
+  const auto it = std::ranges::find(spaces, space_id, &SpaceInfo::id);
+  return it == spaces.end() ? nullptr : &*it;
 }
 
 MenuCommand Of(MenuCommand::Kind kind) {
@@ -275,6 +282,34 @@ void ContextMenusUi::OpenOverflowMenu(phi_framework::ShellId shell,
       });
 }
 
+void ContextMenusUi::OpenSpaceMenu(phi_framework::ShellId shell,
+                                   const std::string& space_id,
+                                   int x,
+                                   int y) {
+  if (!host_.HasWindow(shell) || !host_.SpacesOn()) {
+    return;
+  }
+  const std::vector<SpaceInfo> spaces = host_.Spaces(shell);
+  const SpaceInfo* space = FindListed(spaces, space_id);
+  if (!space) {
+    return;
+  }
+  SpaceMenuFacts facts;
+  facts.incognito = IsIncognitoSpaceId(space_id);
+  facts.agent = IsAgentSpaceId(space_id);
+  facts.agent_controls = host_.AgentControls(space_id);
+  facts.is_default = space_id == kDefaultSpaceId;
+  // Mac canDeleteSpace (SpaceManager.swift:1292-1298).
+  facts.can_delete =
+      facts.agent || (!facts.incognito && StoredSpaceCount(spaces) > 1);
+  facts.profile_id = space->profile_id;
+  host_.Overlay().OpenMenu(
+      shell, BuildSpaceMenu(facts, host_.Profiles(), x, y),
+      [this, shell, space_id](const OverlayResult& result) {
+        OnSpaceResult(shell, space_id, result);
+      });
+}
+
 void ContextMenusUi::OpenProfileMenu(phi_framework::ShellId shell,
                                      int x,
                                      int y) {
@@ -420,6 +455,27 @@ void ContextMenusUi::OnAreaResult(phi_framework::ShellId shell,
     // The rows the app menu's Spaces submenu shares (menu_command.h).
     Run(shell, SpaceActionRow(id, space));
   }
+}
+
+void ContextMenusUi::OnSpaceResult(phi_framework::ShellId shell,
+                                   const std::string& space_id,
+                                   const OverlayResult& result) {
+  // Asked again as the row runs: the Space may have gone, or its agent taken
+  // it, while the menu was open (Mac AppController+Menu.swift:2286-2290).
+  if (result.kind != OverlayResult::Kind::kChosen || !host_.HasWindow(shell) ||
+      !FindListed(host_.Spaces(shell), space_id) ||
+      host_.AgentControls(space_id)) {
+    return;
+  }
+  std::optional<MenuCommand> command = SpaceActionRow(result.id, space_id);
+  if (result.id == menu_id::kNewFolder) {
+    command = Of(MenuCommand::Kind::kNewFolder);
+    command->space = space_id;
+  }
+  if (command) {
+    command->from_strip = true;
+  }
+  Run(shell, command);
 }
 
 void ContextMenusUi::OnOverflowResult(phi_framework::ShellId shell,

@@ -916,6 +916,7 @@ TEST(ShellJsonTest, SaysWhichPageActionsAreTheUsersAct) {
       PageActionKind::kGroupOverview,
       PageActionKind::kAreaMenu,
       PageActionKind::kSpaceOverflow,
+      PageActionKind::kSpaceMenu,
       PageActionKind::kAppMenu,
       PageActionKind::kSiteMenu,
       PageActionKind::kMorePress,
@@ -1203,6 +1204,21 @@ TEST_F(PageActionTest, TabSplitNeedsThreePlainIntegers) {
         R"({"v":1,"type":"tab_split","id":101,"target":103,"slot":)" + value +
         "}");
   }
+}
+
+TEST_F(PageActionTest, SpaceMenuNeedsTheSpaceAndThePointer) {
+  ASSERT_TRUE(
+      Parse(R"({"v":1,"type":"space_menu","space_id":"s2","x":3,"y":4})"));
+  EXPECT_EQ(PageActionKind::kSpaceMenu, action_.kind);
+  EXPECT_EQ("s2", action_.space_id);
+  EXPECT_EQ(3, action_.x);
+  EXPECT_EQ(4, action_.y);
+  ExpectRejected(R"({"v":1,"type":"space_menu","x":3,"y":4})");
+  ExpectRejected(R"({"v":1,"type":"space_menu","space_id":"","x":3,"y":4})");
+  ExpectRejected(R"({"v":1,"type":"space_menu","space_id":"s2","x":3})");
+  ExpectRejected(R"({"v":1,"type":"space_menu","space_id":"s2","x":-1,"y":4})");
+  ExpectRejected(
+      R"({"v":1,"type":"space_menu","space_id":"s2","x":3,"y":1.5})");
 }
 
 // A drag in the Space strip: the Space and the one it is to stand before, ""

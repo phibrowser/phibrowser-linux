@@ -980,6 +980,17 @@ describe('the part of a long row that shows', () => {
   });
 });
 
+// Mac SpacesStripRowView.swift:828-829.
+it('opens no menu of a pip during a drag', () => {
+  const { pip, start, end, bridge } = setup('ABC');
+  const data = start('A');
+  fireEvent.contextMenu(pip('B'));
+  expect(bridge.sent).toEqual([]);
+  end('A', data);
+  fireEvent.contextMenu(pip('B'));
+  expect(bridge.sent.map((message) => message.type)).toContain('space_menu');
+});
+
 // Mac SpacesStripRowView.swift:801-816: only a whole pip switches at the press,
 // so the row never moves under a held button.
 describe('a press on a pip that only peeks', () => {

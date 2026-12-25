@@ -171,6 +171,7 @@ enum class PageActionKind {
                     // close button
   kAreaMenu,        // x, y: a right click on the empty tab area
   kSpaceOverflow,   // x, y: the Space strip's "..." button
+  kSpaceMenu,       // space_id, x, y: a right click on a Space's icon
   kAppMenu,         // x, y: the navigation row's "..." app menu button
   kSiteMenu,        // x, y, width, height: the Balanced address bar's site
                     // menu button's box
@@ -323,8 +324,8 @@ struct PageAction {
   std::string guid;        // kPin*, kBm*, kGroup*: the record, not empty (not
                            // kBmRootToggle).
   bool collapsed = false;  // kGroupCollapse: the wanted state.
-  // kTabMenu, kAreaMenu, kSpaceOverflow: where, in the Phi window's client
-  // area (DIPs).
+  // kTabMenu, kAreaMenu, kSpaceMenu, kSpaceOverflow: where, in the Phi window's
+  // client area (DIPs).
   int32_t x = 0;
   int32_t y = 0;
   // kAddressPanel: 0 means centred (x and y unused), else anchored.
@@ -1499,8 +1500,9 @@ std::string MakeOpenDownloadsMessage();
 
 // {"v":1,"type":"open_icon_picker"}: an event, the menu's Change Icon...
 // asks for the current Space item's box; the page answers with the action
-// icon_picker (protocol/README.md).
-std::string MakeOpenIconPickerMessage();
+// icon_picker (protocol/README.md). With `space_id` (the menu of a Space's
+// own icon) it carries "space_id" and asks for that Space's item instead.
+std::string MakeOpenIconPickerMessage(const std::string& space_id = "");
 // {"v":1,"type":"icon_picker_state","open":true|false}: an event; the Space
 // icon picker or the theme strip opened or closed in the overlay (the strip
 // holds back its hover card while it is open, Mac

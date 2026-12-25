@@ -26,6 +26,7 @@
 #include "client/downloads_page.h"
 #include "client/i18n.h"
 #include "client/linux_shell_controller.h"
+#include "client/menu_command.h"
 #include "client/overlay_content.h"
 #include "client/pin_scope_texts.h"
 #include "client/profile_list.h"
@@ -168,6 +169,48 @@ const SpaceInfo* LinuxShellController::EditableSpace(
     return agent->agent_controls ? nullptr : &agent->info;
   }
   return space_model_.FindStored(space_id);
+}
+
+void LinuxShellController::RunInShownSpace(phi_framework::ShellId shell,
+                                           const std::string& space,
+                                           MenuCommand::Kind kind) {
+  SelectSpace(shell, space);
+  const Window* window = FindWindow(shell);
+  if (!window || window->current_space != space) {
+    return;  // Refused, or the window went elsewhere: nothing waits.
+  }
+  // After the switch, whose calls may re-enter: a Browser that arrived inside
+  // it is found here.
+  waiting_space_rows_[shell] = {space, kind};
+  RunWaitingSpaceRow(shell);
+}
+
+void LinuxShellController::RunWaitingSpaceRow(phi_framework::ShellId shell) {
+  const auto it = waiting_space_rows_.find(shell);
+  const Window* window = FindWindow(shell);
+  if (it == waiting_space_rows_.end() || !window ||
+      window->current_space != it->second.space) {
+    return;
+  }
+  const SpaceModel::AgentSpace* agent =
+      space_model_.FindAgentSpace(it->second.space);
+  const int64_t browser =
+      agent ? agent->window : space_model_.InstanceOf(shell, it->second.space);
+  if (browser == 0) {
+    return;  // Still on its way.
+  }
+  const WaitingSpaceRow row = std::move(it->second);
+  waiting_space_rows_.erase(it);
+  // Checked again (Mac AppController+Menu.swift:2310-2316): the shell may
+  // have refused to show the Browser, or an agent taken the Space back.
+  if (window->presented != browser || !EditableSpace(row.space)) {
+    return;
+  }
+  if (row.kind == MenuCommand::Kind::kEditTheme) {
+    icon_picker_.AskTheme(shell);
+  } else {
+    pinned_bookmarks_.NewFolderWithRename(shell, "");
+  }
 }
 
 void LinuxShellController::RenameSpace(const std::string& space_id,
@@ -593,6 +636,8 @@ bool LinuxShellController::TakeWindowsOffSpace(
   for (const phi_framework::ShellId shell : shells) {
     FailUserSpaceWaits(shell, space_id);  // None will come.
   }
+  std::erase_if(waiting_space_rows_,
+                [&](const auto& row) { return row.second.space == space_id; });
   pending_moves_.erase(
       std::remove_if(
           pending_moves_.begin(), pending_moves_.end(),

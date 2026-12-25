@@ -943,6 +943,87 @@ TEST(AreaMenu, WithOneProfileTheSubmenuHasItsRowChecked) {
   EXPECT_TRUE(entry->submenu[0].checked);
 }
 
+// The menu of one Space's icon in the strip (Mac makeSpacePipMenu,
+// AppController+Menu.swift:2272-2355).
+SpaceMenuFacts StoredSpace() {
+  SpaceMenuFacts facts;
+  facts.can_delete = true;
+  facts.profile_id = "Profile 1";
+  return facts;
+}
+
+// The ids of the rows that are on, in order.
+StrList OnRows(const SpaceMenuFacts& facts) {
+  StrList on;
+  for (const MenuItem& item :
+       BuildSpaceMenu(facts, TwoProfiles(), 0, 0).items) {
+    if (!item.separator && item.enabled) {
+      on.push_back(item.id);
+    }
+  }
+  return on;
+}
+
+TEST(SpaceMenu, ListsMacsRowsInMacsOrderForAStoredSpace) {
+  const MenuSpec menu = BuildSpaceMenu(StoredSpace(), TwoProfiles(), 5, 6);
+  EXPECT_EQ(menu.x, 5);
+  EXPECT_EQ(menu.y, 6);
+  EXPECT_EQ(Ids(menu), (StrList{"rename_space", "change_icon", "edit_theme",
+                                "change_profile", "-", "new_folder", "-",
+                                "delete_space"}));
+  EXPECT_EQ(menu.items[0].label, "Rename Space\u2026");
+  EXPECT_EQ(menu.items[1].label, "Change Space Icon\u2026");
+  EXPECT_EQ(menu.items[2].label, "Edit Theme\u2026");
+  EXPECT_EQ(menu.items[3].label, "Change Profile");
+  EXPECT_EQ(menu.items[5].label, "New Folder");
+  EXPECT_EQ(menu.items[7].label, "Delete Space\u2026");
+  EXPECT_EQ(OnRows(StoredSpace()),
+            (StrList{"rename_space", "change_icon", "edit_theme",
+                     "change_profile", "new_folder", "delete_space"}));
+  const std::vector<MenuItem>& profiles = menu.items[3].submenu;
+  ASSERT_EQ(profiles.size(), 2U);
+  EXPECT_FALSE(profiles[0].checked);
+  EXPECT_TRUE(profiles[1].checked);
+  EXPECT_TRUE(profiles[0].enabled);
+}
+
+// Mac greys the entry itself (:2344-2345), not only its rows.
+TEST(SpaceMenu, TheDefaultSpaceKeepsItsProfile) {
+  SpaceMenuFacts facts = StoredSpace();
+  facts.is_default = true;
+  EXPECT_EQ(OnRows(facts), (StrList{"rename_space", "change_icon", "edit_theme",
+                                    "new_folder", "delete_space"}));
+  const MenuSpec menu = BuildSpaceMenu(facts, TwoProfiles(), 0, 0);
+  EXPECT_FALSE(menu.items[3].submenu[0].enabled);
+}
+
+TEST(SpaceMenu, TheLastStoredSpaceIsNotDeleted) {
+  SpaceMenuFacts facts = StoredSpace();
+  facts.can_delete = false;
+  EXPECT_EQ(OnRows(facts), (StrList{"rename_space", "change_icon", "edit_theme",
+                                    "change_profile", "new_folder"}));
+}
+
+// Mac keeps Edit Theme on; here an Incognito Space is always the incognito
+// dark.
+TEST(SpaceMenu, AnIncognitoSpaceOnlyChangesItsIcon) {
+  SpaceMenuFacts facts;
+  facts.incognito = true;
+  EXPECT_EQ(OnRows(facts), (StrList{"change_icon"}));
+}
+
+TEST(SpaceMenu, AnAgentSpaceIsGreyUntilTheUserHoldsIt) {
+  SpaceMenuFacts facts;
+  facts.agent = true;
+  facts.can_delete = true;
+  facts.agent_controls = true;
+  EXPECT_EQ(OnRows(facts), StrList{});
+  // Its profile is the running agent's; it shows no bookmarks.
+  facts.agent_controls = false;
+  EXPECT_EQ(OnRows(facts), (StrList{"rename_space", "change_icon", "edit_theme",
+                                    "delete_space"}));
+}
+
 TEST(OverflowMenu, ListsEverySpaceWithTheCurrentOneTickedThenNewSpace) {
   std::vector<SpaceInfo> spaces;
   for (int i = 1; i <= 10; ++i) {

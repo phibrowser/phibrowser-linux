@@ -102,6 +102,10 @@ struct MenuCommand {
   Command command = Command::kNewTab;
   // The window was in placeholder mode when the menu opened.
   bool placeholder = false;
+  // The row of a Space icon's own menu: `space` need not be the window's
+  // current one. Change Icon opens at that icon without a switch; Edit Theme
+  // and New Folder show the Space first.
+  bool from_strip = false;
 };
 
 // The command of a Space action row acting on `space` (the Space the menu

@@ -23,9 +23,12 @@
 #include "client/session_restore/restore_record.h"
 #include "client/space_host.h"
 #include "client/test/fake_command_host.h"
+#include "client/test/fake_overlay_port.h"
 #include "client/test/fake_shell_host.h"
 #include "client/test/fake_space_host.h"
+#include "client/test/fake_tab_backend.h"
 #include "client/test/framework_driver.h"
+#include "client/test/overlay_message.h"
 #include "gtest/gtest.h"
 
 namespace phi_client {
@@ -155,6 +158,8 @@ class LazyRestoreTest : public testing::Test {
   FakeInstanceHost instances_;
   FakeCommandHost commands_;
   FakeGate gate_;
+  FakeOverlayPort port_;
+  FakeTabBackend tabs_;
   LinuxShellController controller_;
   FrameworkDriver framework_{&controller_, &host_};
   ShellId first_ = 0;
@@ -332,6 +337,40 @@ TEST_F(LazyRestoreTest, ARefusalKeepsTheRecordAndTheWindowWhereItWas) {
   EXPECT_EQ(source_.record[0].window_map.count(8), 1u);
   SwitchTo(200, 1);
   EXPECT_EQ(instances_.materialized.size(), 2u);
+}
+
+// A row of a Space icon's menu that waits for the Space's parked window runs
+// when it is rebuilt, and never when it is not.
+TEST_F(LazyRestoreTest, AWaitingRowRunsInTheRebuiltWindowOnly) {
+  controller_.SetOverlayPort(&port_);
+  controller_.SetTabBackend(&tabs_);
+  ArmedStart();
+  controller_.OnOverlayReady(first_);
+  const auto new_folder = [&] {
+    controller_.OnShellPageMessage(
+        first_,
+        R"({"v":1,"type":"space_menu","space_id":"default-space","x":1,"y":1})");
+    ASSERT_FALSE(port_.posts.empty());
+    controller_.OnOverlayMessage(
+        first_, (R"({"v":1,"type":"choose","id":)" +
+                 std::to_string(OverlayId(port_.posts.back().json)) +
+                 R"(,"item":"new_folder"})")
+                    .c_str());
+    Settle();
+  };
+  instances_.materialize_answer = session_restore::kGhostRefusedForNow;
+  new_folder();
+  EXPECT_EQ(instances_.materialized.size(), 1u);
+  EXPECT_TRUE(source_.bookmarks.calls.empty());
+  instances_.materialize_answer = 0;
+  RebuildAs(300);
+  SwitchTo(200, 1);
+  EXPECT_EQ(PresentedIn(first_), 300);
+  EXPECT_TRUE(source_.bookmarks.calls.empty());
+  SwitchTo(300, 2);
+  new_folder();
+  EXPECT_EQ(source_.bookmarks.calls,
+            std::vector<std::string>{"folder default-space [] Untitled"});
 }
 
 TEST_F(LazyRestoreTest, NoSuchGhostDropsTheRecordAndTheNextSwitchIsFresh) {

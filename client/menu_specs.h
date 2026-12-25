@@ -349,6 +349,24 @@ std::vector<MenuItem> SpaceRows(const std::vector<SpaceInfo>& spaces,
                                 const std::string& current,
                                 const KeyTextFn& key_text = {});
 
+// What the menu of a Space's icon needs to know of that Space.
+struct SpaceMenuFacts {
+  bool incognito = false;
+  bool agent = false;
+  bool agent_controls = false;  // An agent Space whose agent holds control.
+  bool is_default = false;
+  bool can_delete = false;
+  std::string profile_id;
+};
+
+// The menu of one Space's icon in the strip (Mac makeSpacePipMenu,
+// AppController+Menu.swift:2272-2355): Rename, Change Icon, Edit Theme, Change
+// Profile, New Folder, Delete, of the clicked Space.
+MenuSpec BuildSpaceMenu(const SpaceMenuFacts& facts,
+                        const std::vector<ProfileInfo>& profiles,
+                        int x,
+                        int y);
+
 // The "..." menu of the Space strip: every Space (icon, name, its key, the
 // current one ticked), a separator, New Space.
 MenuSpec BuildOverflowMenu(const std::vector<SpaceInfo>& spaces,

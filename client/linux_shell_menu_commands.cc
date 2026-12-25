@@ -123,11 +123,15 @@ void LinuxShellController::RunMenuCommand(phi_framework::ShellId shell,
     case Kind::kChangeIcon:
       // The picker is an overlay item: it takes the keyboard when it opens
       // and gives it back where it was when it closes (shell rules 30, 31).
-      icon_picker_.Ask(shell);
+      icon_picker_.Ask(shell, command.from_strip ? command.space : "");
       return;
     case Kind::kEditTheme:
       // As the icon picker: the strip is an overlay item that takes the
       // keyboard when it opens and gives it back when it closes.
+      if (command.from_strip) {
+        RunInShownSpace(shell, command.space, command.kind);
+        return;
+      }
       icon_picker_.AskTheme(shell);
       return;
     case Kind::kDeleteSpace:
@@ -255,6 +259,10 @@ void LinuxShellController::RunMenuCommand(phi_framework::ShellId shell,
       return;
     }
     case Kind::kNewFolder:
+      if (command.from_strip) {
+        RunInShownSpace(shell, command.space, command.kind);
+        return;
+      }
       pinned_bookmarks_.NewFolderWithRename(shell, "");
       return;
     case Kind::kReopenClosedTab:

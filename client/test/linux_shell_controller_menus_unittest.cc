@@ -2916,6 +2916,222 @@ INSTANTIATE_TEST_SUITE_P(
       return std::string(info.param.kind).substr(1);
     });
 
+// --- The menu of a Space's icon in the strip -------------------------------
+// Mac makeSpacePipMenu (AppController+Menu.swift:2272-2355): every row acts on
+// the clicked Space, whatever the window shows.
+
+class StripIconMenuTest : public MenusTest {
+ protected:
+  void RightClickSpace(ShellId shell, const char* space) {
+    Page(shell, std::string(R"({"v":1,"type":"space_menu","space_id":")") +
+                    space + R"(","x":50,"y":60})");
+  }
+  void ChooseOn(ShellId shell, const char* space, const char* item) {
+    RightClickSpace(shell, space);
+    Choose(shell, item);
+  }
+  // The last switch the page was told of; no message before the first one.
+  bool Shows(ShellId shell, const std::string& space) {
+    return LastPage(shell, "\"current\":")
+               .find("\"current\":\"" + space + "\"") != std::string::npos;
+  }
+  // The Browser asked for last arrives as `window`.
+  void Arrive(int64_t window, const char* profile = "Default") {
+    tabs_.windows[window] = ThreeTabs();
+    framework_.RequestedBrowser(window, instances_.requested_profiles.size(),
+                                profile);
+    host_.RunTasks();
+  }
+  // How many folders the store has in `space`.
+  size_t Folders(const std::string& space) {
+    return static_cast<size_t>(std::ranges::count_if(
+        source_.bookmarks.calls, [&space](const std::string& call) {
+          return call.find("folder") != std::string::npos &&
+                 call.find(space) != std::string::npos;
+        }));
+  }
+};
+
+TEST_F(StripIconMenuTest, OpensAtThePointerAndSwitchesNothing) {
+  const ShellId shell = Start();
+  RightClickSpace(shell, "s2");
+  const std::string open = LastOpen(shell, "menu");
+  ASSERT_FALSE(open.empty());
+  EXPECT_NE(open.find("\"x\":50"), std::string::npos);
+  EXPECT_NE(open.find("\"id\":\"rename_space\""), std::string::npos);
+  EXPECT_TRUE(instances_.requested_profiles.empty());
+  EXPECT_EQ(host_.presented_instance(shell), 100);
+}
+
+TEST_F(StripIconMenuTest, RenameAndDeleteChangeTheClickedSpaceWithoutASwitch) {
+  const ShellId shell = Start();
+  ChooseOn(shell, "s2", "rename_space");
+  Press(shell, "rename", "Second");
+  EXPECT_EQ(source_.updates, std::vector<std::string>{"s2|Second|<keep>"});
+  ChooseOn(shell, "s2", "delete_space");
+  EXPECT_NE(LastOpen(shell, "dialog").find("Delete \xE2\x80\x9CSecond"),
+            std::string::npos);
+  Press(shell, "delete");
+  ASSERT_EQ(source_.deletions.size(), 1u);
+  EXPECT_EQ(source_.deletions[0].rfind("s2|", 0), 0u);
+  EXPECT_TRUE(instances_.requested_profiles.empty());
+  EXPECT_EQ(host_.presented_instance(shell), 100);
+}
+
+TEST_F(StripIconMenuTest, ChangeProfileOfASpaceNeverShownAsksThenChangesIt) {
+  controller_.SetProfiles(TwoProfiles());
+  const ShellId shell = Start();
+  ChooseOn(shell, "s2", "change_profile:Profile 1");
+  ASSERT_FALSE(LastOpen(shell, "dialog").empty());
+  EXPECT_TRUE(source_.profile_changes.empty());
+  Press(shell, "change");
+  EXPECT_EQ(source_.profile_changes, std::vector<std::string>{"s2|Profile 1"});
+  EXPECT_TRUE(instances_.requested_profiles.empty());
+  EXPECT_EQ(host_.presented_instance(shell), 100);
+}
+
+TEST_F(StripIconMenuTest,
+       ChangeProfileOfASpaceWithAHiddenBrowserDoesNotSwitch) {
+  controller_.SetProfiles(TwoProfiles());
+  const ShellId shell = Start();
+  Visit(shell, "s2", 101);
+  Page(shell, R"({"v":1,"type":"space_select","space_id":"default-space"})");
+  const size_t asked = instances_.requested_profiles.size();
+  ChooseOn(shell, "s2", "change_profile:Profile 1");
+  ASSERT_FALSE(LastOpen(shell, "dialog").empty());
+  Press(shell, "change");
+  EXPECT_EQ(source_.profile_changes, std::vector<std::string>{"s2|Profile 1"});
+  EXPECT_EQ(instances_.requested_profiles.size(), asked);
+  EXPECT_TRUE(Shows(shell, "default-space"));
+}
+
+TEST_F(StripIconMenuTest, ChangeIconAsksForTheClickedSpacesItemAndChangesIt) {
+  const ShellId shell = Start();
+  ChooseOn(shell, "s2", "change_icon");
+  EXPECT_EQ(PostsWith(shell, MakeOpenIconPickerMessage("s2")), 1u);
+  Page(shell,
+       R"j({"v":1,"type":"icon_picker","space_id":"s2","x":40,"y":40,)j"
+       R"j("width":24,"height":24,"view_width":1000,"view_height":700})j");
+  const std::string open = LastOpen(shell, "icon_picker");
+  ASSERT_FALSE(open.empty());
+  controller_.OnOverlayMessage(
+      shell, (R"({"v":1,"type":"choose","id":)" + std::to_string(IdOf(open)) +
+              R"(,"item":"phi:phi-icon-view-grid-add"})")
+                 .c_str());
+  host_.RunTasks();
+  EXPECT_EQ(source_.updates,
+            std::vector<std::string>{"s2|<keep>|phi:phi-icon-view-grid-add"});
+  EXPECT_EQ(host_.presented_instance(shell), 100);
+}
+
+TEST_F(StripIconMenuTest, EditThemeSwitchesToAVisitedSpaceAndAsksAtOnce) {
+  const ShellId shell = Start();
+  Visit(shell, "s2", 101);
+  Page(shell, R"({"v":1,"type":"space_select","space_id":"default-space"})");
+  ChooseOn(shell, "s2", "edit_theme");
+  EXPECT_TRUE(Shows(shell, "s2"));
+  EXPECT_EQ(PostsWith(shell, "open_theme_picker"), 1u);
+}
+
+TEST_F(StripIconMenuTest, EditThemeWaitsForTheBrowserOfASpaceNeverShown) {
+  const ShellId shell = Start();
+  ChooseOn(shell, "s2", "edit_theme");
+  EXPECT_TRUE(Shows(shell, "s2"));
+  EXPECT_EQ(PostsWith(shell, "open_theme_picker"), 0u);
+  Arrive(101);
+  EXPECT_EQ(PostsWith(shell, "open_theme_picker"), 1u);
+}
+
+TEST_F(StripIconMenuTest, AnotherSwitchMeanwhileDropsWhatWaited) {
+  const ShellId shell = Start();
+  ChooseOn(shell, "s2", "edit_theme");
+  Page(shell, R"({"v":1,"type":"space_select","space_id":"default-space"})");
+  Arrive(101);
+  Page(shell, R"({"v":1,"type":"space_select","space_id":"s2"})");
+  EXPECT_TRUE(Shows(shell, "s2"));
+  EXPECT_EQ(PostsWith(shell, "open_theme_picker"), 0u);
+}
+
+TEST_F(StripIconMenuTest, ARefusedSwitchDropsWhatWaited) {
+  const ShellId shell = Start();
+  instances_.next_token_fails = true;
+  ChooseOn(shell, "s2", "new_folder");
+  EXPECT_EQ(host_.presented_instance(shell), 100);
+  instances_.next_token_fails = false;
+  Visit(shell, "s2", 101);
+  EXPECT_EQ(Folders("s2"), 0u);
+}
+
+TEST_F(StripIconMenuTest,
+       NewFolderIsMadeInTheClickedSpaceOnceItsBrowserIsThere) {
+  const ShellId shell = Start();
+  ChooseOn(shell, "s2", "new_folder");
+  EXPECT_EQ(Folders("s2"), 0u);
+  Arrive(101);
+  EXPECT_EQ(Folders("s2"), 1u);
+  EXPECT_EQ(Folders("default-space"), 0u);
+  EXPECT_EQ(PostsWith(shell, "\"type\":\"bookmark_edit\""), 1u);
+  // Once: a later visit makes no other.
+  Page(shell, R"({"v":1,"type":"space_select","space_id":"default-space"})");
+  Page(shell, R"({"v":1,"type":"space_select","space_id":"s2"})");
+  EXPECT_EQ(Folders("s2"), 1u);
+}
+
+// A close that is called off leaves the window on the Space of a Browser it
+// still has; what waited for the other one is void.
+TEST_F(StripIconMenuTest, ACloseCalledOffElsewhereDropsWhatWaited) {
+  const ShellId shell = Start();
+  ChooseOn(shell, "s2", "new_folder");
+  controller_.OnShellCloseRequested(shell);
+  controller_.OnShellCloseCancelled(shell);
+  host_.RunTasks();
+  ASSERT_TRUE(Shows(shell, "default-space"));
+  Arrive(101);
+  Page(shell, R"({"v":1,"type":"space_select","space_id":"s2"})");
+  ASSERT_TRUE(Shows(shell, "s2"));
+  EXPECT_EQ(Folders("s2"), 0u);
+}
+
+TEST_F(StripIconMenuTest, AClosedWindowTakesWhatWaitedWithIt) {
+  const ShellId shell = Start();
+  SecondWindow(300);
+  ChooseOn(shell, "s2", "new_folder");
+  controller_.OnShellCloseRequested(shell);
+  host_.Destroy(shell);
+  controller_.OnShellClosed(shell);
+  Arrive(101);
+  EXPECT_EQ(Folders("s2"), 0u);
+}
+
+// The Browser that is on its way is the one of a change of the Space's
+// profile: the row runs when that one is shown.
+TEST_F(StripIconMenuTest, ARowRunsInTheBrowserOfAChangeOfProfile) {
+  controller_.SetProfiles(TwoProfiles());
+  const ShellId shell = Start();
+  Visit(shell, "s2", 101);
+  ChooseOn(shell, "s2", "change_profile:Profile 1");
+  Press(shell, "change");
+  Page(shell, R"({"v":1,"type":"space_select","space_id":"default-space"})");
+  controller_.OnBrowserWindowClosing(101);
+  host_.RunTasks();
+  ChooseOn(shell, "s2", "new_folder");
+  ASSERT_TRUE(Shows(shell, "s2"));
+  EXPECT_EQ(Folders("s2"), 0u);
+  Arrive(102, "Profile 1");
+  EXPECT_EQ(host_.presented_instance(shell), 102);
+  EXPECT_EQ(Folders("s2"), 1u);
+}
+
+TEST_F(StripIconMenuTest, ADeletedSpaceTakesWhatWaitedWithIt) {
+  const ShellId shell = Start();
+  ChooseOn(shell, "s2", "new_folder");
+  controller_.DeleteSpaceForSettings("s2");
+  host_.RunTasks();
+  Arrive(101);
+  EXPECT_EQ(Folders("s2"), 0u);
+  EXPECT_EQ(Folders("default-space"), 0u);
+}
+
 // --- Tab groups: the header's presses and menu -----------------------------
 // Mac TabGroupSidebarItem.swift:71-284, SidebarTabListViewController.swift:
 // 5635-5648. The group "g1" holds tabs 1 and 2 (or 2 and 3).

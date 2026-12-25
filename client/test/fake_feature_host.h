@@ -231,6 +231,9 @@ class FakeFeatureHost : public ShellFeatureHost {
   bool AgentLocked(phi_framework::ShellId shell) const override {
     return HasWindow(shell) && agent_locked.count(shell) != 0;
   }
+  bool AgentControls(const std::string& space_id) const override {
+    return agent_controlled.count(space_id) != 0;
+  }
   bool TakesPartInSpaces(phi_framework::ShellId shell) const override {
     return HasWindow(shell) && no_spaces.count(shell) == 0;
   }
@@ -390,6 +393,8 @@ class FakeFeatureHost : public ShellFeatureHost {
   // run, in order.
   std::set<phi_framework::ShellId> no_spaces;
   std::set<phi_framework::ShellId> agent_locked;
+  // The agent Spaces whose agent holds control (AgentControls).
+  std::set<std::string> agent_controlled;
   FooterButtons footer_buttons;
   LayoutMode layout_mode = kDefaultLayoutMode;
   bool always_show_url_path = false;

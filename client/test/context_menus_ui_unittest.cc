@@ -638,6 +638,77 @@ TEST_F(ContextMenusUiTest, EachRowOfTheAreaMenuBecomesItsCommand) {
   }
 }
 
+// The menu of a Space's icon acts on that Space, whatever the window shows.
+TEST_F(ContextMenusUiTest, EachRowOfASpacesMenuNamesTheClickedSpace) {
+  const Row rows[] = {
+      {"rename_space", Kind::kRenameSpace},
+      {"change_icon", Kind::kChangeIcon},
+      {"edit_theme", Kind::kEditTheme},
+      {"change_profile:Default", Kind::kChangeProfile},
+      {"new_folder", Kind::kNewFolder},
+      {"delete_space", Kind::kDeleteSpace},
+  };
+  int turn = 0;
+  for (const Row& row : rows) {
+    host_.menu_commands.clear();
+    menus_.OpenSpaceMenu(kShell, "s3", 50, 60);
+    Choose(row.item, ++turn);
+    const MenuCommand command = Ran();
+    EXPECT_EQ(command.kind, row.kind) << row.item;
+    EXPECT_EQ(command.space, "s3") << row.item;
+    EXPECT_TRUE(command.from_strip) << row.item;
+  }
+}
+
+TEST_F(ContextMenusUiTest, ASpacesMenuNeedsTheSpaceInTheWindowsStrip) {
+  menus_.OpenSpaceMenu(kShell, "gone", 50, 60);
+  menus_.OpenSpaceMenu(99, "s3", 50, 60);
+  host_.spaces_on = false;
+  menus_.OpenSpaceMenu(kShell, "s3", 50, 60);
+  EXPECT_EQ(LastMenu(), "");
+}
+
+TEST_F(ContextMenusUiTest, ASpacesMenuFollowsTheClickedSpace) {
+  menus_.OpenSpaceMenu(kShell, kDefaultSpaceId, 50, 60);
+  EXPECT_FALSE(Enabled("change_profile"));
+  EXPECT_TRUE(Enabled("delete_space"));
+  host_.space_list = {Space(kDefaultSpaceId, "Default"),
+                      Space("space.incognito.1", "")};
+  menus_.OpenSpaceMenu(kShell, kDefaultSpaceId, 50, 60);
+  EXPECT_FALSE(Enabled("delete_space"));
+  menus_.OpenSpaceMenu(kShell, "space.incognito.1", 50, 60);
+  EXPECT_FALSE(Enabled("delete_space"));
+  EXPECT_FALSE(Enabled("edit_theme"));
+  EXPECT_TRUE(Enabled("change_icon"));
+}
+
+// The lock is the clicked Space's, not the window's (Mac AppController+
+// Menu.swift:2280).
+TEST_F(ContextMenusUiTest, ASpacesMenuIsGreyWhileAnAgentHoldsThatSpace) {
+  host_.space_list.push_back(Space("agentspace-1", "Default"));
+  host_.current_spaces[kShell] = {"agentspace-1", "Default"};
+  host_.agent_locked.insert(kShell);
+  host_.agent_controlled.insert("agentspace-1");
+  menus_.OpenSpaceMenu(kShell, "agentspace-1", 50, 60);
+  EXPECT_FALSE(Enabled("rename_space"));
+  EXPECT_FALSE(Enabled("delete_space"));
+  menus_.OpenSpaceMenu(kShell, "s3", 50, 60);
+  EXPECT_TRUE(Enabled("rename_space"));
+  EXPECT_TRUE(Enabled("new_folder"));
+}
+
+// Checked again as the row is chosen (Mac :2286-2290).
+TEST_F(ContextMenusUiTest, ARowOfASpaceGoneOrTakenMeanwhileDoesNothing) {
+  menus_.OpenSpaceMenu(kShell, "s3", 50, 60);
+  host_.agent_controlled.insert("s3");
+  Choose("rename_space", 1);
+  host_.agent_controlled.clear();
+  menus_.OpenSpaceMenu(kShell, "s3", 50, 60);
+  host_.space_list.pop_back();
+  Choose("rename_space", 2);
+  EXPECT_TRUE(host_.menu_commands.empty());
+}
+
 // Mac AppController+Menu.swift:2364 counts every Space of the strip.
 TEST_F(ContextMenusUiTest, TheAreaMenuHasChangeIconOnlyWithASecondSpace) {
   menus_.OpenAreaMenu(kShell, 50, 600);

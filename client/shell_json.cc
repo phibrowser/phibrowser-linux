@@ -2016,6 +2016,7 @@ bool IsUserAct(PageActionKind kind) {
     case PageActionKind::kGroupOverview:
     case PageActionKind::kAreaMenu:
     case PageActionKind::kSpaceOverflow:
+    case PageActionKind::kSpaceMenu:
     case PageActionKind::kAppMenu:
     case PageActionKind::kSiteMenu:
     case PageActionKind::kMorePress:
@@ -2154,6 +2155,8 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
        false, true},
       {"space_overflow", PageActionKind::kSpaceOverflow, false, false, false,
        false, false, true},
+      {"space_menu", PageActionKind::kSpaceMenu, false, false, false, true,
+       false, true},
       {"app_menu", PageActionKind::kAppMenu, false, false, false, false, false,
        true, false, false, false, true},
       {"site_menu", PageActionKind::kSiteMenu, false, false, false, false,
@@ -2988,8 +2991,12 @@ std::string MakeOpenDownloadsMessage() {
   return WriteJson(PageMessage("open_downloads"));
 }
 
-std::string MakeOpenIconPickerMessage() {
-  return WriteJson(PageMessage("open_icon_picker"));
+std::string MakeOpenIconPickerMessage(const std::string& space_id) {
+  base::DictValue message = PageMessage("open_icon_picker");
+  if (!space_id.empty()) {
+    message.Set("space_id", space_id);
+  }
+  return WriteJson(message);
 }
 
 std::string MakeIconPickerStateMessage(bool open) {

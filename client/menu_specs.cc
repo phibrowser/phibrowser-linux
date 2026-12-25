@@ -1039,6 +1039,47 @@ MenuSpec BuildAreaMenu(bool can_delete,
   return menu;
 }
 
+MenuSpec BuildSpaceMenu(const SpaceMenuFacts& facts,
+                        const std::vector<ProfileInfo>& profiles,
+                        int x,
+                        int y) {
+  const bool editable = !facts.agent_controls;
+  const bool changeable = editable && !facts.incognito;
+  const bool can_change_profile =
+      changeable && !facts.agent && !facts.is_default;
+  MenuSpec menu;
+  menu.x = x;
+  menu.y = y;
+  menu.items.push_back(Item(
+      menu_id::kRenameSpace,
+      i18n::T("app.activeSpaceContextMenu.renameSpaceAction"), "", changeable));
+  menu.items.push_back(Item(menu_id::kChangeIcon,
+                            i18n::T("app.tabAreaMenu.changeIcon"), "",
+                            editable));
+  // An Incognito Space is always the incognito dark: here Edit Theme is off
+  // for it (Mac leaves it on).
+  menu.items.push_back(Item(
+      menu_id::kEditTheme,
+      i18n::T("app.activeSpaceContextMenu.themeSubmenuTitle"), "", changeable));
+  // Mac disables the entry itself (AppController+Menu.swift:2344-2345).
+  MenuItem profile =
+      ChangeProfileItem(profiles, facts.profile_id, can_change_profile);
+  profile.enabled = can_change_profile;
+  menu.items.push_back(std::move(profile));
+  menu.items.push_back(Separator());
+  // An agent Space shows no bookmarks here, so no folder either.
+  menu.items.push_back(
+      Item(menu_id::kNewFolder,
+           i18n::T("sidebar.tabContextMenu.addTabToFolder.newFolderAction"), "",
+           changeable && !facts.agent));
+  menu.items.push_back(Separator());
+  menu.items.push_back(
+      Item(menu_id::kDeleteSpace,
+           i18n::T("app.activeSpaceContextMenu.deleteSpaceAction"), "",
+           changeable && facts.can_delete));
+  return menu;
+}
+
 void AppendBottomButtonsRows(MenuSpec* menu, const FooterButtons& shown) {
   MenuItem entry =
       Item(menu_id::kBottomButtons,

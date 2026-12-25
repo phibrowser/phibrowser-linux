@@ -226,6 +226,32 @@ TEST_F(SpaceIconPickerUiTest, AnAnswerForAnotherSpaceOrUnaskedOpensNothing) {
   EXPECT_FALSE(host_.Overlay().ModalOpen(kShell));
 }
 
+// The menu of a Space's own icon names its Space: the picker is that Space's
+// whatever the window shows, before and after the answer (Mac
+// SpacesStripRowView.swift:985-1000: only a request without an icon needs the
+// current Space).
+TEST_F(SpaceIconPickerUiTest, ANamedSpaceNeedNotBeTheCurrentOne) {
+  picker_.Ask(kShell, "home");
+  EXPECT_EQ(
+      PostsWith("open_icon_picker"),
+      (std::vector<std::string>{"7 " + MakeOpenIconPickerMessage("home")}));
+  picker_.Open(kShell, Anchor("home", 10));
+  ASSERT_TRUE(host_.Overlay().IconPickerOpen(kShell));
+  Choose(LastPickerId(), "phi:phi-icon-sun");
+  EXPECT_EQ(host_.space_icons,
+            (std::vector<std::string>{"home phi:phi-icon-sun"}));
+}
+
+TEST_F(SpaceIconPickerUiTest, ANamedSpaceIsStillTheOneAskedAboutAndListed) {
+  picker_.Ask(kShell, "home");
+  picker_.Open(kShell, Anchor("work", 10));
+  EXPECT_FALSE(host_.Overlay().ModalOpen(kShell));
+  picker_.Ask(kShell, "home");
+  host_.space_list = {Space("work", "phi:phi-icon-bell")};
+  picker_.Open(kShell, Anchor("home", 10));
+  EXPECT_FALSE(host_.Overlay().ModalOpen(kShell));
+}
+
 // No row without Spaces, a window or a current Space: nothing is asked.
 TEST_F(SpaceIconPickerUiTest, NothingIsAskedWithoutACurrentSpace) {
   host_.current_spaces.erase(kShell);

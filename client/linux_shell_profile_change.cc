@@ -52,6 +52,11 @@ DialogButton Button(const char* id,
   return button;
 }
 
+void LogProfileRefusal(const std::string& space_id, const char* why) {
+  std::fprintf(stderr, "[PhiClient] Change Profile of Space %s refused: %s\n",
+               space_id.c_str(), why);
+}
+
 }  // namespace
 
 // --- Change Profile --------------------------------------------------------
@@ -122,8 +127,7 @@ bool LinuxShellController::ChangeProfileAllowed(
     const std::string& profile_id) const {
   const char* why = ChangeProfileRefusal(shell, space_id, profile_id);
   if (why) {
-    std::fprintf(stderr, "[PhiClient] Change Profile of Space %s refused: %s\n",
-                 space_id.c_str(), why);
+    LogProfileRefusal(space_id, why);
   }
   return why == nullptr;
 }
@@ -131,7 +135,19 @@ bool LinuxShellController::ChangeProfileAllowed(
 void LinuxShellController::AskChangeProfile(phi_framework::ShellId shell,
                                             const std::string& space_id,
                                             const std::string& profile_id) {
-  if (!ChangeProfileAllowed(shell, space_id, profile_id)) {
+  // From the menu of a Space's own icon the window may show another Space:
+  // the change is then the one the settings make, which switches nothing.
+  const Window* window = FindWindow(shell);
+  if (!window) {
+    return;
+  }
+  const bool shown = SpacesOf(*window).current.id == space_id;
+  if (shown) {
+    if (!ChangeProfileAllowed(shell, space_id, profile_id)) {
+      return;
+    }
+  } else if (const char* why = SpaceProfileRefusal(space_id, profile_id)) {
+    LogProfileRefusal(space_id, why);
     return;
   }
   const auto name = profile_names_.find(profile_id);
@@ -152,10 +168,15 @@ void LinuxShellController::AskChangeProfile(phi_framework::ShellId shell,
   dialog.theme = space_model_.Find(space_id)->theme;
   overlay_manager_.OpenDialog(
       shell, std::move(dialog),
-      [this, shell, space_id, profile_id](const OverlayResult& result) {
-        if (result.kind == OverlayResult::Kind::kButton &&
-            result.id == "change") {
+      [this, shell, space_id, profile_id, shown](const OverlayResult& result) {
+        if (result.kind != OverlayResult::Kind::kButton ||
+            result.id != "change") {
+          return;
+        }
+        if (shown) {
           ChangeProfile(shell, space_id, profile_id);
+        } else {
+          ChangeSpaceProfileForSettings(space_id, profile_id);
         }
       });
 }
@@ -169,8 +190,7 @@ void LinuxShellController::ChangeSpaceProfileForSettings(
                         ? SpaceProfileRefusal(space_id, profile_id)
                         : "not a stored Space";
   if (why) {
-    std::fprintf(stderr, "[PhiClient] Change Profile of Space %s refused: %s\n",
-                 space_id.c_str(), why);
+    LogProfileRefusal(space_id, why);
     return;
   }
   if (RebuildBeforeChange(0, space_id, profile_id)) {
