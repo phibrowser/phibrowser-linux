@@ -75,11 +75,7 @@ function groupIdOf(group: Element, tabs: readonly Tab[] | undefined): string | u
  * the New Tab row first (it is drawn over the rows where it sticks). `tabs`
  * says which group a drawn one is, by its first tab.
  */
-function measure(
-  list: Element,
-  dragged: SidebarDrag['kind'],
-  tabs: readonly Tab[] | undefined,
-): DropLayout {
+function measure(list: Element, tabs: readonly Tab[] | undefined): DropLayout {
   const units: DropUnit[] = [];
   const targets: DropTarget[] = [];
   const add = (
@@ -96,8 +92,7 @@ function measure(
     add(newTab.getAttribute('data-edge') === 'top' ? 'new-tab-top' : 'new-tab-bottom', newTab);
   }
   for (const element of list.querySelectorAll(BOOKMARKS)) {
-    const divider = dragged === 'bookmark' && element.matches('.bm-divider');
-    add(divider ? 'divider' : 'bookmarks', element);
+    add(element.matches('.bm-divider') ? 'divider' : 'bookmarks', element);
   }
   for (const element of list.querySelector(':scope > .tab-rows')?.children ?? []) {
     const index = units.length;
@@ -129,16 +124,13 @@ function measure(
 /**
  * The pointer is over the bookmark section or the divider under it, both in the
  * tab list `list`: a drop of `dragged` there is the section's
- * (use-bookmark-drag.ts). The divider's lower half is the list's for a bookmark.
+ * (use-bookmark-drag.ts). The divider's lower half is the list's first place
+ * for every drag (Mac SidebarTabListViewController.swift:3582-3607).
  */
-export function isOverBookmarks(
-  list: Element,
-  event: MouseEvent,
-  dragged: SidebarDrag['kind'],
-): boolean {
+export function isOverBookmarks(list: Element, event: MouseEvent): boolean {
   return Array.from(list.querySelectorAll(BOOKMARKS)).some((part) => {
     if (!isOver(part, event)) return false;
-    if (dragged !== 'bookmark' || !part.matches('.bm-divider')) return true;
+    if (!part.matches('.bm-divider')) return true;
     const { top, bottom } = span(part);
     return event.clientY < (top + bottom) / 2;
   });
@@ -266,14 +258,14 @@ export function useTabDrag(
       event.dataTransfer.dropEffect = 'move';
       setOver(true);
       if (dragged.kind === 'group') {
-        const layout = measure(list, dragged.kind, client.getState().tabs?.items);
+        const layout = measure(list, client.getState().tabs?.items);
         show(groupDropSlot(layout, event.clientY, dragged.id));
         return;
       }
       const source = dragged.kind === 'tab' ? dragged.id : null;
       // Of what can be dragged here only a single tab's row joins a group.
       const joins = dragged.kind === 'tab' && !dragged.split;
-      const layout = measure(list, dragged.kind, client.getState().tabs?.items);
+      const layout = measure(list, client.getState().tabs?.items);
       show(
         splitDrop(layout, event.clientX, event.clientY, source) ??
           dropSlot(layout, event.clientY, source, joins),
@@ -292,7 +284,7 @@ export function useTabDrag(
       if (!dragged || !takes(dragged)) return;
       // The section's own drop, whichever of the two listeners runs first: this
       // one leaves the drag for it to end.
-      if (isOverBookmarks(list, event, dragged.kind)) return;
+      if (isOverBookmarks(list, event)) return;
       event.preventDefault();
       if (!landing.current) {
         endSidebarDrag();

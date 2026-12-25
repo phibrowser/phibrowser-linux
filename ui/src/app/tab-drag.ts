@@ -44,10 +44,10 @@ export interface DropUnit extends Span {
  * tab rows or at their bottom) as the slot next to it. The lower
  * half of a header and a member join the group, which only a single tab's row
  * does; a drop on the bookmark section would make a bookmark: nothing lands
- * there. `divider` is the one under that section while a bookmark is dragged,
- * for which its lower half is the first slot; for the others it is part of
- * `bookmarks`. `other` is a row of no unit kind above (a split's pane drawn as
- * a row of its own).
+ * there. `divider` is the one under that section: its upper half is the
+ * section's (nothing lands there from the list), its lower half the first slot.
+ * `other` is a row of no unit kind above (a split's pane drawn as a row of its
+ * own).
  */
 export type DropTargetKind =
   | 'tab'

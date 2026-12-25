@@ -566,20 +566,22 @@ describe.each([
     });
   });
 
-  it('drops at the end of the top level on the upper half of the divider only', () => {
+  it("takes the upper half of the divider as the end of the top level and the lower as the list's first place", () => {
     const { bridge, list, tab, line } = setup(ROWS, together);
     const divider = list.querySelector('.bm-divider')!;
-    for (const [y, sent] of [
-      [358, [{ type: 'tab_bookmark', id: 2, parent: '', before_guid: '' }]],
-      [375, []],
+    for (const [y, sent, inList] of [
+      [358, [{ type: 'tab_bookmark', id: 2, parent: '', before_guid: '' }], false],
+      [375, [{ type: 'tab_move', id: 2, before: 1 }], true],
     ] as const) {
       const { data } = start(tab(2));
       drag('dragOver', divider, y, data);
-      expect(line() !== null).toBe(sent.length > 0);
+      expect(line() !== null).toBe(!inList);
+      expect(listLine(list) !== null).toBe(inList);
       bridge.sent.length = 0;
       drag('drop', divider, y, data);
       expect(bridge.sent).toEqual(sent);
       expect(line()).toBeNull();
+      expect(listLine(list)).toBeNull();
       expect(sidebarDrag()).toBeNull();
     }
   });
@@ -704,17 +706,17 @@ describe.each([
     expect(ends).toEqual(['bookmarks']);
   });
 
-  it('drops at the end of the top level on the upper half of the divider only', () => {
-    for (const [y, sent, by] of [
-      [358, [{ type: 'pin_bookmark', guid: 'P', parent: '', before_guid: '' }], 'bookmarks'],
-      [375, [], undefined],
+  it("takes the upper half of the divider as the end of the top level and the lower as the list's first place", () => {
+    for (const [y, sent, by, inList] of [
+      [358, [{ type: 'pin_bookmark', guid: 'P', parent: '', before_guid: '' }], 'bookmarks', false],
+      [375, [{ type: 'pin_unpin', guid: 'P', before: 1 }], 'list', true],
     ] as const) {
       const { bridge, list, row, line, data, ends } = withPins();
       const divider = list.querySelector('.bm-divider')!;
       drag('dragOver', row('A'), 140, data);
       drag('dragOver', divider, y, data);
-      expect(line() !== null).toBe(sent.length > 0);
-      expect(listLine(list)).toBeNull();
+      expect(line() !== null).toBe(!inList);
+      expect(listLine(list) !== null).toBe(inList);
       expect(drag('drop', divider, y, data)).toBe(false);
       expect(bridge.sent).toEqual(sent);
       expect(line()).toBeNull();
@@ -1023,7 +1025,7 @@ describe.each([
     (['folded', 'empty'] as const).flatMap((state) =>
       KINDS.map(([kind, sent]) => [state, kind, sent] as const),
     ),
-  )('%s, takes a %s on the upper half of the divider only', (state, kind, sent) => {
+  )('%s, takes a %s on the upper half of the divider', (state, kind, sent) => {
     const { bridge, begin, shown, divider } = withoutRows(state);
     const top = DIVIDER_TOP[state];
     let data = begin(kind);
@@ -1035,14 +1037,93 @@ describe.each([
     expect(bridge.sent).toEqual([{ ...sent, parent: '', before_guid: '' }]);
     expect(shown()).toEqual([null, [], null]);
     expect(sidebarDrag()).toBeNull();
+    // A change of half swaps the two lines and never shows both.
     data = begin(kind);
     drag('dragOver', divider, top + 5, data);
+    expect(shown()).toEqual([LINE[state], [], null]);
     expect(drag('dragOver', divider, top + 14, data)).toBe(false);
-    expect(shown()).toEqual([null, [], null]);
-    drag('drop', divider, top + 14, data);
-    expect(bridge.sent).toEqual([]);
-    expect(sidebarDrag()).toBeNull();
+    expect(shown()[0]).toBeNull();
+    expect(shown()[2] !== null || kind === 'tab').toBe(true);
+    drag('dragOver', divider, top + 5, data);
+    expect(shown()).toEqual([LINE[state], [], null]);
   });
+
+  it('moves a later group by its header to the first place on the lower half', () => {
+    const utils = setup(ROWS, together);
+    utils.emit({
+      tabs: {
+        items: [makeTab(1), makeTab(2, { group: 'g' })],
+        groups: [{ id: 'g', title: 'Work', color: 'blue', collapsed: false }],
+      },
+    });
+    utils.layout();
+    const divider = utils.list.querySelector('.bm-divider')!;
+    const lower = divider.getBoundingClientRect().bottom - 3;
+    const { data } = start(utils.list.querySelector('.tab-group-header')!);
+    utils.bridge.sent.length = 0;
+    drag('dragOver', divider, lower, data);
+    expect(utils.line()).toBeNull();
+    expect(utils.list.querySelector('.tab-drop-line')).not.toBeNull();
+    drag('drop', divider, lower, data);
+    expect(utils.bridge.sent).toEqual([{ type: 'group_move', guid: 'g', before: 1 }]);
+  });
+
+  it('leaves a first group where it is and takes its first tab out of it on the lower half', () => {
+    const utils = setup(ROWS, together);
+    utils.emit({
+      tabs: {
+        items: [makeTab(1, { group: 'g' }), makeTab(2, { group: 'g' }), makeTab(3)],
+        groups: [{ id: 'g', title: 'Work', color: 'blue', collapsed: false }],
+      },
+    });
+    utils.layout();
+    const divider = utils.list.querySelector('.bm-divider')!;
+    const lower = divider.getBoundingClientRect().bottom - 3;
+    let { data } = start(utils.list.querySelector('.tab-group-header')!);
+    drag('dragOver', divider, lower, data);
+    expect([utils.line(), utils.list.querySelector('.tab-drop-line')]).toEqual([null, null]);
+    utils.bridge.sent.length = 0;
+    drag('drop', divider, lower, data);
+    expect(utils.bridge.sent).toEqual([]);
+    ({ data } = start(utils.tab(1)));
+    utils.bridge.sent.length = 0;
+    drag('dragOver', divider, lower, data);
+    expect(utils.list.querySelector('.tab-drop-line')).not.toBeNull();
+    drag('drop', divider, lower, data);
+    expect(utils.bridge.sent).toEqual([{ type: 'tab_move', id: 1, before: 1 }]);
+  });
+
+  // The lower half is the list's first place for every kind (the first tab,
+  // dragged there, is already at it).
+  const FIRST = [
+    ['tab', null],
+    ['split', { type: 'tab_move', id: 2, before: 1 }],
+    ['grouped tab', { type: 'tab_move', id: 4, before: 1 }],
+    ['group', { type: 'group_move', guid: 'g', before: 1 }],
+    ['cell', { type: 'pin_unpin', guid: 'P', before: 1 }],
+    ['pinned split', { type: 'pin_unpin', guid: 'U', before: 1 }],
+  ] as const;
+  it.each(
+    (['folded', 'empty'] as const).flatMap((state) =>
+      FIRST.map(([kind, sent]) => [state, kind, sent] as const),
+    ),
+  )(
+    "%s, takes a %s on the lower half of the divider as the list's first place",
+    (state, kind, sent) => {
+      const { bridge, begin, shown, divider } = withoutRows(state);
+      const top = DIVIDER_TOP[state];
+      const data = begin(kind);
+      for (const type of ['dragEnter', 'dragOver'] as const) {
+        expect(drag(type, divider, top + 14, data)).toBe(false);
+        expect(data.dropEffect).toBe('move');
+        expect(shown()).toEqual([null, [], sent ? expect.anything() : null]);
+      }
+      drag('drop', divider, top + 14, data);
+      expect(bridge.sent).toEqual(sent ? [sent] : []);
+      expect(shown()).toEqual([null, [], null]);
+      expect(sidebarDrag()).toBeNull();
+    },
+  );
 
   it.each([
     ['folded', 120, null, HEADER],

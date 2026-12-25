@@ -117,7 +117,7 @@ export function useBookmarkDrag(
       const dragged = dragOf(event);
       if (!dragged || !event.dataTransfer) return;
       // Over the tab rows, which are the list's, or not a drag for the section.
-      if (!isOverBookmarks(list, event, dragged.kind) || !takes(dragged)) {
+      if (!isOverBookmarks(list, event) || !takes(dragged)) {
         show(null);
         return;
       }
@@ -136,7 +136,7 @@ export function useBookmarkDrag(
       if (!dragged) return;
       // A drop among the tab rows is the list's (use-tab-drag.ts), whichever of
       // the two listeners runs first: this one leaves the drag for it to end.
-      if (!isOverBookmarks(list, event, dragged.kind)) return;
+      if (!isOverBookmarks(list, event)) return;
       event.preventDefault();
       // With no surface named: the grid shows a dropped cell again at once.
       if (!slot.current?.moves) {

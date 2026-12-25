@@ -681,8 +681,8 @@ describe('a drag between the bookmark section and the others', () => {
     expect(cell('B').style.visibility).toBe('');
   });
 
-  it('shows the cell again after a drop on the lower half of the divider', () => {
-    const { list, cell, mark, shown, bridge, send, start, end } = withBookmarks();
+  it('unpins the cell to the first place on the lower half of the divider', () => {
+    const { list, cell, mark, line, shown, bridge, send, start, end } = withBookmarks();
     const divider = list.querySelector('.bm-divider')!;
     const data = start(cell('B'));
     runFrames();
@@ -690,10 +690,12 @@ describe('a drag between the bookmark section and the others', () => {
     expect(shown()).toBe(1);
     expect(send('dragOver', divider, [100, 430], data)).toBe(false);
     expect(shown()).toBe(0);
+    expect(line()).not.toBeNull();
     send('drop', divider, [100, 430], data);
     end(cell('B'), data);
-    expect(bridge.sent).toEqual([]);
-    expect(cell('B').style.visibility).toBe('');
+    expect(bridge.sent).toEqual([{ type: 'pin_unpin', guid: 'B', before: 1 }]);
+    // Hidden until the next pinned slice, as after any drop on the list.
+    expect(cell('B').style.visibility).toBe('hidden');
   });
 
   it('leaves no timer and asks for no frame but the one that hides the cell', () => {
@@ -738,7 +740,7 @@ describe('a drag between the bookmark section and the others', () => {
   it.each([
     [415, 1],
     [430, 0],
-  ])("takes a pinned split's cell on the upper half of the divider only (y %i)", (y, count) => {
+  ])("takes a pinned split's cell on the divider (y %i)", (y, count) => {
     const utils = withBookmarks();
     split(utils);
     const { list, row, cell, line, shown, bridge, send, start } = utils;
@@ -747,11 +749,14 @@ describe('a drag between the bookmark section and the others', () => {
     send('dragOver', row(1), [100, 440], data);
     expect(line()).not.toBeNull();
     expect(send('dragOver', divider, [100, y], data)).toBe(false);
-    expect(line()).toBeNull();
+    // The upper half is the section's, the lower half the list's first place.
+    expect(line() !== null).toBe(count === 0);
     expect(shown()).toBe(count);
     send('drop', divider, [100, y], data);
     expect(bridge.sent).toEqual(
-      count ? [{ type: 'pin_bookmark', guid: 'A', parent: '', before_guid: '' }] : [],
+      count
+        ? [{ type: 'pin_bookmark', guid: 'A', parent: '', before_guid: '' }]
+        : [{ type: 'pin_unpin', guid: 'A', before: 1 }],
     );
   });
 
