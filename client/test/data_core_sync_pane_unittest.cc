@@ -345,5 +345,16 @@ TEST(DataCoreSyncPaneTest, EachCleanupOutcomeHasItsWord) {
   EXPECT_EQ("", CleanupMessageWord(std::nullopt));
 }
 
+// Mac DataCoreSyncCleanup.swift:473-489: the pending work's word.
+TEST(DataCoreSyncPaneTest, ThePendingModeWordNamesTheWork) {
+  using M = host_v1::SyncCleanupMode;
+  EXPECT_EQ("remove", PendingModeWord(M::kRemoveThisDevice));
+  EXPECT_EQ("reset", PendingModeWord(M::kResetAccountSyncData));
+  EXPECT_EQ("set_up_again", PendingModeWord(M::kReconfigure));
+  EXPECT_EQ("set_up_again", PendingModeWord(static_cast<M>(0)));
+  EXPECT_EQ("set_up_again", PendingModeWord(static_cast<M>(99)));
+  EXPECT_EQ("", PendingModeWord(std::nullopt));
+}
+
 }  // namespace
 }  // namespace phi_client::data_core

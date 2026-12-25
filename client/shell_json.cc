@@ -1527,6 +1527,9 @@ base::DictValue SyncMember(const SettingsSync& sync) {
     }
     if (sync.cleanup->pending) {
       cleanup.Set("pending", true);
+      if (!sync.cleanup->pending_mode.empty()) {
+        cleanup.Set("pending_mode", sync.cleanup->pending_mode);
+      }
     }
     if (sync.cleanup->running) {
       cleanup.Set("running", true);

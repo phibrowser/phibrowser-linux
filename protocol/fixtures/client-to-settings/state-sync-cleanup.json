@@ -23,6 +23,7 @@
       "remove_and_reset": true,
       "set_up_again": true,
       "pending": true,
+      "pending_mode": "reset",
       "running": true,
       "message": "last_active_device"
     }

@@ -108,6 +108,10 @@ struct SyncPaneSnapshot {
   // ("" for none).
   bool cleanup_running = false;
   bool cleanup_pending = false;
+  // What the pending cleanup is, with `cleanup_pending`: "remove", "reset" or
+  // "set_up_again" ("" for none); the button that continues it is named after
+  // it (Mac DataCoreSyncCleanup.swift:473-489).
+  std::string cleanup_pending_mode;
   std::string cleanup_message;
   // The requests that wait for this device's approval and the note of the last
   // decision as its word ("" for none).

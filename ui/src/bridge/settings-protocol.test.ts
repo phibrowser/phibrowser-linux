@@ -1374,6 +1374,7 @@ describe('the shared settings fixtures', () => {
       removeAndReset: true,
       setUpAgain: true,
       pending: true,
+      pendingMode: 'reset',
       running: true,
       message: 'lastActiveDevice',
     });
@@ -3026,9 +3027,24 @@ describe('parseSettingsState: sync.cleanup', () => {
       removeAndReset: false,
       setUpAgain: false,
       pending: false,
+      pendingMode: null,
       running: false,
       message: null,
     });
+  });
+
+  // The word that names the pending work (Mac DataCoreSyncCleanup.swift:
+  // 473-489): an absent or unknown word reads as set-up-again, Mac's
+  // default branch; without "pending" there is none.
+  it('reads the pending work as remove, reset or set-up-again', () => {
+    const pendingOf = (member: string) => cleanupOf(`{"pending":true${member}}`)?.pendingMode;
+    expect(pendingOf(',"pending_mode":"remove"')).toBe('remove');
+    expect(pendingOf(',"pending_mode":"reset"')).toBe('reset');
+    expect(pendingOf(',"pending_mode":"set_up_again"')).toBe('setUpAgain');
+    expect(pendingOf('')).toBe('setUpAgain');
+    expect(pendingOf(',"pending_mode":"new_work"')).toBe('setUpAgain');
+    expect(pendingOf(',"pending_mode":4')).toBe('setUpAgain');
+    expect(cleanupOf('{"pending_mode":"remove"}')?.pendingMode).toBeNull();
   });
 
   it('reads every message word (Mac DataCoreSyncCleanup.swift:316-371)', () => {
@@ -3068,6 +3084,7 @@ describe('parseSettingsState: sync.cleanup', () => {
       removeAndReset: false,
       setUpAgain: false,
       pending: false,
+      pendingMode: null,
       running: true,
       message: null,
     });

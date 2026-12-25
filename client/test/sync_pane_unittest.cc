@@ -610,6 +610,25 @@ TEST_F(SyncPaneTest, APendingCleanupOffersOnlyTryAgainAndHidesSetUp) {
   EXPECT_EQ("hidden", view.set_up);
 }
 
+// The message names what is pending, for the button that continues it (Mac
+// DataCoreSyncCleanup.swift:473-489), and only with a pending work.
+TEST_F(SyncPaneTest, ThePendingWorkReachesTheMessageOnlyWhenPending) {
+  actions_.snapshot = Ready();
+  actions_.snapshot.cleanup_pending_mode = "reset";
+  pane_->Show();
+  EXPECT_FALSE(View().cleanup.value_or(SettingsSyncCleanup()).pending);
+  EXPECT_EQ("", View().cleanup.value_or(SettingsSyncCleanup()).pending_mode);
+  for (const char* word : {"remove", "reset", "set_up_again"}) {
+    SyncPaneSnapshot pending = actions_.snapshot;
+    pending.cleanup_pending = true;
+    pending.cleanup_pending_mode = word;
+    actions_.last->Change(pending);
+    EXPECT_TRUE(View().cleanup.value_or(SettingsSyncCleanup()).pending);
+    EXPECT_EQ(word,
+              View().cleanup.value_or(SettingsSyncCleanup()).pending_mode);
+  }
+}
+
 // Mac: PANE:576 (the message), :599-601 (running): the member
 // is there whenever a source is, and not for the guest or without one.
 TEST_F(SyncPaneTest, TheCleanupMemberFollowsTheSource) {

@@ -452,6 +452,7 @@ describe('the cleanup row (Mac PANE:576-613)', () => {
     removeAndReset: false,
     setUpAgain: false,
     pending: false,
+    pendingMode: null,
     running: false,
     message: null,
   };
@@ -464,6 +465,10 @@ describe('the cleanup row (Mac PANE:576-613)', () => {
   const REMOVE = 'Remove This Device\u2026';
   const RESET = 'Reset\u2026';
   const AGAIN = 'Set Up Again\u2026';
+  // The one button of a pending cleanup is named after what it continues, so
+  // that it is never taken for the Try again of an unlock (Mac
+  // DataCoreSyncCleanup.swift:473-489).
+  const CONTINUE_AGAIN = 'Continue Setting Up Again';
 
   it('offers exactly the buttons the client offers (Mac PANE:578-598)', () => {
     const cases: [Partial<SyncCleanupState>, string[]][] = [
@@ -471,12 +476,27 @@ describe('the cleanup row (Mac PANE:576-613)', () => {
       [{ removeAndReset: true }, [REMOVE, RESET]],
       [{ setUpAgain: true }, [AGAIN]],
       [{ removeAndReset: true, setUpAgain: true }, [REMOVE, RESET, AGAIN]],
-      [{ pending: true }, ['Try again']],
-      [{ pending: true, removeAndReset: true, setUpAgain: true }, ['Try again']],
+      [{ pending: true }, [CONTINUE_AGAIN]],
+      [{ pending: true, removeAndReset: true, setUpAgain: true }, [CONTINUE_AGAIN]],
     ];
     for (const [cleanup, expected] of cases) {
       openCleanup(cleanup);
       expect(buttons()).toEqual(expected);
+      cleanupDom();
+    }
+  });
+
+  it('names the one button of a pending cleanup after what it continues', () => {
+    const cases: [SyncCleanupState['pendingMode'], string][] = [
+      ['remove', 'Continue Removing This Device'],
+      ['reset', 'Continue Reset'],
+      ['setUpAgain', CONTINUE_AGAIN],
+      [null, CONTINUE_AGAIN],
+    ];
+    for (const [pendingMode, label] of cases) {
+      openCleanup({ pending: true, pendingMode, removeAndReset: true, setUpAgain: true });
+      expect(buttons()).toEqual([label]);
+      expect(buttons()).not.toContain('Try again');
       cleanupDom();
     }
   });
@@ -579,9 +599,9 @@ describe('the cleanup row (Mac PANE:576-613)', () => {
     expect(host.calls).toEqual(['removeThisDeviceFromSync']);
   });
 
-  it('sends Try again at once, with no dialog (Mac PANE:288-293)', () => {
-    const host = openCleanup({ pending: true });
-    fireEvent.click(within(card()).getByRole('button', { name: 'Try again' }));
+  it('sends the retry at once, with no dialog (Mac PANE:288-293)', () => {
+    const host = openCleanup({ pending: true, pendingMode: 'reset' });
+    fireEvent.click(within(card()).getByRole('button', { name: 'Continue Reset' }));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(host.calls).toEqual(['retrySyncCleanup']);
   });
@@ -620,7 +640,7 @@ describe('the cleanup row (Mac PANE:576-613)', () => {
       ['notSignedIn', 'Your sign-in needs to be renewed.'],
       [
         'pending',
-        'This didn\u2019t finish yet. Phi tries again the next time it starts, or now with Try again. Sync stays off until it finishes.',
+        'This didn\u2019t finish yet. Phi continues it the next time it starts, or now with the button below. Sync stays off until it finishes.',
       ],
       ['otherPending', 'An earlier request for this device hasn\u2019t finished. Finish it first.'],
       ['busy', 'Setup is still busy with an earlier step. Try again in a moment.'],

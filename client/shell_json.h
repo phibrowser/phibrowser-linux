@@ -931,6 +931,9 @@ struct SettingsSyncCleanup {
   bool remove_and_reset = false;
   bool set_up_again = false;
   bool pending = false;
+  // With `pending` only: "remove", "reset" or "set_up_again"; left out while
+  // empty.
+  std::string pending_mode;
   bool running = false;
   std::string message;
 

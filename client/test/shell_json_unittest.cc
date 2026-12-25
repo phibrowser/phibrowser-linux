@@ -2905,6 +2905,14 @@ TEST(ShellJsonTest, TheSyncMembersCleanupHasItsFlagsAndMessage) {
   EXPECT_TRUE(
       JsonEq(R"({"pending":true})",
              Member(Member(MakeSettingsState(view), "sync"), "cleanup")));
+  // The word that names the pending work: only with "pending".
+  cleanup.pending_mode = "remove";
+  EXPECT_TRUE(
+      JsonEq(R"({"pending":true,"pending_mode":"remove"})",
+             Member(Member(MakeSettingsState(view), "sync"), "cleanup")));
+  cleanup.pending = false;
+  EXPECT_TRUE(
+      JsonEq("{}", Member(Member(MakeSettingsState(view), "sync"), "cleanup")));
 }
 
 // "requests" only with at

@@ -11,6 +11,7 @@
 
 #include "client/store/sync_pane_source.h"
 #include "client/store/sync_setup_source.h"
+#include "datacore/codec/host_v1.h"
 #include "datacore/sync/cleanup_work.h"
 #include "datacore/sync/pane_work.h"
 #include "datacore/sync/sync_state.h"
@@ -29,6 +30,13 @@ SyncPaneSnapshot MakeSyncPaneSnapshot(const phi_datacore::sync::SyncView& sync,
 // "message"); "" for none.
 std::string CleanupMessageWord(
     const std::optional<phi_datacore::sync::CleanupOutcome>& outcome);
+
+// What a pending cleanup is, in the protocol's word ("cleanup" member
+// "pending_mode"): "remove", "reset", or "set_up_again" for the set-up-again
+// work and for a mode this client does not know (Mac
+// DataCoreSyncCleanup.swift:473-489); "" for none.
+std::string PendingModeWord(
+    const std::optional<phi_datacore::host_v1::SyncCleanupMode>& mode);
 
 // What the pane reaches besides its work: the mount's sync host, through
 // the client's inputs of that mount (account_sync.h SyncInputs), and the

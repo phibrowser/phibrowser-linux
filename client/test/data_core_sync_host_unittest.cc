@@ -2147,6 +2147,54 @@ TEST_F(SyncPaneCleanupTest, TryAgainSendsThePendingWork) {
   Finish(*mount);
 }
 
+// What a resumed work is, as the snapshot's word: the button that
+// continues it is named after it (Mac DataCoreSyncCleanup.swift:473-489); a
+// mode the pane does not know is the set-up-again word.
+TEST_F(SyncPaneCleanupTest, ThePendingWorkIsNamedInTheSnapshot) {
+  struct Case {
+    int32_t mode;
+    const char* word;
+  };
+  const Case cases[] = {
+      {static_cast<int32_t>(host_v1::SyncCleanupMode::kRemoveThisDevice),
+       "remove"},
+      {static_cast<int32_t>(host_v1::SyncCleanupMode::kResetAccountSyncData),
+       "reset"},
+      {static_cast<int32_t>(host_v1::SyncCleanupMode::kReconfigure),
+       "set_up_again"},
+  };
+  for (const Case& c : cases) {
+    record_ = std::make_shared<RecordLog>();
+    record_->record.pending_mode = c.mode;
+    auto inputs = std::make_shared<SyncInputs>();
+    std::shared_ptr<SyncHostConfig> config = CleanupConfig();
+    config->inputs = inputs;
+    std::shared_ptr<DataCoreMount> mount = Open(Account(), Host(config));
+    MountAndStart(*mount);
+    std::unique_ptr<SyncPaneSource> source = inputs->OpenPane(nullptr);
+    ASSERT_NE(nullptr, source) << c.word;
+    EXPECT_TRUE(source->Snapshot().cleanup_pending) << c.word;
+    EXPECT_EQ(c.word, source->Snapshot().cleanup_pending_mode);
+    source.reset();
+    Finish(*mount);
+  }
+}
+
+// Nothing pending names nothing.
+TEST_F(SyncPaneCleanupTest, NothingPendingNamesNoWork) {
+  auto inputs = std::make_shared<SyncInputs>();
+  std::shared_ptr<SyncHostConfig> config = CleanupConfig();
+  config->inputs = inputs;
+  std::shared_ptr<DataCoreMount> mount = Open(Account(), Host(config));
+  MountAndStart(*mount);
+  std::unique_ptr<SyncPaneSource> source = inputs->OpenPane(nullptr);
+  ASSERT_NE(nullptr, source);
+  EXPECT_FALSE(source->Snapshot().cleanup_pending);
+  EXPECT_EQ("", source->Snapshot().cleanup_pending_mode);
+  source.reset();
+  Finish(*mount);
+}
+
 // Mac: the pane's model and queue outlive the pane (HOSTVC:12, PANE:104-116):
 // a pane shown while a cleanup runs shows running and reads after it.
 TEST_F(SyncPaneCleanupTest, APaneOpenedWhileACleanupRunsReadsAfterIt) {
@@ -2264,6 +2312,7 @@ TEST_F(SyncPaneCleanupTest, ThePaneSourceRunsTheCleanupAndShowsIt) {
   Push(*mount, CompletedBytes(completed));
   EXPECT_EQ("pending", source->Snapshot().cleanup_message);
   EXPECT_TRUE(source->Snapshot().cleanup_pending);
+  EXPECT_EQ("set_up_again", source->Snapshot().cleanup_pending_mode);
   Push(*mount, DevicesListed(LastTicket()));
   EXPECT_FALSE(source->Snapshot().cleanup_running);
   NewKinds();

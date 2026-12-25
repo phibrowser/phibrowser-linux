@@ -35,6 +35,7 @@ import {
   type SkillTarget,
   type SyncCleanupMessage,
   type SyncCleanupState,
+  type SyncPendingCleanup,
   type SyncDevice,
   type SyncDeviceListing,
   type SyncDeviceStatus,
@@ -210,6 +211,13 @@ const SYNC_START_OVER_ANSWERS: Readonly<Record<string, SyncStartOverAnswer>> = {
   approved: 'approved',
   declined: 'declined',
   failed: 'failed',
+};
+
+/** The pending cleanup's words and the page's names. */
+const SYNC_PENDING_CLEANUPS: Readonly<Record<string, SyncPendingCleanup>> = {
+  remove: 'remove',
+  reset: 'reset',
+  set_up_again: 'setUpAgain',
 };
 
 /** The cleanup's message words and the page's names. */
@@ -401,15 +409,22 @@ function syncStartOverOf(raw: unknown): SyncStartOverRequest | null {
  * must not take the whole Sync pane away. A flag is true only when sent as
  * true; a message word this page does not know is 'saveFailed', the text Mac
  * shows for an outcome it does not recognize (DataCoreSyncCleanup.swift:
- * 367-369); members this page does not know are ignored.
+ * 367-369); the pending work's word is read only with `pending`, and one that
+ * is absent or unknown is set-up-again, Mac's default branch
+ * (DataCoreSyncCleanup.swift:473-489); members this page does not know are
+ * ignored.
  */
 function syncCleanupOf(raw: unknown): SyncCleanupState | null {
   if (!isRecord(raw)) return null;
   const rawMessage = raw['message'];
+  const pending = raw['pending'] === true;
   return {
     removeAndReset: raw['remove_and_reset'] === true,
     setUpAgain: raw['set_up_again'] === true,
-    pending: raw['pending'] === true,
+    pending,
+    pendingMode: pending
+      ? (wordOf(SYNC_PENDING_CLEANUPS, raw['pending_mode']) ?? 'setUpAgain')
+      : null,
     running: raw['running'] === true,
     message:
       rawMessage === undefined ? null : (wordOf(SYNC_CLEANUP_MESSAGES, rawMessage) ?? 'saveFailed'),

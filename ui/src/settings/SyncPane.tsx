@@ -228,6 +228,13 @@ function confirmationOf(host: SettingsHost, confirming: Confirming) {
   }
 }
 
+/** The text of the pending cleanup's one button, by what is pending. */
+const CONTINUE_CLEANUP_KEYS = {
+  remove: 'linux.sync.core.cleanup.remove.continue',
+  reset: 'sync.core.cleanup.reset.continue',
+  setUpAgain: 'sync.core.cleanup.reconfigure.continue',
+} as const;
+
 /**
  * The note and the buttons after the device rows (Mac PANE:576-601), and the
  * confirmation they open (PANE:604-613). The client decides what is offered;
@@ -244,9 +251,10 @@ function CleanupRow({
   const [confirming, setConfirming] = useState<Confirming | null>(null);
   const buttons: { readonly label: string; readonly press: () => void }[] = [];
   if (cleanup.pending) {
-    // No confirmation: the record's own cleanup again (Mac PANE:578-581, :288-293).
+    // No confirmation: the record's own cleanup again (Mac PANE:578-581, :288-293),
+    // named after what it continues (Mac DataCoreSyncCleanup.swift:473-489).
     buttons.push({
-      label: t('sync.setup.tryAgain'),
+      label: t(CONTINUE_CLEANUP_KEYS[cleanup.pendingMode ?? 'setUpAgain']),
       press: () => {
         host.retrySyncCleanup();
       },

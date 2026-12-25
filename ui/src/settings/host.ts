@@ -513,14 +513,18 @@ export type SyncCleanupMessage =
   | 'saveFailed'
   | 'blocked'
   | 'unavailable';
+/** What an unfinished cleanup is (Mac DataCoreSyncCleanup.swift:473-489). */
+export type SyncPendingCleanup = 'remove' | 'reset' | 'setUpAgain';
 /** Remove this device, reset, set up again (protocol/README.md "Settings window"). */
 export interface SyncCleanupState {
   /** "Remove This Device..." and "Reset..." are offered (Mac DataCoreSyncStatus.swift:123-133). */
   readonly removeAndReset: boolean;
   /** "Set Up Again..." is offered (Mac DataCoreSyncStatus.swift:135). */
   readonly setUpAgain: boolean;
-  /** The record holds an unfinished cleanup: only "Try again" (Mac PANE:578-581). */
+  /** The record holds an unfinished cleanup: only the button that continues it (Mac PANE:578-581). */
   readonly pending: boolean;
+  /** What is pending, named for the button that continues it; null without `pending`. */
+  readonly pendingMode: SyncPendingCleanup | null;
   /** A cleanup runs: the buttons are disabled, the spinner shows (Mac PANE:599-601). */
   readonly running: boolean;
   /** The note above the buttons; null for none (Mac PANE:576). */

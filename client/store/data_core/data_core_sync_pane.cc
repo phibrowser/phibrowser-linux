@@ -179,6 +179,7 @@ class DataCoreSyncPane final : public SyncPaneSource {
     const SyncCleanupView cleanup = handle_->cleanup_view();
     snapshot.cleanup_running = cleanup.running;
     snapshot.cleanup_pending = cleanup.pending.has_value();
+    snapshot.cleanup_pending_mode = PendingModeWord(cleanup.pending);
     snapshot.cleanup_message = CleanupMessageWord(cleanup.last);
     return snapshot;
   }
@@ -316,6 +317,21 @@ SyncPaneSnapshot MakeSyncPaneSnapshot(const sync::SyncView& sync,
     snapshot.start_over_answer_note = NoteWord(pane.start_over_answer_note);
   }
   return snapshot;
+}
+
+std::string PendingModeWord(
+    const std::optional<host_v1::SyncCleanupMode>& mode) {
+  if (!mode) {
+    return std::string();
+  }
+  switch (*mode) {
+    case host_v1::SyncCleanupMode::kRemoveThisDevice:
+      return "remove";
+    case host_v1::SyncCleanupMode::kResetAccountSyncData:
+      return "reset";
+    default:
+      return "set_up_again";
+  }
 }
 
 std::string CleanupMessageWord(

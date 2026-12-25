@@ -3107,6 +3107,7 @@ TEST(SettingsFixturesTest, TheSyncCleanupIsTheFixture) {
   cleanup.remove_and_reset = true;
   cleanup.set_up_again = true;
   cleanup.pending = true;
+  cleanup.pending_mode = "reset";
   cleanup.running = true;
   cleanup.message = "last_active_device";
   sync.cleanup = cleanup;

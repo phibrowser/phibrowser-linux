@@ -811,6 +811,9 @@ std::optional<SettingsSync> SyncPane::View() const {
   if (source_) {
     SettingsSyncCleanup& cleanup = view.cleanup.emplace();
     cleanup.pending = view.pane.cleanup_pending;
+    if (cleanup.pending) {
+      cleanup.pending_mode = view.pane.cleanup_pending_mode;
+    }
     cleanup.running = view.pane.cleanup_running;
     cleanup.message = view.pane.cleanup_message;
     // Mac DataCoreSyncPaneView.swift:578-598: a pending work offers only
