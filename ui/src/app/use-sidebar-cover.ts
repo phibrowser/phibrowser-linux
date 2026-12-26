@@ -72,7 +72,9 @@ export function useSidebarCover({
     held: busy || overlayOpen,
   });
 
-  useEffect(() => {
+  // In the commit that shows it: laid out, the sidebar may already be under the pointer, which
+  // then enters it once, before an effect that waits for the paint would listen.
+  useLayoutEffect(() => {
     const aside = root.current?.querySelector('.sidebar');
     if (!shown || !aside) return;
     const enter = () => {

@@ -11,13 +11,16 @@ import { App } from './App';
 
 let observers: (() => void)[] = [];
 let drawnWidth = 260;
+/** Called in the commit that shows the sidebar, before anything React leaves for later. */
+let onSidebarLaidOut: (() => void) | undefined;
 
 class FakeResizeObserver {
   constructor(callback: () => void) {
     observers.push(callback);
   }
-  observe(): void {
+  observe(target: Element): void {
     // jsdom has no layout: the test calls the callbacks.
+    if (target.classList.contains('sidebar')) onSidebarLaidOut?.();
   }
   unobserve(): void {
     // As above.
@@ -30,6 +33,7 @@ class FakeResizeObserver {
 beforeEach(() => {
   observers = [];
   drawnWidth = 260;
+  onSidebarLaidOut = undefined;
   vi.useFakeTimers();
   vi.stubGlobal('ResizeObserver', FakeResizeObserver);
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
@@ -235,6 +239,23 @@ describe('the cover', () => {
 });
 
 describe('the revealed sidebar stays', () => {
+  // With no web content over this page (a window that never had a tab) the pointer at the
+  // edge is in the sidebar as soon as it is laid out, and enters it once.
+  it('while the pointer it appeared under is in it', () => {
+    const s = setup();
+    onSidebarLaidOut = () => {
+      s.aside().dispatchEvent(new Event('pointerenter'));
+    };
+    s.zone('left_edge');
+    s.pass(150);
+    s.zone('elsewhere');
+    s.pass(5000);
+    expect(s.shown()).toBe(true);
+    fireEvent.pointerLeave(s.aside());
+    s.pass(120);
+    expect(s.shown()).toBe(false);
+  });
+
   it('while a menu or a panel of the overlay is open', () => {
     const s = revealed();
     s.overlay(true);
