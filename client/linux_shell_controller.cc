@@ -4485,6 +4485,7 @@ void LinuxShellController::OnSpaceBrowserCreated(int64_t window_id,
 void LinuxShellController::RunFreshTask(void* context) {
   std::unique_ptr<FreshEnd> end(static_cast<FreshEnd*>(context));
   end->controller->fresh_.erase(end->window);
+  end->controller->fresh_with_row_.erase(end->window);
 }
 
 void LinuxShellController::RunCloseTask(void* context) {
@@ -5167,6 +5168,7 @@ void LinuxShellController::OnBrowserWindowClosing(int64_t window_id) {
     }
   }
   fresh_.erase(window_id);
+  fresh_with_row_.erase(window_id);
   creations_.erase(window_id);
   kept_hidden_.erase(window_id);
   restore_claims_.erase(window_id);
@@ -5244,7 +5246,12 @@ void LinuxShellController::OnPlaceholderModeChanged(int64_t window_id,
   }
   if (window_id == window->presented) {
     SendPlaceholderState(window->shell);
-    if (entered && new_tab_opens_omnibox_) {
+    // Not on top of what a row of the Space icon's menu just opened: it would
+    // replace the theme swatches, or take the keyboard from the new folder's
+    // name field. Mac opens it there too, but its theme editor is a window of
+    // its own and stays (AppController+Menu.swift:105-175).
+    if (entered && new_tab_opens_omnibox_ &&
+        fresh_with_row_.count(window_id) == 0) {
       // Mac openOmniBoxForEmptyWindowIfConfigured (SpaceSessionController+
       // Actions.swift:37-63): with Omnibox an emptied window gets the
       // omnibox over its placeholder, one turn later (not inside the

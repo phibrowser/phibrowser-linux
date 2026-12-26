@@ -206,6 +206,9 @@ void LinuxShellController::RunWaitingSpaceRow(phi_framework::ShellId shell) {
   if (window->presented != browser || !EditableSpace(row.space)) {
     return;
   }
+  if (fresh_.count(browser) != 0) {
+    fresh_with_row_.insert(browser);
+  }
   if (row.kind == MenuCommand::Kind::kEditTheme) {
     icon_picker_.AskTheme(shell);
   } else {

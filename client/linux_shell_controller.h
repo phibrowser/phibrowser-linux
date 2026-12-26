@@ -2528,6 +2528,10 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // Instances inside the creation that announced them: their show and
   // activate calls are Chromium's own, not an activation request.
   std::set<int64_t> fresh_;
+  // Of those, the ones in which a waiting row of a Space icon's menu ran
+  // (RunWaitingSpaceRow): one that is born empty gets no address panel, which
+  // would take the row's swatches or the keyboard of its name field.
+  std::set<int64_t> fresh_with_row_;
 
   // Browsers whose visited pages were asked for once: the first call starts
   // the history query and answers "[]" (rule 42), so it is made when the

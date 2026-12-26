@@ -3152,6 +3152,102 @@ TEST_F(StripIconMenuTest, ADeletedSpaceTakesWhatWaitedWithIt) {
   EXPECT_EQ(Folders("default-space"), 0u);
 }
 
+// "New tab behavior" Omnibox: the Browser of a Space without tabs is born in
+// placeholder mode, inside its creation (chrome::OpenEmptyWindow), and an
+// emptied window gets the address panel. Not on top of what a row of the
+// icon's menu opens in that Space.
+class EmptySpaceRowTest : public StripIconMenuTest {
+ protected:
+  ShellId StartWithOmnibox() {
+    controller_.SetNewTabOpensOmnibox(true);
+    const ShellId shell = Start();
+    ReportContentArea(shell);
+    return shell;
+  }
+  void ReportContentArea(ShellId shell) {
+    Page(shell, R"({"v":1,"type":"content_rect","x":260,"y":40,)"
+                R"("width":740,"height":560})");
+  }
+  // The Browser asked for last arrives as `window`, without a tab.
+  void ArriveEmpty(int64_t window) {
+    tabs_.windows[window] = TabsSnapshot();
+    framework_.RequestedBrowser(window, instances_.requested_profiles.size(),
+                                "Default");
+    controller_.OnPlaceholderModeChanged(window, true);
+    host_.RunTasks();
+  }
+  bool PanelOpen(ShellId shell) {
+    return controller_.overlay().InputPanelOpen(shell);
+  }
+};
+
+TEST_F(EmptySpaceRowTest, EditThemeOnAFirstVisitBringsNoAddressPanel) {
+  const ShellId shell = StartWithOmnibox();
+  ChooseOn(shell, "s2", "edit_theme");
+  ArriveEmpty(101);
+  ASSERT_TRUE(Shows(shell, "s2"));
+  EXPECT_EQ(PostsWith(shell, "open_theme_picker"), 1u);
+  EXPECT_FALSE(PanelOpen(shell));
+}
+
+TEST_F(EmptySpaceRowTest, NewFolderOnAFirstVisitBringsNoAddressPanel) {
+  const ShellId shell = StartWithOmnibox();
+  ChooseOn(shell, "s2", "new_folder");
+  ArriveEmpty(101);
+  EXPECT_EQ(Folders("s2"), 1u);
+  EXPECT_FALSE(PanelOpen(shell));
+}
+
+// A page that has not reported its content area owes the panel until it does
+// (AnEmptyNewWindowOpensThePanelOnceItsAreaIsKnown): not after a row.
+TEST_F(EmptySpaceRowTest, NoPanelIsOwedToTheContentAreaEither) {
+  controller_.SetNewTabOpensOmnibox(true);
+  const ShellId shell = Start();
+  ChooseOn(shell, "s2", "edit_theme");
+  ArriveEmpty(101);
+  ReportContentArea(shell);
+  EXPECT_FALSE(PanelOpen(shell));
+}
+
+TEST_F(EmptySpaceRowTest, AnOrdinaryFirstVisitStillBringsThePanel) {
+  const ShellId shell = StartWithOmnibox();
+  Page(shell, R"({"v":1,"type":"space_select","space_id":"s2"})");
+  ArriveEmpty(101);
+  ASSERT_TRUE(Shows(shell, "s2"));
+  EXPECT_TRUE(PanelOpen(shell));
+}
+
+// Only the visit the row made: another empty Space brings its panel.
+TEST_F(EmptySpaceRowTest, TheNextEmptySpaceBringsThePanel) {
+  const ShellId shell = StartWithOmnibox();
+  ChooseOn(shell, "s2", "new_folder");
+  ArriveEmpty(101);
+  Page(shell, R"({"v":1,"type":"space_select","space_id":"s3"})");
+  ArriveEmpty(102);
+  ASSERT_TRUE(Shows(shell, "s3"));
+  EXPECT_TRUE(PanelOpen(shell));
+}
+
+// The same Browser, emptied by the close of its last tab later on.
+TEST_F(EmptySpaceRowTest, ClosingTheLastTabLaterBringsThePanel) {
+  const ShellId shell = StartWithOmnibox();
+  ChooseOn(shell, "s2", "new_folder");
+  Arrive(101);  // With tabs.
+  controller_.OnPlaceholderModeChanged(101, true);
+  host_.RunTasks();
+  EXPECT_TRUE(PanelOpen(shell));
+}
+
+TEST_F(EmptySpaceRowTest, ATabOpenedAndClosedAfterwardsBringsThePanel) {
+  const ShellId shell = StartWithOmnibox();
+  ChooseOn(shell, "s2", "new_folder");
+  ArriveEmpty(101);
+  controller_.OnPlaceholderModeChanged(101, false);
+  controller_.OnPlaceholderModeChanged(101, true);
+  host_.RunTasks();
+  EXPECT_TRUE(PanelOpen(shell));
+}
+
 // --- Tab groups: the header's presses and menu -----------------------------
 // Mac TabGroupSidebarItem.swift:71-284, SidebarTabListViewController.swift:
 // 5635-5648. The group "g1" holds tabs 1 and 2 (or 2 and 3).
