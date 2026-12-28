@@ -17,7 +17,7 @@ namespace phi_client {
 // and CFBundleVersion (AboutView.swift:13-17) and shows them as "Version %@
 // (%@)" (:99-103).
 inline constexpr char kPhiAppName[] = "Phi";
-inline constexpr char kPhiVersion[] = "0.1.6";
+inline constexpr char kPhiVersion[] = "0.1.7";
 #if defined(PHI_CLIENT_BUILD_NUMBER)
 #define PHI_CLIENT_STRINGIFY_(x) #x
 #define PHI_CLIENT_STRINGIFY(x) PHI_CLIENT_STRINGIFY_(x)
