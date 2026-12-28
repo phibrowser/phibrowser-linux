@@ -1015,6 +1015,17 @@ def window_manager_command():
 MOVE_LAG = 40
 
 
+def openbox_drag_offset(properties):
+    """Openbox places the frame at the requested client origin for
+    NorthWest gravity. Chromium now uses Static only for initial placement.
+    xwininfo reports the client origin, including the left and top insets."""
+    if not re.search(r"^\s*window gravity: NorthWest\s*$", properties, re.M):
+        return 0, 0
+    frame = re.search(r"^_NET_FRAME_EXTENTS\(CARDINAL\) = "
+                      r"(\d+), \d+, (\d+), \d+\s*$", properties, re.M)
+    return (int(frame[1]), int(frame[2])) if frame else (0, 0)
+
+
 def moved_by(have, want):
     """Whether a window that moved by |have| on one axis followed a drag of
     |want|: the desktop starts the move after the drag threshold, so it ends
@@ -1512,8 +1523,13 @@ class Session:
 
         def moved():
             for w in self.windows():
-                if w.id in before and moved_by(w.x - before[w.id][0], dx) and \
-                        moved_by(w.y - before[w.id][1], dy):
+                if w.id not in before or before[w.id] == (w.x, w.y):
+                    continue
+                left, top = openbox_drag_offset(self._tool(
+                    "xprop", "-id", w.id, "WM_NORMAL_HINTS",
+                    "_NET_FRAME_EXTENTS"))
+                if moved_by(w.x - before[w.id][0] - left, dx) and \
+                        moved_by(w.y - before[w.id][1] - top, dy):
                     return w
             return None
         try:

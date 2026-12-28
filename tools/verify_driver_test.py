@@ -170,6 +170,39 @@ class WindowManagerTest(unittest.TestCase):
         self.assertTrue(os.path.isfile(command[2]))
 
 
+class WindowDragTest(unittest.TestCase):
+    def drag(self, gravity, final, extents="1, 1, 20, 1", dx=1299):
+        window = verify_driver.Window("0x1", 1, "Settings", 1, 20,
+                                      680, 561, True)
+        moved = window._replace(x=final[0], y=final[1])
+        session = mock.Mock()
+        session.windows.side_effect = [[window], [moved], [moved]]
+        session._tool.return_value = (
+            "WM_NORMAL_HINTS(WM_SIZE_HINTS):\n"
+            "\t\twindow gravity: %s\n"
+            "_NET_FRAME_EXTENTS(CARDINAL) = %s\n" % (gravity, extents))
+        self.assertEqual(moved, verify_driver.Session.move_window(
+            session, window, dx, timeout=0))
+
+    def test_openbox_frame_origin(self):
+        self.drag("NorthWest", (1301, 40))
+        self.drag("NorthWest", (1304, 47), "4, 4, 27, 4")
+
+    def test_client_origin(self):
+        self.drag("Static", (1300, 20))
+        self.drag("NorthWest", (1300, 20), "0, 0, 0, 0")
+
+    def test_unrelated_displacements_still_block(self):
+        for gravity, final in (("Static", (1301, 40)),
+                               ("NorthWest", (1301, 41)),
+                               ("NorthWest", (1302, 40)),
+                               ("NorthWest", (1, 20)),
+                               ("NorthWest", (0, 40))):
+            with self.subTest(gravity=gravity, final=final):
+                with self.assertRaises(Blocked):
+                    self.drag(gravity, final)
+
+
 class ParseTest(unittest.TestCase):
     def test_client_list(self):
         self.assertEqual(["0x400006", "0x80000a"],
