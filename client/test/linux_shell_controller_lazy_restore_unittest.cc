@@ -1156,6 +1156,22 @@ TEST_F(GateStartTest, AGateThatOpensBeforeTheReceiptWaitsForIt) {
   EXPECT_EQ(host_.create_calls, 2);
 }
 
+TEST_F(GateStartTest, LoadingAnotherProfileCannotOvertakeThePendingClaim) {
+  Mark(true);
+  TwoWindowRecord();
+  RebuildAll();
+  GateStart(nullptr);
+  Enter();
+  controller_.OnProfileLoaded();
+  EXPECT_TRUE(host_.shows.empty());
+  EXPECT_TRUE(source_.record_writes.empty());
+  controller_.OnColdStartParkedWindows(kAllParked);
+  Settle();
+  EXPECT_EQ(Materialized(), (std::vector<int>{7, 9}));
+  EXPECT_EQ(host_.create_calls, 2);
+  EXPECT_TRUE(instances_.requested_profiles.empty());
+}
+
 TEST_F(GateStartTest, AReceiptAfterTheClaimClaimsNothingTwice) {
   // A later receipt naming what is still parked (the whole store again):
   // nothing is claimed twice and no window opens.

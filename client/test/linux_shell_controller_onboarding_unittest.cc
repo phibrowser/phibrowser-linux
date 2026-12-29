@@ -745,6 +745,63 @@ TEST_F(OnboardingControllerTest,
   EXPECT_EQ(host_.closes[0], onboarding);
 }
 
+TEST_F(OnboardingControllerTest, LoginDuringAnEmptyStartupReplayOpensOnce) {
+  const ShellId onboarding = OnboardingUp();
+  ASSERT_EQ(controller_.ColdStartPlan(), std::vector<int64_t>{});
+  gate_.open = true;
+  controller_.OpenPhiWindow();
+  window_.Close();
+  // No timeout may end the hold while the startup read is pending.
+  host_.RunTasks();
+  EXPECT_EQ(window_.shell(), onboarding);
+  // The stand-in comes before the empty receipt. It belongs to startup,
+  // just as if login had finished after the read.
+  EXPECT_EQ(framework_.SessionRestoredBrowser(100, -1), onboarding);
+  EXPECT_TRUE(host_.presents.empty());
+  EXPECT_TRUE(source_.record_writes.empty());
+  controller_.OnColdStartParkedWindows("[]");
+  controller_.OnColdStartReplayedWindows("Default", {});
+  EXPECT_EQ(host_.create_calls, 1);
+  host_.RunTasks();
+  EXPECT_EQ(host_.create_calls, 2);
+  ASSERT_EQ(instances_.requested_profiles.size(), 1u);
+  const ShellId phi = host_.shows.back();
+  EXPECT_EQ(framework_.RequestedBrowser(300, 1), phi);
+  ASSERT_EQ(host_.closes.size(), 1u);
+  EXPECT_EQ(host_.closes.front(), onboarding);
+  EXPECT_NE(phi, onboarding);
+}
+
+TEST_F(OnboardingControllerTest, StartupFallbackAfterParkingStaysWithLogin) {
+  const ShellId onboarding = OnboardingUp();
+  ASSERT_EQ(controller_.ColdStartPlan(), std::vector<int64_t>{});
+  gate_.open = true;
+  controller_.OpenPhiWindow();
+  window_.Close();
+  controller_.OnColdStartParkedWindows(
+      R"([{"profile":"Default","windowIds":[7]}])");
+  // StartupBrowserCreator opens a new tab when the replay returned no
+  // Browser. The claim is posted and has not run yet.
+  EXPECT_EQ(framework_.ChromiumBrowser(101), onboarding);
+  EXPECT_TRUE(source_.record_writes.empty());
+  host_.RunTasks();
+  EXPECT_EQ(host_.create_calls, 2);
+  EXPECT_EQ(instances_.requested_profiles.size(), 1u);
+}
+
+TEST_F(OnboardingControllerTest, APostedClaimCannotReopenAfterShutdown) {
+  const ShellId onboarding = OnboardingUp();
+  ASSERT_EQ(controller_.ColdStartPlan(), std::vector<int64_t>{});
+  gate_.open = true;
+  controller_.OpenPhiWindow();
+  window_.Close();
+  controller_.OnColdStartParkedWindows("[]");
+  controller_.OnShellClosed(onboarding);
+  host_.RunTasks();
+  EXPECT_EQ(host_.create_calls, 1);
+  EXPECT_TRUE(instances_.requested_profiles.empty());
+}
+
 // A link given to the program behind the gate is dropped (the
 // framework's page guard stops a held Browser loading it); the client does
 // not carry what a held Browser shows into the first Phi window.

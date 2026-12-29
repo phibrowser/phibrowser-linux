@@ -238,6 +238,7 @@ struct PostedParkedDrops {
 // The receipt a gate that opened first waited for.
 struct PostedGateClaim {
   LinuxShellController* controller;
+  phi_framework::ShellId onboarding;
 };
 
 // A saved entry the cold-start repair brings back (RunColdStartRepairTask).
@@ -3156,8 +3157,9 @@ void LinuxShellController::OnColdStartParkedWindows(const char* parked_json) {
       // The gate opened first: the windows open now, from a task (this comes
       // from inside the replay).
       gate_claim_waiting_ = false;
+      const auto shell = onboarding_ ? onboarding_->shell() : 0;
       host_->PostTask(&LinuxShellController::RunGateClaimTask,
-                      new PostedGateClaim{this}, 0);
+                      new PostedGateClaim{this, shell}, 0);
     }
     return;
   }
@@ -3487,7 +3489,14 @@ void LinuxShellController::RunParkedDropsTask(void* context) {
 void LinuxShellController::RunGateClaimTask(void* context) {
   std::unique_ptr<PostedGateClaim> posted(
       static_cast<PostedGateClaim*>(context));
-  posted->controller->OpenPhiWindow();
+  LinuxShellController* controller = posted->controller;
+  // The user may have quit while the replay was finishing.
+  if (!controller->gate_parked_ ||
+      (controller->onboarding_ &&
+       !controller->onboarding_->Owns(posted->onboarding))) {
+    return;
+  }
+  controller->OpenPhiWindow();
 }
 
 bool LinuxShellController::ClaimParkedAfterGate() {
@@ -4500,6 +4509,11 @@ void LinuxShellController::HoldOnboardingClose() {
   onboarding_->HoldClose();
   // A task of an earlier hold must not end this one: only the newest counts.
   const uint32_t generation = ++hold_generation_;
+  if (gate_parked_) {
+    // The limit is for the Browser we request after the claim. Starting
+    // it during the session read can leave no shell for the stand-in.
+    return;
+  }
   host_->PostTask(&LinuxShellController::RunOnboardingReleaseTask,
                   new PostedRelease{this, generation}, kOnboardingCloseWaitMs);
 }
@@ -4699,6 +4713,7 @@ LinuxShellController::ReservedShortcutsForSettings() const {
 }
 
 void LinuxShellController::OnProfileLoaded() {
+  const bool first_profile = !profile_loaded_;
   profile_loaded_ = true;
   if (opened_ || creating_) {
     return;
@@ -4724,6 +4739,14 @@ void LinuxShellController::OnProfileLoaded() {
     // Phi window when access is granted.
     if (onboarding_) {
       onboarding_->OnProfileLoaded();
+    }
+    return;
+  }
+  if (gate_parked_) {
+    // A later profile must not take the startup window from the pending
+    // claim. A grant before the first profile still needs its first try.
+    if (first_profile) {
+      OpenPhiWindow();
     }
     return;
   }
@@ -4847,7 +4870,9 @@ phi_framework::ShellId LinuxShellController::OnBrowserNeedsShell(
       instance_shell_[window_id] = onboarding_->shell();
       return onboarding_->shell();
     }
-    if (gate_ && !gate_->CanOpenPhiWindow()) {
+    if (gate_parked_ || (gate_ && !gate_->CanOpenPhiWindow())) {
+      // A startup stand-in belongs here until the claim too, even if
+      // login finished in the nested loop reading the session.
       // Behind the access gate no Phi window opens, and a Browser does not
       // join an open one. This one is held, hidden, in the onboarding
       // window (Mac's dangling window, Windows' held shell): never a bare
