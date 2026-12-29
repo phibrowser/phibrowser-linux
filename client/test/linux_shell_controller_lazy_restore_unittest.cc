@@ -1296,6 +1296,43 @@ class ColdStartRepairTest : public GateStartTest {
     EXPECT_EQ(host_.create_calls, 1);
     EXPECT_TRUE(instances_.requested_profiles.empty());
   }
+  // Mac: SpaceManager.swift:4044-4047, 4087-4091, 5361-5368 at 87e8dff3.
+  // Both windows showed s2. One replays; the other had no tab there but
+  // still owns the parked Browser on s3, whichever window was key at quit.
+  void CheckParkedSibling(bool owner_was_key) {
+    source_.record = {Entry({{7, "s2"}}, "s2", !owner_was_key),
+                      Entry({{9, "s2"}, {11, "s3"}}, "s2", owner_was_key)};
+    first_ = Open();
+    ASSERT_EQ(controller_.ColdStartPlan(), (std::vector<int64_t>{7, 9}));
+    controller_.OnColdStartParkedWindows(
+        R"([{"profile":"Default","windowIds":[11]}])");
+    controller_.OnColdStartReplayedWindows("Default", {7});
+    const ShellId other = framework_.SessionRestoredBrowser(200, 7);
+    Settle();
+    EXPECT_TRUE(host_.closes.empty());
+    EXPECT_EQ(host_.create_calls, 2);
+    ASSERT_EQ(instances_.requested_profiles,
+              std::vector<std::string>{"Default"});
+    const ShellId owner = framework_.RequestedBrowser(300, 1);
+    Settle();
+    ASSERT_NE(owner, 0);
+    ASSERT_NE(other, 0);
+    ASSERT_NE(owner, other);
+    EXPECT_EQ(owner_was_key ? owner : other, first_);
+    EXPECT_EQ(PresentedIn(owner), 300);
+    EXPECT_EQ(PresentedIn(other), 200);
+    EXPECT_TRUE(Materialized().empty());
+
+    RebuildAs(400);
+    SwitchTo(300, 3);
+    EXPECT_EQ(PresentedIn(owner), 400);
+    SwitchTo(400, 2);
+    SwitchTo(300, 3);
+    EXPECT_EQ(PresentedIn(owner), 400);
+    EXPECT_EQ(PresentedIn(other), 200);
+    EXPECT_EQ(Materialized(), std::vector<int>{11});
+    EXPECT_EQ(instances_.requested_profiles.size(), 1u);
+  }
   ShellId LastShown() { return host_.shows.empty() ? 0 : host_.shows.back(); }
 };
 
@@ -1387,19 +1424,48 @@ TEST_F(ColdStartRepairTest, AnEntryIsRepairedOncePerStart) {
   EXPECT_EQ(instances_.requested_profiles.size(), 1u);
 }
 
-TEST_F(ColdStartRepairTest, NothingOpensWhenAnotherWindowHasTheSpace) {
-  // SM:3994-3998: never a Space another window already surfaces.
-  source_.record = {Entry({{7, "s2"}}, "s2", /*landing=*/true),
+TEST_F(ColdStartRepairTest, TheOtherWindowWasKeyAtQuit) {
+  CheckParkedSibling(/*owner_was_key=*/false);
+}
+
+TEST_F(ColdStartRepairTest, TheWindowWithTheParkedSiblingWasKeyAtQuit) {
+  CheckParkedSibling(/*owner_was_key=*/true);
+}
+
+TEST_F(ColdStartRepairTest, AStaleSiblingIdDoesNotBringBackAnEmptyWindow) {
+  // Mac: SM:3982-3987, 4081-4086 at 87e8dff3. Only the other entry has
+  // a parked Browser. The saved id 11 alone is no evidence of a page.
+  source_.record = {Entry({{7, "s2"}, {8, "default-space"}}, "s2", true),
                     Entry({{9, "s2"}, {11, "s3"}}, "s2")};
   first_ = Open();
   controller_.ColdStartPlan();
   controller_.OnColdStartParkedWindows(
-      R"([{"profile":"Default","windowIds":[11]}])");
+      R"([{"profile":"Default","windowIds":[8]}])");
   controller_.OnColdStartReplayedWindows("Default", {7});
   framework_.SessionRestoredBrowser(200, 7);
   Settle();
   EXPECT_EQ(host_.create_calls, 1);
   EXPECT_TRUE(instances_.requested_profiles.empty());
+}
+
+TEST_F(ColdStartRepairTest, TwoEmptyWindowsOnOneSpaceKeepOnlyTheStartupWindow) {
+  // Linux-differs: keep a single startup window when neither entry has
+  // any tabs. Chromium supplies its new tab before the posted repairs.
+  source_.record = {Entry({{7, "s2"}}, "s2"),
+                    Entry({{9, "s2"}}, "s2", /*landing=*/true)};
+  first_ = Open();
+  ASSERT_EQ(controller_.ColdStartPlan(), (std::vector<int64_t>{7, 9}));
+  controller_.OnColdStartParkedWindows("[]");
+  controller_.OnColdStartReplayedWindows("Default", {});
+  framework_.ChromiumBrowser(300);
+  Settle();
+  EXPECT_EQ(host_.create_calls, 1);
+  EXPECT_TRUE(host_.closes.empty());
+  EXPECT_TRUE(instances_.requested_profiles.empty());
+  EXPECT_EQ(PresentedIn(first_), 300);
+  ASSERT_EQ(source_.record.size(), 1u);
+  EXPECT_EQ(source_.record[0].window_map,
+            (std::map<int64_t, std::string>{{300, "s2"}}));
 }
 
 TEST_F(ColdStartRepairTest, AnUnrepairedLandingEntryLeavesNoStartupWindow) {

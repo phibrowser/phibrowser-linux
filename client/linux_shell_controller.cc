@@ -3311,8 +3311,10 @@ bool LinuxShellController::RepairEntry(size_t entry_index) {
       startup = true;
     }
   }
-  // Never a Space another window already has (SpaceManager.swift:
-  // 4014-4019).
+  // Mac can bind the entry before the other window registers its Space
+  // (SpaceManager.swift:3985-3987, 4081-4091 at 87e8dff3). Our posted
+  // repair runs later. Only this entry can bring back its parked pages
+  // on a switch, so give up only if the receipt confirms none for it.
   phi_framework::ShellId holder = 0;
   for (const auto& [other, window] : windows_) {
     if (other != shell && space_model_.InstanceOf(other, space) != 0) {
@@ -3320,7 +3322,10 @@ bool LinuxShellController::RepairEntry(size_t entry_index) {
       break;
     }
   }
-  if (holder != 0) {
+  if (holder != 0 &&
+      session_restore::EntryParkedGhosts(
+          restore_.parked(), restore_.record()[entry_index].window_map)
+          .empty()) {
     const Window* startup_window = startup ? FindWindow(shell) : nullptr;
     const bool close_startup =
         startup_window && startup_window->instances.empty();
@@ -3331,10 +3336,8 @@ bool LinuxShellController::RepairEntry(size_t entry_index) {
         space.c_str(),
         close_startup ? ", the startup window made for it closes" : "");
     if (close_startup) {
-      // The entry does not come back (as Mac
-      // SpaceManager.swift:4014-4019, where no window is made for it): the
-      // startup window, made for it and holding no Browser, does not stay;
-      // the window that has the Space takes the keyboard instead.
+      // The startup window has no Browser and no parked pages to show.
+      // Give the keyboard to the window that already has the Space.
       host_->CloseShell(shell);
       ForgetWindow(shell);
       if (FindWindow(holder)) {
