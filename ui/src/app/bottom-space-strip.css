@@ -1,0 +1,86 @@
+/* Copyright 2026 Phinomenon Inc. All rights reserved.
+ * Licensed under the Apache License, Version 2.0; see the LICENSE file.
+ */
+
+/* Mac: SidebarSpacesStripFooter.swift:362-411,689-695. */
+.bottom-space-strip {
+  box-sizing: border-box;
+  flex: none;
+  height: 32px;
+  padding: 0 10px;
+}
+
+.bottom-space-viewport {
+  position: relative;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: clip;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--fade-start),
+    #000 calc(100% - var(--fade-end)),
+    transparent
+  );
+}
+
+.bottom-space-viewport button {
+  position: absolute;
+  pointer-events: none;
+  top: 0;
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  color: var(--fg);
+  background: transparent;
+  font: inherit;
+  outline-offset: -2px;
+}
+
+.bottom-space-face {
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  opacity: 0.4;
+}
+
+.bottom-space-face :is(svg, .agent-mark) {
+  width: 18px;
+  height: 18px;
+}
+
+.bottom-space-viewport [data-face='selected'] .bottom-space-face {
+  background: var(--strip-selected);
+  opacity: 1;
+}
+
+.bottom-space-viewport [data-face='hover'] .bottom-space-face {
+  background: var(--strip-hover);
+  opacity: 1;
+}
+
+.bottom-space-viewport [data-face='expanded'] .bottom-space-face {
+  opacity: 1;
+}
+
+.bottom-space-viewport [data-face='dot'] .bottom-space-face {
+  width: 5px;
+  height: 5px;
+  background: currentcolor;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bottom-space-viewport[data-reordering] button {
+    transition: left 150ms ease-in-out;
+  }
+
+  .bottom-space-face {
+    transition:
+      opacity 150ms ease-out,
+      background-color 150ms ease-out;
+  }
+}
