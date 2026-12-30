@@ -148,8 +148,16 @@ class FrameworkDriver {
   }
 
  private:
-  // Step 1.
+  // Step 1. Rule 70: a Kiosk replaces both Space callbacks.
   phi_framework::ShellId Ask(const Birth& birth) {
+    if (birth.kind == phi_framework::WindowKind::kKiosk) {
+      const auto shell = controller_->OnKioskNeedsShell(
+          birth.window, birth.profile, birth.off_the_record);
+      if (shell != 0) {
+        host_->Attach(birth.window, shell);
+      }
+      return shell;
+    }
     controller_->OnBrowserCreating(
         birth.window, birth.token, birth.restored_space, birth.restored_from,
         birth.standalone_incognito, birth.restored_closed_window,

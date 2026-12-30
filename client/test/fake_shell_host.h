@@ -39,7 +39,8 @@ class FakeShellHost : public phi_framework::PhiLinuxShellHost {
     if (kind != phi_framework::kShellKindPhi &&
         kind != phi_framework::kShellKindOnboarding &&
         kind != phi_framework::kShellKindSettings &&
-        kind != phi_framework::kShellKindAbout) {
+        kind != phi_framework::kShellKindAbout &&
+        kind != phi_framework::kShellKindKiosk) {
       return 0;
     }
     const phi_framework::ShellId shell = CreateShell(width, height);
@@ -48,7 +49,11 @@ class FakeShellHost : public phi_framework::PhiLinuxShellHost {
     }
     return shell;
   }
-  void RequestQuit() override { ++quit_requests; }
+  bool IsQuitInProgress() const override { return quit_in_progress; }
+  void RequestQuit() override {
+    ++quit_requests;
+    quit_in_progress = true;
+  }
   // Rule 42: answers from `visited_json` ("[]" when the Browser has none)
   // and records the Browsers asked about. The text lives until the next call.
   const char* RecentVisitedPagesJson(int64_t window) override {
@@ -425,6 +430,7 @@ class FakeShellHost : public phi_framework::PhiLinuxShellHost {
   std::vector<int64_t> visited_reads;
   std::string visited_answer;
   int quit_requests = 0;
+  bool quit_in_progress = false;
   void GetCommandLineArguments(phi_framework::PhiStringSink* sink) override {
     for (const std::string& argument : command_line) {
       sink->Append(argument.data(), argument.size());

@@ -80,6 +80,7 @@ export default defineConfig({
         onboarding: 'onboarding.html',
         settings: 'settings.html',
         about: 'about.html',
+        kiosk: 'kiosk.html',
         history: 'history.html',
         downloads: 'downloads.html',
         bookmarks: 'bookmarks.html',

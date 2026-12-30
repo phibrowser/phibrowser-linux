@@ -4502,7 +4502,11 @@ void LinuxShellController::RunFreshTask(void* context) {
 
 void LinuxShellController::RunCloseTask(void* context) {
   std::unique_ptr<PostedClose> posted(static_cast<PostedClose*>(context));
-  posted->controller->RequestShellClose(posted->shell);
+  // Rule 40: a global quit closes all the shells itself. Stay does
+  // not send a shell callback, so ask at the time this task runs.
+  if (!posted->controller->host_->IsQuitInProgress()) {
+    posted->controller->RequestShellClose(posted->shell);
+  }
 }
 
 void LinuxShellController::HoldOnboardingClose() {
@@ -4790,6 +4794,52 @@ void LinuxShellController::OnProfileLoaded() {
   ShowStoreNotice(shell);
 }
 
+LinuxShellController::Kiosk* LinuxShellController::KioskOfShell(
+    phi_framework::ShellId shell) {
+  for (auto& [id, kiosk] : kiosks_) {
+    if (shell && kiosk.shell == shell) {
+      return &kiosk;
+    }
+  }
+  return nullptr;
+}
+
+phi_framework::ShellId LinuxShellController::OnKioskNeedsShell(
+    int64_t window_id,
+    const char* profile_id,
+    bool off_the_record) {
+  // Zero excludes no shell. A main window awaiting its close result is
+  // still registered but cannot be the last window keeping a Kiosk alive.
+  // Both local quit flags can outlive Stay until the next shell
+  // action. A routed link can arrive first. Leave the record untouched.
+  const auto can_open = [this] {
+    return AnotherWindowStays(0) && !host_->IsQuitInProgress() &&
+           (!restore_.frozen() || quitting_) &&
+           (!gate_ || gate_->CanOpenPhiWindow());
+  };
+  if (window_id <= 0 || !profile_id || !*profile_id || !instances_host_ ||
+      !can_open() || instance_shell_.contains(window_id) ||
+      kiosks_.contains(window_id)) {
+    return 0;
+  }
+  // Reserve the Browser before creating the hidden window: even that
+  // call can re-enter. Mac: KioskBrowserWindowController.swift:237.
+  kiosks_.emplace(window_id, Kiosk{profile_id, off_the_record});
+  const auto shell =
+      host_->CreateShellOfKind(phi_framework::kShellKindKiosk, 560, 650);
+  auto it = kiosks_.find(window_id);
+  if (!shell || it == kiosks_.end() ||
+      it->second.phase != Kiosk::Phase::kCreating || !can_open()) {
+    kiosks_.erase(window_id);
+    if (shell) {
+      host_->CloseShell(shell);
+    }
+    return 0;
+  }
+  it->second.shell = shell;
+  return shell;
+}
+
 phi_framework::ShellId LinuxShellController::OnBrowserNeedsShell(
     int64_t window_id) {
   // Called from inside Browser::Create (header, rule 12): the host calls that
@@ -5014,6 +5064,27 @@ void LinuxShellController::OnBrowserWindowCreated(
     bool off_the_record) {
   // Before anything presents it: a History tab's page is for this profile.
   browser_profiles_[window_id] = {profile_id ? profile_id : "", off_the_record};
+  if (auto it = kiosks_.find(window_id); it != kiosks_.end()) {
+    const auto shell = it->second.shell;
+    if (!shell || it->second.phase != Kiosk::Phase::kCreating ||
+        kind != phi_framework::WindowKind::kKiosk || request_token ||
+        !profile_id || it->second.profile != profile_id ||
+        it->second.off_the_record != off_the_record) {
+      return;  // The creator rejects an unpresented shell after this call.
+    }
+    it->second.phase = Kiosk::Phase::kPresenting;
+    instances_host_->MarkWindowRecordsNothingOnClose(window_id);
+    it = kiosks_.find(window_id);
+    if (it != kiosks_.end() && it->second.phase == Kiosk::Phase::kPresenting &&
+        host_->PresentInstance(shell, window_id)) {
+      it = kiosks_.find(window_id);
+      if (it != kiosks_.end() &&
+          it->second.phase == Kiosk::Phase::kPresenting) {
+        it->second.phase = Kiosk::Phase::kPresented;
+      }
+    }
+    return;
+  }
   // A Browser of a Space an agent named may have
   // joined a Phi window.
   const AgentScopeRefresh refresh(agent_spaces_);
@@ -5102,6 +5173,14 @@ void LinuxShellController::OnHostedWindowShow(int64_t window_id,
   if (!handled || window_id == 0) {
     return;
   }
+  if (auto it = kiosks_.find(window_id); it != kiosks_.end()) {
+    // PresentInstance itself can cause Show. Wait for the first tab.
+    *handled = true;
+    if (activate && it->second.phase == Kiosk::Phase::kShown) {
+      host_->ShowShell(it->second.shell, true);
+    }
+    return;
+  }
   if (window_id == peek_move_target_) {
     *handled = true;
     return;
@@ -5157,6 +5236,11 @@ void LinuxShellController::OnHostedWindowShow(int64_t window_id,
 }
 
 void LinuxShellController::OnBrowserWindowClosing(int64_t window_id) {
+  if (auto it = kiosks_.find(window_id); it != kiosks_.end()) {
+    // Rule 70: the framework retires the empty shell. Ignore late
+    // snapshots until OnShellClosed, including during a global quit.
+    it->second.phase = Kiosk::Phase::kGone;
+  }
   off_record_popups_.erase(window_id);
   std::erase_if(load_progress_, [window_id](const auto& entry) {
     return entry.second.window == window_id;
@@ -6905,6 +6989,18 @@ void LinuxShellController::OpenAbout() {
 }
 
 void LinuxShellController::CloseAuxiliaryWindows() {
+  // A main window can also go away without a user close request.
+  std::vector<phi_framework::ShellId> shells;
+  for (const auto& [id, kiosk] : kiosks_) {
+    if (kiosk.shell && !kiosk.closing && kiosk.phase != Kiosk::Phase::kGone) {
+      shells.push_back(kiosk.shell);
+    }
+  }
+  for (const auto shell : shells) {
+    if (KioskOfShell(shell)) {
+      OnShellCloseRequested(shell);
+    }
+  }
   // The fresh sign-in's window would keep the process alive (rule 38): it
   // goes as if the user closed it, which cancels the sign-in.
   SignInWindowClosedByUser();
@@ -6932,6 +7028,12 @@ void LinuxShellController::RequestShellClose(phi_framework::ShellId shell) {
 }
 
 void LinuxShellController::UserClosesWindow(phi_framework::ShellId shell) {
+  // The frame button and shortcut need the same all-window negotiation
+  // as the system close when a Kiosk can veto the last main close.
+  if (!kiosks_.empty() && !AnotherWindowStays(shell)) {
+    OnShellCloseRequested(shell);
+    return;
+  }
   AnnounceWindowClose(shell);
   RequestShellClose(shell);
 }
@@ -8113,6 +8215,13 @@ void LinuxShellController::OnFolderChosen(phi_framework::ShellId shell,
 }
 
 void LinuxShellController::OnShellCloseRequested(phi_framework::ShellId shell) {
+  if (Kiosk* kiosk = KioskOfShell(shell)) {
+    if (!kiosk->closing && kiosk->phase != Kiosk::Phase::kGone) {
+      kiosk->closing = true;
+      host_->RequestCloseShell(shell);
+    }
+    return;
+  }
   if (IsSignInShell(shell)) {
     // The user's close of the fresh sign-in's window means cancel;
     // it is closed by force, no Phi window's close path.
@@ -8144,10 +8253,13 @@ void LinuxShellController::OnShellCloseRequested(phi_framework::ShellId shell) {
   // for Ctrl+Q, its pending write landing first, before the
   // window counts as torn down (Mac flushes ahead of the cascade,
   // SpaceManager.swift:11386).
-  const bool last = std::none_of(
-      windows_.begin(), windows_.end(), [shell](const auto& entry) {
-        return entry.first != shell && !entry.second->closing;
-      });
+  const bool last = !AnotherWindowStays(shell);
+  if (last && !kiosks_.empty()) {
+    // Let beforeunload on a Kiosk veto the whole quit before losing the
+    // last main window (shell rule 40).
+    RequestQuit();
+    return;
+  }
   if (last) {
     FreezeRestoreRecord("the last Phi window closes");
   }
@@ -8162,6 +8274,11 @@ void LinuxShellController::OnShellCloseRequested(phi_framework::ShellId shell) {
 }
 
 void LinuxShellController::OnShellClosed(phi_framework::ShellId shell) {
+  if (shell && std::erase_if(kiosks_, [shell](const auto& entry) {
+        return entry.second.shell == shell;
+      })) {
+    return;
+  }
   if (shell == 0) {
     return;
   }
@@ -8221,6 +8338,10 @@ void LinuxShellController::OnShellClosed(phi_framework::ShellId shell) {
 }
 
 void LinuxShellController::OnShellCloseCancelled(phi_framework::ShellId shell) {
+  if (Kiosk* kiosk = KioskOfShell(shell)) {
+    kiosk->closing = false;
+    return;
+  }
   Window* window = FindWindow(shell);
   if (shell == 0 || !window) {
     return;
@@ -8353,6 +8474,15 @@ void LinuxShellController::GetShellResource(const char* path_utf8,
 void LinuxShellController::OnWindowChanged(
     const phi_framework::WindowSnapshotView& snapshot,
     phi_framework::WindowChangeReason reason) {
+  if (auto it = kiosks_.find(snapshot.window.value); it != kiosks_.end()) {
+    Kiosk& kiosk = it->second;
+    if (kiosk.phase == Kiosk::Phase::kPresented && snapshot.tabs &&
+        snapshot.tab_count && !kiosk.closing) {
+      kiosk.phase = Kiosk::Phase::kShown;
+      host_->ShowShell(kiosk.shell, true);
+    }
+    return;
+  }
   // A page colour cannot change the tab list (phi_framework_api.h,
   // WindowChangeReason::kPageColor: "nothing structural"): only the web
   // header's colour of a presented instance follows it (Mac

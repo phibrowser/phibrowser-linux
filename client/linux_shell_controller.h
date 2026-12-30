@@ -960,6 +960,9 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
                         phi_framework::PhiStringSink* body,
                         bool* found) override;
   phi_framework::ShellId OnBrowserNeedsShell(int64_t window_id) override;
+  phi_framework::ShellId OnKioskNeedsShell(int64_t window_id,
+                                           const char* profile_id,
+                                           bool off_the_record) override;
   void OnShellActivated(phi_framework::ShellId shell) override;
   void OnShellFrame(phi_framework::ShellId shell,
                     uint32_t state,
@@ -2423,6 +2426,18 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // (footer_buttons.avatar); the next number to give.
   std::string avatar_image_;
   int next_avatar_ = 1;
+  // Mac: BrowserWindowControllersManager.swift:534-543. Kiosks own
+  // separate windows, outside the Space, startup and restore models.
+  struct Kiosk {
+    std::string profile;
+    bool off_the_record;
+    phi_framework::ShellId shell = 0;
+    enum class Phase { kCreating, kPresenting, kPresented, kShown, kGone };
+    Phase phase = Phase::kCreating;
+    bool closing = false;
+  };
+  std::map<int64_t, Kiosk> kiosks_;
+  Kiosk* KioskOfShell(phi_framework::ShellId shell);
   // The live windows, by shell id.
   std::map<phi_framework::ShellId, std::unique_ptr<Window>> windows_;
   // Windows whose shell died, already emptied by ForgetWindow. A host call

@@ -609,7 +609,15 @@ TEST_F(LinuxShellControllerTest, OtherKindsAreNeverPresented) {
     // hand: the announcement without an attach is the point.
     controller_.OnBrowserWindowCreated(window, kind);
     // Even if the framework attached it, the kind keeps it hidden.
-    framework_.Create({.window = window + 1, .kind = kind});
+    if (kind == WindowKind::kKiosk) {
+      // A wrong attachment to a normal shell must not be presented.
+      const auto shell = controller_.OnBrowserNeedsShell(window + 1);
+      ASSERT_NE(shell, 0);
+      host_.Attach(window + 1, shell);
+      controller_.OnBrowserWindowCreated(window + 1, kind);
+    } else {
+      framework_.Create({.window = window + 1, .kind = kind});
+    }
     window += 2;
   }
   EXPECT_TRUE(host_.presents.empty());

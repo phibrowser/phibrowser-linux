@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "chrome/browser/phinomenon/phi_framework/phi_framework_api.h"
 #include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
 #include "client/linux_shell_controller.h"
 #include "client/session_restore/restore_record.h"
@@ -156,6 +157,395 @@ class SessionRestoreTest : public testing::Test {
   ShellId first_ = 0;
   ShellId second_ = 0;
 };
+
+// Mac: BrowserWindowControllersManager.swift:510-512,534-543. The
+// Kiosk has its own controller and never occupies a restored Space slot.
+TEST_F(SessionRestoreTest, KioskNeverTakesARestoreSlot) {
+  RestoreTwoWindows();
+  const auto bindings = instances_.bound;
+  const auto shown = host_.shows;
+  const ShellId kiosk = framework_.Create(
+      {.window = 400, .kind = phi_framework::WindowKind::kKiosk});
+  ASSERT_NE(kiosk, 0);
+  EXPECT_NE(kiosk, first_);
+  EXPECT_NE(kiosk, second_);
+  EXPECT_EQ(host_.kinds[kiosk], 4);
+  EXPECT_EQ(instances_.bound, bindings);
+  EXPECT_EQ(instances_.marked, std::vector<int64_t>{400});
+  EXPECT_EQ(host_.shows, shown);
+  EXPECT_EQ(PresentedIn(kiosk), 400);
+  EXPECT_EQ(PresentedIn(first_), 200);
+  EXPECT_EQ(PresentedIn(second_), 100);
+  QuitChord(200);
+  EXPECT_EQ(source_.record.size(), 2u);
+  EXPECT_EQ(BoundSpace(400), "<none>");
+}
+
+// Linux shell rules 12-19 and 70: presentation can re-enter, a veto
+// leaves the same window usable and a later retry can complete.
+TEST_F(SessionRestoreTest, KioskWaitsForItsFirstTabAndSurvivesACancel) {
+  RestoreTwoWindows();
+  bool handled = false;
+  host_.on_present = [&](ShellId, int64_t id) {
+    controller_.OnHostedWindowShow(id, true, &handled);
+  };
+  const ShellId kiosk = framework_.Create(
+      {.window = 400, .kind = phi_framework::WindowKind::kKiosk});
+  ASSERT_NE(kiosk, 0);
+  EXPECT_TRUE(handled);
+  phi_framework::WindowSnapshotView view;
+  view.window = phi_framework::WindowId{400};
+  controller_.OnWindowChanged(view, phi_framework::WindowChangeReason::kTabs);
+  EXPECT_EQ(host_.shows.size(), 2u);
+  phi_framework::TabSnapshotView tab;
+  tab.active = true;
+  view.tabs = &tab;
+  view.tab_count = 1;
+  controller_.OnWindowChanged(view, phi_framework::WindowChangeReason::kTabs);
+  controller_.OnWindowChanged(view, phi_framework::WindowChangeReason::kBulk);
+  EXPECT_EQ(host_.shows.size(), 3u);
+  EXPECT_EQ(host_.shows.back(), kiosk);
+  EXPECT_TRUE(host_.last_activate);
+  controller_.OnShellCloseRequested(kiosk);
+  controller_.OnShellCloseRequested(kiosk);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{kiosk});
+  controller_.OnShellCloseCancelled(kiosk);
+  controller_.OnShellCloseRequested(kiosk);
+  EXPECT_EQ(host_.close_requests, (std::vector<ShellId>{kiosk, kiosk}));
+  host_.KillWindow(400);
+  controller_.OnBrowserWindowClosing(400);
+  host_.Destroy(kiosk);
+  controller_.OnShellClosed(kiosk);
+  host_.RunTasks();
+  EXPECT_EQ(host_.dead_id_calls, 0);
+  EXPECT_EQ(host_.quit_requests, 0);
+  EXPECT_EQ(host_.close_requests.size(), 2u);
+}
+
+// A failed first insertion is followed by Browser closing, even without
+// a user close request. A late close must never target the next window.
+TEST_F(SessionRestoreTest, KioskFailedNavigationClosesOnlyItsOwnShell) {
+  RestoreTwoWindows();
+  const ShellId failed = framework_.Create(
+      {.window = 400, .kind = phi_framework::WindowKind::kKiosk});
+  host_.KillWindow(400);
+  controller_.OnBrowserWindowClosing(400);
+  const ShellId next = framework_.Create(
+      {.window = 401, .kind = phi_framework::WindowKind::kKiosk});
+  ASSERT_NE(failed, next);
+  host_.RunTasks();
+  EXPECT_TRUE(host_.close_requests.empty());
+  host_.Destroy(failed);
+  controller_.OnShellClosed(failed);
+  controller_.OnBrowserWindowClosing(400);
+  host_.RunTasks();
+  EXPECT_TRUE(host_.close_requests.empty());
+  EXPECT_EQ(PresentedIn(next), 401);
+}
+
+// Linux closes the last main window and its auxiliaries together. Use
+// the same all-or-nothing beforeunload negotiation as an explicit quit.
+TEST_F(SessionRestoreTest, KioskDoesNotKeepTheLastMainWindowOpen) {
+  const auto main = Open();
+  framework_.ChromiumBrowser(100);
+  ASSERT_NE(framework_.Create(
+                {.window = 400, .kind = phi_framework::WindowKind::kKiosk}),
+            0);
+  controller_.OnShellCloseRequested(main);
+  EXPECT_EQ(host_.quit_requests, 1);
+  EXPECT_TRUE(host_.close_requests.empty());
+}
+
+// Ctrl+Shift+W and the page-drawn frame must negotiate the same quit
+// as a window-manager close. A non-last main window still closes alone.
+TEST_F(SessionRestoreTest, KioskMainShortcutAndFrameAllowAVeto) {
+  RestoreTwoWindows();
+  ASSERT_NE(framework_.Create(
+                {.window = 400, .kind = phi_framework::WindowKind::kKiosk}),
+            0);
+  Page(second_, R"({"v":1,"type":"window_close"})");
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{second_});
+  EXPECT_EQ(host_.quit_requests, 0);
+  bool handled = false;
+  controller_.OnPageKey(200, 'W', true, true, false, &handled);
+  host_.RunTasks();
+  EXPECT_TRUE(handled);
+  EXPECT_EQ(host_.quit_requests, 1);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{second_});
+  // Stay, then a click on the close button with no intervening key.
+  Page(first_, R"({"v":1,"type":"window_close"})");
+  EXPECT_EQ(host_.quit_requests, 2);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{second_});
+  EXPECT_EQ(PresentedIn(first_), 200);
+}
+
+// Stay does not notify the client for a global quit. A link can route
+// directly from the source page, without a key or shell-page action.
+TEST_F(SessionRestoreTest, KioskAfterStayCanOpenFromALinkWithoutAKey) {
+  const auto main = Open();
+  framework_.ChromiumBrowser(100);
+  const auto first = framework_.Create(
+      {.window = 400, .kind = phi_framework::WindowKind::kKiosk});
+  ASSERT_NE(first, 0);
+  controller_.OnShellCloseRequested(main);
+  ASSERT_TRUE(host_.quit_in_progress);
+  EXPECT_EQ(controller_.OnKioskNeedsShell(401, "Default", false), 0);
+  host_.quit_in_progress = false;
+  const auto next = framework_.Create(
+      {.window = 402, .kind = phi_framework::WindowKind::kKiosk});
+  ASSERT_NE(next, 0);
+  EXPECT_EQ(PresentedIn(next), 402);
+  EXPECT_EQ(PresentedIn(first), 400);
+  EXPECT_EQ(PresentedIn(main), 100);
+}
+
+// A normal close also leaves the shell alive while a prompt is up.
+TEST_F(SessionRestoreTest, KioskCannotOpenWhileLastMainCloses) {
+  const auto main = Open();
+  framework_.ChromiumBrowser(100);
+  controller_.OnShellCloseRequested(main);
+  ASSERT_FALSE(host_.quit_in_progress);
+  EXPECT_EQ(controller_.OnKioskNeedsShell(400, "Default", false), 0);
+  controller_.OnShellCloseCancelled(main);
+  EXPECT_NE(controller_.OnKioskNeedsShell(401, "Default", false), 0);
+}
+
+// A page close button takes the same path as Ctrl+Shift+W. It leaves
+// a live but closing shell until the framework answers.
+TEST_F(SessionRestoreTest, KioskCannotUseAClosingMainAsItsLastSource) {
+  const auto main = Open();
+  framework_.ChromiumBrowser(100);
+  bool handled = false;
+  controller_.OnPageKey(100, 'W', true, true, false, &handled);
+  host_.RunTasks();
+  ASSERT_TRUE(handled);
+  ASSERT_EQ(host_.close_requests, std::vector<ShellId>{main});
+  EXPECT_FALSE(host_.quit_in_progress);
+  EXPECT_EQ(controller_.OnKioskNeedsShell(400, "Default", false), 0);
+  controller_.OnShellCloseCancelled(main);
+  EXPECT_NE(controller_.OnKioskNeedsShell(401, "Default", false), 0);
+}
+
+TEST_F(SessionRestoreTest, KioskCreationRechecksTheLastMainWindow) {
+  const auto main = Open();
+  framework_.ChromiumBrowser(100);
+  host_.on_create = [&] { Page(main, R"({"v":1,"type":"window_close"})"); };
+  EXPECT_EQ(controller_.OnKioskNeedsShell(400, "Default", false), 0);
+  // The pending reservation already participates in quit negotiation.
+  EXPECT_EQ(host_.quit_requests, 1);
+  EXPECT_TRUE(host_.close_requests.empty());
+  ASSERT_EQ(host_.closes.size(), 1u);
+  EXPECT_NE(host_.closes.front(), main);
+  EXPECT_EQ(host_.shows.size(), 1u);
+}
+
+TEST_F(SessionRestoreTest, KioskCanStillOpenWithAnotherMainStaying) {
+  RestoreTwoWindows();
+  controller_.OnShellCloseRequested(second_);
+  ASSERT_EQ(host_.close_requests, std::vector<ShellId>{second_});
+  const auto kiosk = framework_.Create(
+      {.window = 400, .kind = phi_framework::WindowKind::kKiosk});
+  ASSERT_NE(kiosk, 0);
+  EXPECT_EQ(PresentedIn(first_), 200);
+  EXPECT_EQ(PresentedIn(kiosk), 400);
+  EXPECT_EQ(host_.quit_requests, 0);
+}
+
+// The posted close belongs to a page only if the global quit has not
+// taken it over by the time it runs, even during synchronous restore.
+TEST_F(SessionRestoreTest, KioskControlQuitBeginsBeforeThePostedClose) {
+  Open();
+  framework_.ChromiumBrowser(100);
+  host_.KillWindow(100);
+  controller_.OnBrowserWindowClosing(100);
+  host_.quit_in_progress = true;
+  host_.RunTasks();
+  EXPECT_TRUE(host_.close_requests.empty());
+}
+
+TEST_F(SessionRestoreTest, KioskControlAfterStayScriptCloseStillWorks) {
+  const auto main = Open();
+  framework_.ChromiumBrowser(100);
+  QuitChord(100);
+  host_.quit_in_progress = false;
+  host_.KillWindow(100);
+  controller_.OnBrowserWindowClosing(100);
+  host_.RunTasks();
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{main});
+}
+
+TEST_F(SessionRestoreTest, KioskRejectsDeferredQuitBeforeAndDuringCreation) {
+  RestoreTwoWindows();
+  host_.quit_in_progress = true;
+  EXPECT_EQ(controller_.OnKioskNeedsShell(400, "Default", false), 0);
+  host_.quit_in_progress = false;
+  host_.on_create = [&] { host_.quit_in_progress = true; };
+  EXPECT_EQ(controller_.OnKioskNeedsShell(401, "Default", false), 0);
+  EXPECT_EQ(host_.closes.size(), 1u);
+  EXPECT_EQ(host_.shows.size(), 2u);
+}
+
+// A synchronous callback cannot reserve the same Browser twice. A
+// failed reservation must not take the next Browser's place.
+TEST_F(SessionRestoreTest, KioskReservesOnlyItsOwnBrowser) {
+  EXPECT_EQ(controller_.OnKioskNeedsShell(400, "Default", false), 0);
+  RestoreTwoWindows();
+  EXPECT_EQ(controller_.OnKioskNeedsShell(100, "Default", false), 0);
+  host_.create_succeeds = false;
+  EXPECT_EQ(controller_.OnKioskNeedsShell(400, "Default", false), 0);
+  host_.create_succeeds = true;
+  host_.on_create = [&] {
+    EXPECT_EQ(controller_.OnKioskNeedsShell(401, "Default", false), 0);
+  };
+  const auto shell =
+      framework_.Create({.window = 401,
+                         .kind = phi_framework::WindowKind::kKiosk,
+                         .off_the_record = true});
+  ASSERT_NE(shell, 0);
+  EXPECT_EQ(PresentedIn(shell), 401);
+  EXPECT_EQ(host_.last_width, 560);
+  EXPECT_EQ(host_.last_height, 650);
+  EXPECT_EQ(controller_.OnKioskNeedsShell(401, "Default", true), 0);
+  QuitChord(200);
+  EXPECT_EQ(controller_.OnKioskNeedsShell(402, "Default", false), 0);
+}
+
+// The announcement must match the early callback, including the
+// private profile bit. The creator will close the unpresented Browser.
+TEST_F(SessionRestoreTest, KioskRejectsAnUnrelatedAnnouncement) {
+  RestoreTwoWindows();
+  using Kind = phi_framework::WindowKind;
+  for (int64_t id = 400; id < 404; ++id) {
+    const auto shell = controller_.OnKioskNeedsShell(id, "Default", false);
+    ASSERT_NE(shell, 0);
+    host_.Attach(id, shell);
+    controller_.OnBrowserWindowCreated(
+        id, id == 400 ? Kind::kUser : Kind::kKiosk, id == 401 ? 42 : 0,
+        id == 402 ? "Other" : "Default", id == 403);
+    EXPECT_EQ(PresentedIn(shell), 0);
+    EXPECT_TRUE(instances_.marked.empty());
+    EXPECT_TRUE(host_.close_requests.empty());
+    host_.KillWindow(id);
+    controller_.OnBrowserWindowClosing(id);
+    host_.Destroy(shell);
+    controller_.OnShellClosed(shell);
+    host_.RunTasks();
+  }
+  EXPECT_TRUE(host_.close_requests.empty());
+  EXPECT_EQ(host_.dead_id_calls, 0);
+  EXPECT_EQ(host_.shows.size(), 2u);
+  EXPECT_EQ(PresentedIn(first_), 200);
+}
+
+TEST_F(SessionRestoreTest, KioskFailedPresentationAndLateTabStayHidden) {
+  RestoreTwoWindows();
+  for (int64_t id : {400, 401}) {
+    host_.present_succeeds = id == 401;
+    const auto shell = framework_.Create(
+        {.window = id, .kind = phi_framework::WindowKind::kKiosk});
+    ASSERT_NE(shell, 0);
+    host_.KillWindow(id);
+    controller_.OnBrowserWindowClosing(id);
+    phi_framework::TabSnapshotView tab;
+    tab.active = true;
+    phi_framework::WindowSnapshotView view;
+    view.window = phi_framework::WindowId{id};
+    view.tabs = &tab;
+    view.tab_count = 1;
+    controller_.OnWindowChanged(view, phi_framework::WindowChangeReason::kTabs);
+    EXPECT_EQ(host_.shows.size(), 2u);
+    host_.RunTasks();
+    EXPECT_TRUE(host_.close_requests.empty());
+    host_.Destroy(shell);
+    controller_.OnShellClosed(shell);
+  }
+  EXPECT_TRUE(host_.close_requests.empty());
+}
+
+// Rule 40: closing the last main window asks to quit once. A Browser
+// can disappear a task turn before the framework retires the shells.
+TEST_F(SessionRestoreTest, KioskQuitOwnsBothCloseOrders) {
+  const auto main = Open();
+  framework_.ChromiumBrowser(100);
+  const auto early = framework_.Create(
+      {.window = 400, .kind = phi_framework::WindowKind::kKiosk});
+  const auto late = framework_.Create(
+      {.window = 401, .kind = phi_framework::WindowKind::kKiosk});
+  SCOPED_TRACE(testing::Message()
+               << "main=" << main << " early=" << early << " late=" << late);
+  controller_.OnShellCloseRequested(main);
+  ASSERT_EQ(host_.quit_requests, 1);
+  for (int64_t id : {400, 401, 100}) {
+    host_.KillWindow(id);
+    controller_.OnBrowserWindowClosing(id);
+    if (id == 400) {
+      host_.Destroy(early);
+      controller_.OnShellClosed(early);
+    }
+    host_.RunTasks();
+    EXPECT_EQ(host_.close_requests, std::vector<ShellId>{})
+        << "after Browser " << id;
+  }
+  host_.Destroy(main);
+  controller_.OnShellClosed(main);
+  host_.Destroy(late);
+  controller_.OnShellClosed(late);
+  host_.RunTasks();
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{});
+  EXPECT_EQ(host_.dead_id_calls, 0);
+  EXPECT_EQ(host_.quit_requests, 1);
+}
+
+TEST_F(SessionRestoreTest, KioskQuitMainBrowserGoesFirst) {
+  const auto main = Open();
+  framework_.ChromiumBrowser(100);
+  const auto kiosk = framework_.Create(
+      {.window = 400, .kind = phi_framework::WindowKind::kKiosk});
+  SCOPED_TRACE(testing::Message() << "main=" << main << " kiosk=" << kiosk);
+  controller_.OnShellCloseRequested(main);
+  ASSERT_EQ(host_.quit_requests, 1);
+  host_.KillWindow(100);
+  controller_.OnBrowserWindowClosing(100);
+  host_.RunTasks();
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{});
+  host_.KillWindow(400);
+  controller_.OnBrowserWindowClosing(400);
+  host_.RunTasks();
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{});
+}
+
+TEST_F(SessionRestoreTest, KioskControlExplicitQuitWithoutKiosk) {
+  const auto main = Open();
+  framework_.ChromiumBrowser(100);
+  SCOPED_TRACE(testing::Message() << "main=" << main);
+  QuitChord(100);
+  ASSERT_EQ(host_.quit_requests, 1);
+  host_.KillWindow(100);
+  controller_.OnBrowserWindowClosing(100);
+  host_.RunTasks();
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{});
+}
+
+// A veto of a global quit has no shell-level cancellation callback.
+// The next user close of a Kiosk must still work without a key first.
+TEST_F(SessionRestoreTest, KioskAfterStayCanCloseSeparately) {
+  const auto main = Open();
+  framework_.ChromiumBrowser(100);
+  const auto kiosk = framework_.Create(
+      {.window = 400, .kind = phi_framework::WindowKind::kKiosk});
+  controller_.OnShellCloseRequested(main);
+  host_.RunTasks();
+  controller_.OnShellCloseRequested(kiosk);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{kiosk});
+  controller_.OnShellCloseCancelled(kiosk);
+  controller_.OnShellCloseRequested(kiosk);
+  host_.KillWindow(400);
+  controller_.OnBrowserWindowClosing(400);
+  host_.RunTasks();
+  EXPECT_EQ(host_.close_requests, (std::vector<ShellId>{kiosk, kiosk}));
+  EXPECT_EQ(PresentedIn(main), 100);
+  EXPECT_EQ(host_.quit_requests, 1);
+}
 
 TEST_F(SessionRestoreTest, TheStartupWindowOpensOnTheLandingEntrysSpace) {
   // The startup window is the landing entry's
