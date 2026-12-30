@@ -477,6 +477,7 @@ struct ClientDelegate::Account final
           preferences->Setting(kKeepPinnedTabsLoaded));
       // Where the New Tab row is and where a user's new tab goes.
       owner->shell_->SetNewTabsAtTop(preferences->Setting(kNewTabsAtTop));
+      owner->shell_->SetSpaceStripAtBottom(SpaceStripAtBottom());
       // The layout mode: every Phi window follows at once.
       owner->shell_->SetLayoutMode(ReadLayoutMode(*preferences));
       // "Always Show URL Path": the Balanced bar's text.
@@ -607,6 +608,17 @@ struct ClientDelegate::Account final
   }
   void SetNewTabsAtTop(bool at_top) override {
     preferences->SetSetting(kNewTabsAtTop, at_top);
+    SettingsChanged();
+  }
+  bool SpaceStripAtBottom() const override {
+    return preferences->StringSetting(kSidebarSpaceStripPosition) == "bottom";
+  }
+  void SetSpaceStripAtBottom(bool at_bottom) override {
+    const char* position = at_bottom ? "bottom" : "top";
+    if (preferences->StringSetting(kSidebarSpaceStripPosition) == position) {
+      return;
+    }
+    preferences->SetStringSetting(kSidebarSpaceStripPosition, position);
     SettingsChanged();
   }
   // "Layout mode": stored at once; SettingsChanged hands it to

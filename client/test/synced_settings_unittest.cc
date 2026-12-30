@@ -154,6 +154,22 @@ TEST_F(SyncedSettingsTest, ALaterDeliveryWritesOnlyWhatMoved) {
   EXPECT_EQ(applied_, 1);
 }
 
+// Mac: PhiPreferences.swift:373-377. The placement is local to this machine,
+// independent of the synced new tab position.
+TEST(SyncedWritesTest, TheSpaceStripPositionDoesNotRequestASync) {
+  int writes = 0;
+  auto watched = WatchSyncedWrites(std::make_unique<FakePreferences>(),
+                                   [&writes] { ++writes; });
+  watched->SetStringSetting(kSidebarSpaceStripPosition, "bottom");
+  EXPECT_EQ(watched->StringSetting(kSidebarSpaceStripPosition), "bottom");
+  EXPECT_EQ(writes, 0);
+  watched->SetSetting(kNewTabsAtTop, true);
+  EXPECT_EQ(writes, 1);
+  watched->SetStringSetting(kSidebarSpaceStripPosition, "top");
+  EXPECT_EQ(watched->StringSetting(kSidebarSpaceStripPosition), "top");
+  EXPECT_EQ(writes, 1);
+}
+
 // The write hook: a write of a synced key that changes the file asks,
 // a write that changes nothing and a write of another key do not (MAC
 // DataCoreSettings.swift:128-139 watches the places).

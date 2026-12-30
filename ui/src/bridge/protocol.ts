@@ -453,6 +453,13 @@ export interface AgentNotificationsState {
 export type LayoutMode = 'performance' | 'balanced';
 export const LAYOUT_MODES: readonly LayoutMode[] = ['performance', 'balanced'];
 
+// Mac: SidebarSpacePagination.swift:9-12.
+export type SpaceStripPosition = 'top' | 'bottom';
+
+export function isSpaceStripPosition(value: unknown): value is SpaceStripPosition {
+  return value === 'top' || value === 'bottom';
+}
+
 /**
  * The client's state, one optional member per slice. A `state` message
  * carries the slices that changed, each one whole; the page keeps the latest
@@ -476,6 +483,8 @@ export interface ShellState {
    * true, after them when false or not sent yet.
    */
   readonly new_tabs_at_top?: boolean;
+  /** The sidebar Space switcher defaults to the top until the client sends its position. */
+  readonly sidebar_space_strip_position?: SpaceStripPosition;
   /**
    * The layout mode (README "Slice layout_mode"): Balanced draws the web
    * header; Performance, or not sent yet, draws none.
@@ -2174,6 +2183,11 @@ function parseState(value: unknown): ShellState | null {
     const atTop = value['new_tabs_at_top'];
     if (typeof atTop !== 'boolean') return null;
     state = { ...state, new_tabs_at_top: atTop };
+  }
+  if ('sidebar_space_strip_position' in value) {
+    const position = value['sidebar_space_strip_position'];
+    if (!isSpaceStripPosition(position)) return null;
+    state = { ...state, sidebar_space_strip_position: position };
   }
   if ('layout_mode' in value) {
     const mode = LAYOUT_MODES.find((known) => known === value['layout_mode']);

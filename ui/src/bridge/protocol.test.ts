@@ -406,6 +406,28 @@ describe('client -> page fixtures', () => {
     }
   });
 
+  // Mac: SidebarSpacePagination.swift:9-12. Shell state is incremental:
+  // switching back to the top must replace a previous bottom value.
+  it('reads both Space strip positions independently of new tab placement', () => {
+    const read = (state: unknown) =>
+      parseClientMessage(JSON.stringify({ v: 1, type: 'state', state }));
+    expect(read({ new_tabs_at_top: true })).toEqual({
+      type: 'state',
+      state: { new_tabs_at_top: true },
+    });
+    for (const position of ['bottom', 'top']) {
+      const state = { sidebar_space_strip_position: position, new_tabs_at_top: false };
+      expect(read(state)).toEqual({ type: 'state', state });
+      expect(read({ sidebar_space_strip_position: position })).toEqual({
+        type: 'state',
+        state: { sidebar_space_strip_position: position },
+      });
+    }
+    for (const invalid of ['left', 'Top', '', null, false, 1, {}]) {
+      expect(read({ sidebar_space_strip_position: invalid, new_tabs_at_top: true })).toBeNull();
+    }
+  });
+
   // Settings Advanced: "Open new tabs", a bool.
   it('reads the new_tabs_at_top slice and drops one that is not a bool', () => {
     expect(parseClientMessage(CLIENT_TO_PAGE.get('state-new-tabs-at-top')!)).toEqual({

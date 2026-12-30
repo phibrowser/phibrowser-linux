@@ -93,6 +93,7 @@ TEST(PhiClientMainTest, ExportsWireTheDelegateToTheShell) {
           R"("feedback":true,"account":"guest","avatar":0},)"
           // The start tells the pages Mac's defaults.
           R"("tab_indicators":{"open":false,"unloaded":true},)"
+          R"("sidebar_space_strip_position":"top",)"
           // And where the New Tab row is.
           R"("new_tabs_at_top":false,"layout_mode":"balanced"}})",
       host.posts[0].json));

@@ -9,6 +9,7 @@ import type {
   ProfileSettings,
   SettingsHost,
   SettingsState,
+  SpaceStripPosition,
 } from './host';
 import { LayoutPicture } from '../shared/LayoutPicture';
 import { ProfileSettingsCard } from './ProfileSettingsCard';
@@ -68,6 +69,42 @@ function NewTabPositionPicture({ atTop }: { readonly atTop: boolean }) {
     </svg>
   );
 }
+
+// Mac: GeneralSettingView.swift:591-607. Sketch the switcher above the
+// tab list or just above the footer, leaving the toolbar in place.
+function SpaceSwitcherPicture({ position }: { readonly position: SpaceStripPosition }) {
+  const top = position === 'top';
+  return (
+    <svg className="card-picture" viewBox="0 0 120 72" aria-hidden="true">
+      <rect x="1" y="1" width="118" height="70" rx="6" className="picture-frame" />
+      <rect x="1" y="1" width="38" height="70" rx="6" className="picture-sidebar" />
+      <rect x="6" y="6" width="28" height="4" rx="2" className="picture-bar" />
+      <g fill="var(--accent)" transform={top ? 'translate(0 18)' : 'translate(0 53)'}>
+        <circle cx="10" r="3" />
+        <rect x="16" y="-4" width="8" height="8" rx="2" />
+        <circle cx="30" r="3" />
+      </g>
+      {[0, 1, 2].map((i) => (
+        <rect
+          key={i}
+          x="6"
+          y={(top ? 26 : 16) + 8 * i}
+          width="28"
+          height="4"
+          rx="2"
+          className="picture-bar"
+        />
+      ))}
+      <circle cx="9" cy="64" r="3" className="picture-tile" />
+      <circle cx="18" cy="64" r="3" className="picture-tile" />
+    </svg>
+  );
+}
+
+const SPACE_SWITCHER_CARDS = [
+  { position: 'top', label: t('settings.general.spaceSwitcherPosition.top') },
+  { position: 'bottom', label: t('settings.general.spaceSwitcherPosition.bottom') },
+] as const;
 
 const NEW_TAB_POSITION_CARDS: readonly { readonly atTop: boolean; readonly label: string }[] = [
   { atTop: true, label: t('settings.general.newTabPosition.topOption') },
@@ -169,6 +206,7 @@ export function GeneralPane({
   const appearanceTitle = t('settings.general.appearance.title');
   const layoutTitle = t('settings.general.layoutMode.title');
   const positionTitle = t('settings.general.newTabPosition.title');
+  const switcherTitle = t('settings.general.spaceSwitcherPosition.title');
   // The Theme section (Mac GeneralSettingView.swift:80-99): the default
   // Space's colour; with more than one stored Space it is locked (the Spaces
   // pane edits each).
@@ -282,6 +320,40 @@ export function GeneralPane({
                 }}
               >
                 <NewTabPositionPicture atTop={atTop} />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        {/* Mac GeneralSettingView.swift:553-568. Both layouts offer this choice. */}
+        <div className="row row-top">
+          <span className="row-title">{switcherTitle}</span>
+          <div className="cards" role="radiogroup" aria-label={switcherTitle}>
+            {SPACE_SWITCHER_CARDS.map(({ position, label }) => (
+              <button
+                key={position}
+                type="button"
+                role="radio"
+                aria-checked={state.sidebarSpaceStripPosition === position}
+                tabIndex={state.sidebarSpaceStripPosition === position ? 0 : -1}
+                className="picture-card"
+                onClick={() => {
+                  host.setSidebarSpaceStripPosition(position);
+                }}
+                onKeyDown={(event) => {
+                  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key))
+                    return;
+                  event.preventDefault();
+                  // With two choices both directions wrap to the other card.
+                  const card = event.currentTarget;
+                  const other = card.nextElementSibling ?? card.previousElementSibling;
+                  if (other instanceof HTMLButtonElement) {
+                    other.focus();
+                    other.click();
+                  }
+                }}
+              >
+                <SpaceSwitcherPicture position={position} />
                 <span>{label}</span>
               </button>
             ))}

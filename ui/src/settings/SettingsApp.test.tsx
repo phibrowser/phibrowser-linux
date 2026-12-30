@@ -293,6 +293,76 @@ describe('the General pane: Open new tabs', () => {
   });
 });
 
+// Mac: GeneralSettingView.swift:553-568,591-607. These cards are
+// independent of tab placement and available before making a second Space.
+describe.each(['performance', 'balanced'] as const)('Space switcher in %s', (layoutMode) => {
+  const group = () => screen.getByRole('radiogroup', { name: 'Sidebar Space switcher position' });
+  const checked = () => within(group()).getByRole('radio', { checked: true });
+
+  it('shows two illustrated choices after Open new tabs, with Top selected by default', () => {
+    const host = general({
+      layoutMode,
+      defaultSpace: 'default-space',
+      spaces: [
+        {
+          id: 'default-space',
+          name: 'Home',
+          icon: 'phi:phi-icon-mail',
+          theme: 'pure',
+          profileId: 'Default',
+          deletable: false,
+          profileLocked: false,
+        },
+      ],
+    });
+    const tabs = screen.getByRole('radiogroup', { name: 'Open new tabs' });
+    expect(tabs.compareDocumentPosition(group()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const cards = within(group()).getAllByRole('radio');
+    expect(cards.map((card) => card.textContent)).toEqual(['Top', 'Bottom']);
+    expect(cards.map((card) => card.querySelector('svg')?.getAttribute('aria-hidden'))).toEqual([
+      'true',
+      'true',
+    ]);
+    expect(cards[0]?.querySelector('svg')?.innerHTML).not.toBe(
+      cards[1]?.querySelector('svg')?.innerHTML,
+    );
+    expect(checked().textContent).toBe('Top');
+    fireEvent.click(within(group()).getByRole('radio', { name: 'Bottom' }));
+    expect(host.calls).toEqual(['setSidebarSpaceStripPosition:bottom']);
+    act(() => {
+      host.set({ sidebarSpaceStripPosition: 'bottom' });
+    });
+    act(() => {
+      host.set({ layoutMode: layoutMode === 'balanced' ? 'performance' : 'balanced' });
+    });
+    expect(checked().textContent).toBe('Bottom');
+  });
+
+  it('requests a keyboard or pointer choice and waits for the client to select it', () => {
+    const host = general({ layoutMode, newTabsAtTop: true, sidebarSpaceStripPosition: 'bottom' });
+    const top = within(group()).getByRole('radio', { name: 'Top' });
+    const bottom = checked();
+    expect(bottom.textContent).toBe('Bottom');
+    bottom.focus();
+    fireEvent.keyDown(bottom, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(top);
+    expect(host.calls).toEqual(['setSidebarSpaceStripPosition:top']);
+    expect(checked()).toBe(bottom);
+    act(() => {
+      host.set({ sidebarSpaceStripPosition: 'top' });
+    });
+    expect(checked()).toBe(top);
+    fireEvent.click(bottom);
+    expect(host.calls).toEqual([
+      'setSidebarSpaceStripPosition:top',
+      'setSidebarSpaceStripPosition:bottom',
+    ]);
+    expect(screen.getByRole('radio', { name: 'At the top' }).getAttribute('aria-checked')).toBe(
+      'true',
+    );
+  });
+});
+
 describe('the General pane: Search Engine (Mac ProfileDetailSettingsView.swift:104-130)', () => {
   it('shows a spinner until the client has said', () => {
     general({ engines: null });

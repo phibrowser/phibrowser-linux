@@ -37,7 +37,10 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal('ResizeObserver', FakeResizeObserver);
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-    // jsdom has no layout: everything else is empty.
+    // The strip keeps its full width while the sidebar slides away.
+    if (this.classList.contains('bottom-space-strip')) return new DOMRect(0, 700, drawnWidth, 32);
+    if (this.classList.contains('bottom-space-viewport'))
+      return new DOMRect(10, 700, drawnWidth - 20, 32);
     if (!this.classList.contains('sidebar')) return new DOMRect();
     // The revealed sidebar stands 5 inside the window's edges, the docked one on them.
     return this.closest('[data-sidebar-revealed]')
@@ -53,6 +56,21 @@ afterEach(() => {
 });
 
 const HIDDEN = { layout_mode: 'performance', sidebar: { width: 260, hidden: true } };
+const SPACES = {
+  current: 'a',
+  items: [
+    {
+      id: 'a',
+      name: 'A',
+      color: '',
+      icon: '',
+      theme: '',
+      profile: '',
+      profile_id: 'Default',
+    },
+  ],
+  profiles: [{ id: 'Default', name: 'Person 1' }],
+};
 
 function setup(first: Record<string, unknown> = HIDDEN) {
   const bridge = new FakeBridge();
@@ -74,6 +92,11 @@ function setup(first: Record<string, unknown> = HIDDEN) {
     emit,
     pass,
     unmount: view.unmount,
+    openForm: () => {
+      act(() => {
+        bridge.emit({ type: 'open_create_form' });
+      });
+    },
     zone: (zone: PointerZone) => {
       act(() => {
         bridge.emit({ type: 'pointer_zone', zone });
@@ -105,6 +128,137 @@ function revealed(first?: Record<string, unknown>) {
 
 describe.each(['performance', 'balanced'])('the hidden sidebar at the left edge (%s)', (mode) => {
   const first = { ...HIDDEN, layout_mode: mode };
+
+  // Mac: SidebarSpacesStripFooter.swift:496-509. The docked and floating
+  // views in this window share a scroll position, other windows do not.
+  it('keeps this window scrolled across hiding, revealing and docking', () => {
+    const spaces = {
+      ...SPACES,
+      items: Array.from('abcdefghijklmnopqrstuv', (id) => ({ ...SPACES.items[0], id, name: id })),
+    };
+    const initial = {
+      layout_mode: mode,
+      spaces,
+      sidebar: { width: 260 },
+      sidebar_space_strip_position: 'bottom',
+    };
+    const s = setup(initial);
+    const slot = () => s.aside().querySelector<HTMLElement>('[data-space-id="b"]')!;
+    expect(slot().style.left).toBe('14px');
+    fireEvent.wheel(s.aside().querySelector('.bottom-space-viewport')!, { deltaY: 12 });
+    expect(slot().style.left).toBe('2px');
+    s.emit(first);
+    s.pass(1000);
+    s.zone('left_edge');
+    s.pass(150);
+    expect(s.shown()).toBe(true);
+    expect(slot().style.left).toBe('2px');
+    s.emit({ sidebar: { width: 260 } });
+    expect(s.shown()).toBe(false);
+    expect(slot().style.left).toBe('2px');
+    const second = setup(initial);
+    const slots = document.querySelectorAll<HTMLElement>('.bottom-space-strip [data-space-id="b"]');
+    expect([...slots].map((item) => item.style.left)).toEqual(['2px', '14px']);
+    second.unmount();
+  });
+
+  it('applies the new position on reveal and still anchors downloads to the footer', () => {
+    const spaces = { ...SPACES, items: [...SPACES.items, { ...SPACES.items[0], id: 'b' }] };
+    const s = setup({ ...first, spaces });
+    s.emit({ sidebar_space_strip_position: 'bottom' });
+    s.zone('left_edge');
+    s.pass(150);
+    expect(s.shown()).toBe(true);
+    expect(s.aside().querySelector('.row.spaces')).toBeNull();
+    expect(s.aside().querySelector('.bottom-space-strip')).not.toBeNull();
+    act(() => {
+      s.bridge.emit({ type: 'open_downloads' });
+    });
+    expect(s.bridge.sent.filter((m) => m.type === 'downloads')).toMatchObject([{ footer: true }]);
+  });
+
+  // Mac: FloatingSidebarViewController.swift:980-1066. When both panels
+  // are closed Linux temporarily reveals the same form at the window edge.
+  it('uses a full temporary sheet from one Space and restores the hidden panel', () => {
+    const s = setup({ ...first, spaces: SPACES, sidebar_space_strip_position: 'bottom' });
+    s.openForm();
+    expect(s.shown()).toBe(true);
+    expect(s.aside().querySelector('.row.spaces')).toBeNull();
+    expect(s.aside().querySelector('.bottom-space-strip')).toBeNull();
+    expect(s.aside().querySelector<HTMLElement>('.create-space-overlay')?.style.top).toBe('0px');
+    const name = screen.getByRole('textbox', { name: 'Space name' });
+    expect(document.activeElement).toBe(name);
+    fireEvent.change(name, { target: { value: 'Project' } });
+    s.zone('left_edge');
+    fireEvent.pointerLeave(s.aside());
+    s.pass(5000);
+    expect(s.shown()).toBe(true);
+    fireEvent.keyDown(name, { key: 'Escape' });
+    expect(s.shown()).toBe(false);
+    s.zone('elsewhere');
+    s.openForm();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(s.shown()).toBe(false);
+    s.openForm();
+    fireEvent.click(screen.getByRole('button', { name: 'Create Space' }));
+    act(() => {
+      s.bridge.emit({ type: 'space_create_result', ok: false });
+    });
+    expect(s.shown()).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Create Space' }));
+    act(() => {
+      s.bridge.emit({ type: 'space_create_result', ok: true });
+    });
+    expect(s.shown()).toBe(false);
+    expect(s.covers()).toEqual([275, 0, 275, 0, 275, 0]);
+    expect(s.bridge.sent.some((m) => m.type === 'toggle_sidebar')).toBe(false);
+  });
+
+  it('keeps an existing floating sidebar and applies a pending placement after cancel', () => {
+    const spaces = { ...SPACES, items: [...SPACES.items, { ...SPACES.items[0], id: 'b' }] };
+    const s = revealed({ ...first, spaces, sidebar_space_strip_position: 'bottom' });
+    s.openForm();
+    s.emit({ sidebar_space_strip_position: 'top' });
+    expect(s.aside().querySelector('.row.spaces')).toBeNull();
+    expect(s.aside().querySelector('.bottom-space-strip')?.hasAttribute('inert')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    s.pass(1000);
+    expect(s.shown()).toBe(true);
+    expect(s.aside().querySelector('.row.spaces')).not.toBeNull();
+    expect(s.covers()).toEqual([275]);
+  });
+
+  it('reveals the New Space form without a visit to the edge and hides it on Escape', () => {
+    const s = setup({ ...first, spaces: SPACES });
+    s.openForm();
+    expect(s.shown()).toBe(true);
+    expect(s.aside().hasAttribute('inert')).toBe(false);
+    const name = screen.getByRole('textbox', { name: 'Space name' });
+    expect(document.activeElement).toBe(name);
+    s.pass(5000);
+    expect(s.shown()).toBe(true);
+    fireEvent.keyDown(name, { key: 'Escape' });
+    expect(s.shown()).toBe(false);
+    expect(s.covers()).toEqual([275, 0]);
+    expect(s.bridge.sent.some((m) => m.type === 'toggle_sidebar')).toBe(false);
+  });
+
+  it('keeps the temporary cover through a refusal and releases it when creation succeeds', () => {
+    const s = setup({ ...first, spaces: SPACES });
+    s.openForm();
+    fireEvent.click(screen.getByRole('button', { name: 'Create Space' }));
+    act(() => {
+      s.bridge.emit({ type: 'space_create_result', ok: false });
+    });
+    expect(s.shown()).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Create Space' }));
+    act(() => {
+      s.bridge.emit({ type: 'space_create_result', ok: true });
+    });
+    expect(s.shown()).toBe(false);
+    expect(s.covers()).toEqual([275, 0]);
+    expect(s.bridge.sent.some((m) => m.type === 'toggle_sidebar')).toBe(false);
+  });
 
   it('shows, usable, and takes its panel and shadow of the web content, at once (no slide)', () => {
     const s = setup(first);
@@ -151,6 +305,51 @@ describe('a drag of the edge', () => {
 });
 
 describe('the cover', () => {
+  it('does not turn a temporary form into an edge reveal while the form is open', () => {
+    const s = setup({ ...HIDDEN, spaces: SPACES });
+    s.openForm();
+    s.zone('left_edge');
+    s.pass(1000);
+    fireEvent.pointerEnter(s.aside());
+    s.zone('elsewhere');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(s.shown()).toBe(false);
+    expect(s.covers()).toEqual([275, 0]);
+    s.zone('left_edge');
+    s.pass(150);
+    expect(s.shown()).toBe(true);
+  });
+
+  it('drops the temporary cover when a different Space replaces the form', () => {
+    const s = setup({ ...HIDDEN, spaces: SPACES });
+    s.openForm();
+    s.emit({ spaces: { ...SPACES, current: 'b', items: [{ ...SPACES.items[0], id: 'b' }] } });
+    expect(s.shown()).toBe(false);
+    expect(s.covers()).toEqual([275, 0]);
+  });
+
+  it('uses a docked sidebar in place', () => {
+    const s = setup({ spaces: SPACES, sidebar: { width: 260 } });
+    s.openForm();
+    expect(screen.getByRole('textbox', { name: 'Space name' })).toBe(document.activeElement);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(s.covers()).toEqual([]);
+  });
+
+  it('does not cover fullscreen content', () => {
+    const s = setup({ ...HIDDEN, spaces: SPACES, content_fullscreen: { active: true } });
+    s.openForm();
+    expect(s.shown()).toBe(false);
+    expect(s.covers()).toEqual([]);
+  });
+
+  it('ignores a request to create a Space in an incognito window', () => {
+    const s = setup({ ...HIDDEN, window: { mode: 'incognito' } });
+    s.openForm();
+    expect(s.covers()).toEqual([]);
+    expect(document.querySelector('.create-space-overlay')).toBeNull();
+  });
+
   it('follows the width while the edge is dragged, each width once', () => {
     const s = revealed();
     drawnWidth = 317;
@@ -279,31 +478,25 @@ describe('the revealed sidebar stays', () => {
   });
 
   it('while the New Space form is open', () => {
-    const s = revealed({
-      ...HIDDEN,
-      spaces: {
-        current: 'a',
-        items: [
-          {
-            id: 'a',
-            name: 'A',
-            color: '',
-            icon: '',
-            theme: '',
-            profile: '',
-            profile_id: 'Default',
-          },
-        ],
-        profiles: [{ id: 'Default', name: 'Person 1' }],
-      },
-    });
-    act(() => {
-      s.bridge.emit({ type: 'open_create_form' });
-    });
+    const s = revealed({ ...HIDDEN, spaces: SPACES });
+    s.openForm();
     expect(document.querySelector('.create-space-overlay')).not.toBeNull();
     fireEvent.pointerLeave(s.aside());
     s.pass(5000);
     expect(s.shown()).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    s.pass(120);
+    expect(s.shown()).toBe(false);
+    expect(s.covers()).toEqual([275, 0]);
+  });
+
+  it('still follows the pointer after closing a form in an already revealed sidebar', () => {
+    const s = revealed({ ...HIDDEN, spaces: SPACES });
+    s.openForm();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    s.pass(1000);
+    expect(s.shown()).toBe(true);
+    expect(s.covers()).toEqual([275]);
   });
 });
 

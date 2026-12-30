@@ -216,6 +216,9 @@ class SettingsActions : public SyncPaneActions {
   // shell controller; every open settings window is sent the new state.
   virtual bool NewTabsAtTop() const = 0;
   virtual void SetNewTabsAtTop(bool at_top) = 0;
+  // The sidebar Space switcher follows the local choice in every window.
+  virtual bool SpaceStripAtBottom() const = 0;
+  virtual void SetSpaceStripAtBottom(bool at_bottom) = 0;
   // "Layout mode" (Mac PhiPreferences layoutMode, GeneralSettingView.swift:
   // 162-173). The client stores it and tells the shell
   // controller, which changes every Phi window at once; every open settings
@@ -447,6 +450,7 @@ class SettingsWindow {
     kGroupTabsFromLinks,
     kRestoreLastSession,
     kNewTabsAtTop,
+    kSpaceStripPosition,
     kLayoutMode,
     kAlwaysShowUrlPath,
     kOpenTabIndicators,

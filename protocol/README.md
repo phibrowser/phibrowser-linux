@@ -179,6 +179,20 @@ Balanced layout: page -> client `site_menu {x, y, width, height}` (the Balanced 
 
 `new_tabs_at_top` is a bool: the General pane's "Open new tabs" (key `newTabsAtTop`, Mac `PhiPreferences.swift:140`, default false, "At the bottom", `:185-186`). The client puts it in the full state once it knows the value (at start) and sends it alone to every Phi window when it changes; a page that has not got it draws Mac's default. `true`: the "New Tab" row is above the tab rows and sticks to the top edge of the tab area while the list scrolls under it; `false`: it is after the last tab row and sticks to the bottom of the tab area only while the list is longer than the area (Mac `TabSectionController.swift:286,346`, `States/TabOrder/README.md:268-276`). A change moves only the row, no tab. Where a new tab the user opens lands is the client's (`PlaceNewTabBefore`).
 
+### Slice `sidebar_space_strip_position`
+
+The position of the sidebar Space switcher is `"top"` or `"bottom"` (Mac
+`SidebarSpacePagination.swift:9-12`). It is local to this machine. The
+client reads `sidebarSpaceStripPosition` from `PhiPreferences.json` and
+treats a missing or unknown value as `"top"` without rewriting the file
+(Mac `PhiPreferences.swift:373-377`). This choice is independent of
+`new_tabs_at_top` and `layout_mode`.
+
+The full shell state carries the position once known. Until then a page
+defaults to the top. Each change sends this slice alone to every window,
+including an explicit `"top"` when moving back. An update without this
+slice leaves the current position alone.
+
 ### Slice `layout_mode`
 
 `layout_mode` is a string, `"performance"` or `"balanced"`: the General pane's "Layout mode" (key `layoutMode` in `PhiPreferences.json`, Mac `PhiPreferences.swift:30-33`, `:381-407`; Windows keeps the same key, `phi_app_model.cc:78`, `:399`). The client puts it in the full state once it knows the value (at start) and sends it alone to every Phi window when it changes; a page that has not got it draws Performance. In `"balanced"` the page draws an empty web header, 40 high (Mac `WebContentConstant.headerHeight`, `WebContentViewController.swift:89`), above the content area from the sidebar's right edge to the window's right edge, at the window's top edge; the content area starts below it and the page's own `content_rect` says so. While `content_fullscreen` is active the header is not drawn, like the sidebar. `"performance"`: the page as before (no header).
@@ -345,6 +359,9 @@ The settings window (shell kind settings, shell ABI 16, rule 38) shows `chrome:/
 
 `new_tabs_at_top` (`true`, left out while false: "Open new tabs" is "At the top", key `newTabsAtTop`, Mac default false).
 
+`sidebar_space_strip_position` (`"bottom"` or `"top"`, omitted at the default
+`"top"` in this complete settings snapshot).
+
 `layout_mode` (`"balanced"`, left out while Performance: the "Layout mode" card checked, key `layoutMode`).
 
 `always_show_url_path` (`true`, left out while false: "Always Show URL Path", key `alwaysShowURLPath`; in the settings window's state too: the Advanced pane's "Always show full URL").
@@ -385,6 +402,9 @@ Sync ("Use your account's data", Mac's data-core branch `DataCoreSyncSetup.swift
 - `set_double_click_close` with `text` `on` or `off`: stored at once; the shell controller takes the value in the same step and every open settings window is sent the state; anything else is dropped.
 - `set_group_tabs_from_links` with `text` `on` or `off`: stored at once; the shell controller takes the value in the same step (the next link the user opens in a new tab is grouped with its opener) and every open settings window is sent the state; anything else is dropped.
 - `set_new_tabs_at_top` with `text` `on` ("At the top") or `off` ("At the bottom"): stored at once; the shell controller takes the value in the same step and tells every Phi window's page (slice `new_tabs_at_top`), and every open settings window is sent the state; anything else is dropped.
+- `set_sidebar_space_strip_position` accepts only `"top"` or `"bottom"` in
+  `text`. A change is saved locally and updates the shell and settings
+  windows. Repeating the stored choice sends no update.
 - `set_layout_mode` with `text` `performance` or `balanced`: stored at once; the shell controller takes the mode in the same step and tells every Phi window's page (slice `layout_mode`), and every open settings window is sent the state; anything else (`comfortable` among them) is dropped.
 - `set_always_show_url_path` with `text` `on` or `off`: stored through the same call as the bar menu's row; the shell controller takes the value in the same step (slice `always_show_url_path`) and every open settings window is sent the state; anything else is dropped.
 - `set_open_tab_indicators` and `set_unloaded_tab_indicators`, each with `text` `on` or `off`: stored at once; the shell controller takes the values in the same step, tells every Phi window's page (slice `tab_indicators`) and every open settings window is sent the state; anything else is dropped.

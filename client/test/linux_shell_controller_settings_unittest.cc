@@ -171,6 +171,8 @@ class NoActions final : public SettingsActions {
   void SetAppearance(int) override {}
   bool NewTabsAtTop() const override { return false; }
   void SetNewTabsAtTop(bool) override {}
+  bool SpaceStripAtBottom() const override { return false; }
+  void SetSpaceStripAtBottom(bool) override {}
   bool AlwaysShowUrlPath() const override { return false; }
   void SetAlwaysShowUrlPath(bool) override {}
   bool ShowOpenTabIndicators() const override { return false; }

@@ -7,6 +7,7 @@ import {
   INITIAL_STATE,
   type AppearanceChoice,
   type LayoutMode,
+  type SpaceStripPosition,
   type PeekPanelSize,
   type ArchiveInterval,
   type ContentBlockingCategory,
@@ -75,6 +76,9 @@ export class BridgeSettingsHost implements SettingsHost {
   }
   setNewTabsAtTop(atTop: boolean): void {
     this.bridge.send({ type: 'set_new_tabs_at_top', text: atTop ? 'on' : 'off' });
+  }
+  setSidebarSpaceStripPosition(position: SpaceStripPosition): void {
+    this.bridge.send({ type: 'set_sidebar_space_strip_position', text: position });
   }
   setLayoutMode(mode: LayoutMode): void {
     this.bridge.send({ type: 'set_layout_mode', text: mode });

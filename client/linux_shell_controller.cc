@@ -7847,6 +7847,29 @@ void LinuxShellController::SetNewTabsAtTop(bool at_top) {
   }
 }
 
+void LinuxShellController::SetSpaceStripAtBottom(bool at_bottom) {
+  if (base_state_.has_space_strip_position &&
+      base_state_.space_strip_at_bottom == at_bottom) {
+    return;
+  }
+  base_state_.has_space_strip_position = true;
+  base_state_.space_strip_at_bottom = at_bottom;
+  // Update every state before posting. A post can close another window.
+  std::vector<phi_framework::ShellId> changed;
+  for (auto& [shell, window] : windows_) {
+    window->state.has_space_strip_position = true;
+    if (window->state.space_strip_at_bottom != at_bottom) {
+      window->state.space_strip_at_bottom = at_bottom;
+      changed.push_back(shell);
+    }
+  }
+  for (const auto shell : changed) {
+    if (Window* window = FindWindow(shell)) {
+      SendState(*window, StateSlices::kSpaceStripPosition);
+    }
+  }
+}
+
 void LinuxShellController::SetLayoutMode(LayoutMode mode) {
   // Every window's state carries the mode for its next full state; a page
   // that was never told draws Performance, so it is sent only on a change.

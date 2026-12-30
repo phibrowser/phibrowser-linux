@@ -56,6 +56,7 @@ describe('parseSettingsState', () => {
       groupTabsOpenedFromLinks: false,
       restoreLastSession: true,
       newTabsAtTop: false,
+      sidebarSpaceStripPosition: 'top',
       layoutMode: 'performance',
       alwaysShowUrlPath: false,
       openTabIndicators: false,
@@ -112,6 +113,7 @@ describe('parseSettingsState', () => {
       groupTabsOpenedFromLinks: false,
       restoreLastSession: true,
       newTabsAtTop: false,
+      sidebarSpaceStripPosition: 'top',
       layoutMode: 'performance',
       alwaysShowUrlPath: false,
       openTabIndicators: false,
@@ -173,6 +175,26 @@ describe('parseSettingsState', () => {
     expect(parseSettingsState(STATE(',"new_tabs_at_top":"top"'))).toBeNull();
   });
 
+  // Mac: PhiPreferences.swift:373-377, SidebarSpacePagination.swift:9-12.
+  // The client normalizes the stored value before sending a settings snapshot.
+  it('defaults a missing Space strip position to top and checks the wire value', () => {
+    const base = JSON.parse(STATE('')) as Record<string, unknown>;
+    const read = (position: unknown) =>
+      parseSettingsState(
+        JSON.stringify({ ...base, new_tabs_at_top: true, sidebar_space_strip_position: position }),
+      );
+    expect(parseSettingsState(STATE(''))?.sidebarSpaceStripPosition).toBe('top');
+    for (const position of ['bottom', 'top']) {
+      expect(read(position)).toMatchObject({
+        sidebarSpaceStripPosition: position,
+        newTabsAtTop: true,
+      });
+    }
+    for (const invalid of ['left', 'Top', '', null, false, 1, {}]) {
+      expect(read(invalid)).toBeNull();
+    }
+  });
+
   // Balanced layout: "Layout mode" is left out while Performance; any
   // other value than Mac's two raw values Linux builds makes the state
   // unreadable.
@@ -184,6 +206,14 @@ describe('parseSettingsState', () => {
     );
     expect(parseSettingsState(STATE(',"layout_mode":"comfortable"'))).toBeNull();
     expect(parseSettingsState(STATE(',"layout_mode":true'))).toBeNull();
+  });
+
+  // Mac: GeneralSettingView.swift:558-563. Use the raw choice, without a profile.
+  it('writes the Space strip position command with either raw value', () => {
+    for (const text of ['top', 'bottom'] as const) {
+      const type = 'set_sidebar_space_strip_position';
+      expect(JSON.parse(encodeSettingsMessage({ type, text }))).toEqual({ v: 1, type, text });
+    }
   });
 
   it('writes the "Open new tabs" message as the client reads it', () => {
@@ -1021,6 +1051,7 @@ describe('the shared settings fixtures', () => {
       groupTabsOpenedFromLinks: true,
       restoreLastSession: false,
       newTabsAtTop: true,
+      sidebarSpaceStripPosition: 'top',
       layoutMode: 'balanced',
       alwaysShowUrlPath: true,
       openTabIndicators: true,

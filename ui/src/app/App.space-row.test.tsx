@@ -65,6 +65,100 @@ const row = () => screen.queryByRole('group', { name: 'Spaces' });
 const header = () => document.querySelector<HTMLElement>('.sidebar .header')!;
 const sentOf = (bridge: FakeBridge, type: string) => bridge.sent.filter((m) => m.type === type);
 
+const bottom = () => document.querySelector<HTMLElement>('.bottom-space-strip');
+
+// Mac: SidebarViewController.swift:737-791, SidebarSpacesStripFooter.swift:190-224.
+// The client publishes the list for this window, including its own agent.
+describe.each(['performance', 'balanced'] as const)('Space placement in %s', (layout_mode) => {
+  it('switches rows once and removes the entire bottom row with the last alternative', () => {
+    const { emit } = setup({ layout_mode, ...listed(space('a'), space('b')) });
+    expect(row()).not.toBeNull();
+    expect(bottom()).toBeNull();
+    emit({ sidebar_space_strip_position: 'bottom' });
+    expect(row()).toBeNull();
+    expect(header().dataset['spaceRow']).toBe('hidden');
+    expect(bottom()?.querySelectorAll('button')).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Space a' })).toHaveLength(1);
+    emit(listed(space('a')));
+    expect(bottom()).toBeNull();
+    expect(row()).toBeNull();
+    emit(listed(space('a'), space('b', 'incognito'), space('c', 'agent')));
+    expect(bottom()?.querySelectorAll('button')).toHaveLength(3);
+    emit({ sidebar_space_strip_position: 'top' });
+    expect(bottom()).toBeNull();
+    expect(row()).not.toBeNull();
+    expect(header().dataset['spaceRow']).toBeUndefined();
+  });
+
+  it('keeps the strip between notifications and downloads and works without the toolbar', () => {
+    const { emit } = setup({
+      layout_mode,
+      sidebar_space_strip_position: 'bottom',
+      ...listed(space('a'), space('b')),
+      agent_notifications: {
+        current: 0,
+        shown: true,
+        cards: [{ id: 'one', title: 'Ready', message: 'Done', button: 'Run' }],
+      },
+    });
+    expect(bottom()?.previousElementSibling?.className).toBe('notification-area');
+    expect(bottom()?.nextElementSibling?.querySelector('.sidebar-footer-downloads')).toBeTruthy();
+    emit({
+      agent_notifications: { current: 0, shown: false, cards: [] },
+      footer_buttons: {
+        profile: false,
+        downloads: false,
+        feedback: false,
+        signedIn: false,
+        avatar: 0,
+      },
+    });
+    expect(document.querySelector('.sidebar-footer')).toBeNull();
+    expect(bottom()?.previousElementSibling?.className).toBe('tabs');
+  });
+
+  it('never adds a switcher to an independent incognito window', () => {
+    setup({
+      layout_mode,
+      sidebar_space_strip_position: 'bottom',
+      window: { mode: 'incognito' },
+      ...listed(space('a'), space('b')),
+    });
+    expect(row()).toBeNull();
+    expect(bottom()).toBeNull();
+  });
+});
+
+// Mac: SidebarSpacesStripFooter.swift:588-670. A stale menu cannot edit
+// the last remaining Space in place of the one that was removed.
+it('answers from a real bottom slot or the lone Space anchor exactly once', () => {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    if (this.classList.contains('bottom-space-strip')) return new DOMRect(0, 600, 240, 32);
+    if (this.classList.contains('bottom-space-viewport')) return new DOMRect(10, 600, 220, 32);
+    return new DOMRect(8, 8, 224, 24);
+  });
+  const { bridge, event, emit } = setup({
+    sidebar_space_strip_position: 'bottom',
+    ...listed(space('a'), space('b')),
+  });
+  event({ type: 'open_icon_picker', space_id: 'b' });
+  event({ type: 'open_theme_picker' });
+  expect(sentOf(bridge, 'icon_picker')).toMatchObject([
+    { space_id: 'b', x: 120, y: 600, width: 32 },
+  ]);
+  expect(sentOf(bridge, 'theme_picker')).toMatchObject([{ space_id: 'a', x: 88, y: 600 }]);
+  emit(listed(space('a')));
+  event({ type: 'open_icon_picker', space_id: 'b' });
+  expect(sentOf(bridge, 'icon_picker')).toHaveLength(1);
+  event({ type: 'open_icon_picker' });
+  expect(sentOf(bridge, 'icon_picker')).toMatchObject([
+    { space_id: 'b' },
+    { space_id: 'a', y: 44 },
+  ]);
+});
+
 describe('the Space row', () => {
   it('is not in the header with one Space', () => {
     setup(listed(space('a')));
@@ -112,6 +206,62 @@ describe('the Space row', () => {
     setup({ ...listed(space('a')), window: { mode: 'incognito' } });
     expect(row()).toBeNull();
     expect(header().dataset['spaceRow']).toBeUndefined();
+  });
+});
+
+// Mac: SidebarViewController.swift:1429-1461,1577-1591. The form keeps
+// the position it started with until creation ends.
+describe.each(['performance', 'balanced'] as const)('creating in %s', (layout_mode) => {
+  it('keeps the placeholder and original top anchor until Cancel', () => {
+    const { emit } = setup({ layout_mode, ...listed(space('a'), space('b')) });
+    const top = row()!;
+    vi.spyOn(top, 'offsetTop', 'get').mockReturnValue(40);
+    vi.spyOn(top, 'offsetHeight', 'get').mockReturnValue(32);
+    fireEvent.click(screen.getByRole('button', { name: 'New Space' }));
+    const layer = document.querySelector<HTMLElement>('.create-space-overlay')!;
+    expect(layer.style.top).toBe('80px');
+    emit({ sidebar_space_strip_position: 'bottom' });
+    expect(row()).toBe(top);
+    expect(top.querySelector('.space-item.creating')).toBeTruthy();
+    expect(layer.style.top).toBe('80px');
+    expect(bottom()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(row()).toBeNull();
+    expect(bottom()).not.toBeNull();
+  });
+
+  it('covers the whole sidebar and keeps Tab inside the form until success', () => {
+    const { emit, event, bridge } = setup({ layout_mode, ...listed(space('a'), space('b')) });
+    event({ type: 'open_create_form' });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    emit({ sidebar_space_strip_position: 'bottom' });
+    event({ type: 'open_create_form' });
+    const layer = document.querySelector<HTMLElement>('.create-space-overlay')!;
+    expect(layer.style.top).toBe('0px');
+    expect(header().hasAttribute('inert')).toBe(true);
+    expect(bottom()?.hasAttribute('inert')).toBe(true);
+    expect(document.querySelector('.sidebar-footer')?.hasAttribute('inert')).toBe(true);
+    const name = screen.getByRole('textbox', { name: 'Space name' });
+    expect(document.activeElement).toBe(name);
+    fireEvent.change(name, { target: { value: 'Work' } });
+    emit({ sidebar_space_strip_position: 'top' });
+    expect(row()).toBeNull();
+    expect(document.activeElement).toBe(name);
+    const controls = layer.querySelectorAll<HTMLElement>(
+      ':is(button, input, [tabindex]):not([disabled]):not([tabindex="-1"])',
+    );
+    const last = controls[controls.length - 1]!;
+    last.focus();
+    fireEvent.keyDown(last, { key: 'Tab' });
+    expect(document.activeElement).toBe(controls[0]);
+    fireEvent.keyDown(controls[0]!, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(last);
+    fireEvent.click(screen.getByRole('button', { name: 'Create Space' }));
+    expect(sentOf(bridge, 'space_create')).toMatchObject([{ name: 'Work' }]);
+    event({ type: 'space_create_result', ok: true });
+    expect(row()).not.toBeNull();
+    expect(bottom()).toBeNull();
+    expect(header().hasAttribute('inert')).toBe(false);
   });
 });
 

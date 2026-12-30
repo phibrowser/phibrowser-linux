@@ -2448,6 +2448,39 @@ TEST(ShellJsonTest, TheLayoutModeSliceIsOnlyInTheFullStateWhenKnown) {
                    .contains("layout_mode"));
 }
 
+// Mac: GeneralSettingView.swift:558-563. A choice names a raw position.
+TEST(ShellJsonTest, ParsesTheSpaceStripPositionMessage) {
+  SettingsMessage message;
+  ASSERT_TRUE(ParseSettingsMessage(
+      R"({"v":1,"type":"set_sidebar_space_strip_position","text":"bottom"})",
+      &message));
+  EXPECT_EQ(message.type, SettingsMessage::Type::kSpaceStripPosition);
+  EXPECT_EQ(message.text, "bottom");
+  ASSERT_TRUE(ParseSettingsMessage(
+      R"({"v":1,"type":"set_sidebar_space_strip_position","text":"top"})",
+      &message));
+  EXPECT_EQ(message.text, "top");
+  EXPECT_FALSE(ParseSettingsMessage(
+      R"({"v":1,"type":"set_sidebar_space_strip_position"})", &message));
+  EXPECT_FALSE(ParseSettingsMessage(
+      R"({"v":1,"type":"set_sidebar_space_strip_position","text":false})",
+      &message));
+}
+
+// A missing slice preserves the old value, so returning to the default
+// needs an explicit update.
+TEST(ShellJsonTest, SpaceStripPositionIsSentOnItsOwnEvenAtTheTop) {
+  ShellState state;
+  EXPECT_FALSE(StateOf(MakeStateMessage(state, StateSlices::kAll))
+                   .contains("sidebar_space_strip_position"));
+  state.has_space_strip_position = true;
+  EXPECT_TRUE(JsonEq(
+      R"({"v":1,"type":"state","state":{"sidebar_space_strip_position":"top"}})",
+      MakeStateMessage(state, StateSlices::kSpaceStripPosition)));
+  EXPECT_FALSE(StateOf(MakeStateMessage(state, StateSlices::kSpaces))
+                   .contains("sidebar_space_strip_position"));
+}
+
 // "new_tabs_at_top" is left out while false (Mac's
 // default, "At the bottom").
 TEST(ShellJsonTest, TheSettingsStateCarriesNewTabsAtTopOnlyWhenTrue) {

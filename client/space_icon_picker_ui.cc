@@ -23,7 +23,7 @@ namespace {
 // The least gap between the picker and the client area's edge (the
 // downloads popup's, downloads_ui.cc kEdge).
 constexpr int kEdge = 8;
-// Below the item, as the shell page's picker was (the old .space-popover).
+// Between the visible item and its picker.
 constexpr int kGap = 2;
 
 // The Space `space_id` of the list, null when it is not there.
@@ -42,19 +42,44 @@ int PlaceLeft(const PageAction& anchor, int width) {
   return std::max(kEdge, std::min(centred, anchor.view_width - kEdge - width));
 }
 
+// The page reports the visible part of the slot (Mac
+// SidebarSpacesStripFooter.swift:591-602). Prefer below, then above.
+int PlaceTop(const PageAction& anchor, int height) {
+  if (anchor.view_height <= height) {
+    return 0;
+  }
+  const int spare = anchor.view_height - height;
+  if (spare < 2 * kEdge) {
+    return spare / 2;
+  }
+  const int last = spare - kEdge;
+  const int below = anchor.y + anchor.height + kGap;
+  if (below <= last) {
+    return std::max(kEdge, below);
+  }
+  const int above = anchor.y - kGap - height;
+  if (above >= kEdge) {
+    return std::min(above, last);
+  }
+  // Neither side fits. Move the nearer candidate just inside the edge.
+  return below - last <= kEdge - above ? last : kEdge;
+}
+
 }  // namespace
 
 IconPickerSpec PlaceIconPicker(const PageAction& anchor) {
   IconPickerSpec picker;
   picker.x = PlaceLeft(anchor, OverlayManager::kIconPickerWidth);
-  picker.y = anchor.y + anchor.height + kGap;
+  picker.y = anchor.kind == PageActionKind::kPinIconPicker
+                 ? anchor.y + anchor.height + kGap
+                 : PlaceTop(anchor, OverlayManager::kIconPickerHeight);
   return picker;
 }
 
 ThemePickerSpec PlaceThemePicker(const PageAction& anchor) {
   ThemePickerSpec picker;
   picker.x = PlaceLeft(anchor, OverlayManager::kThemePickerWidth);
-  picker.y = anchor.y + anchor.height + kGap;
+  picker.y = PlaceTop(anchor, OverlayManager::kThemePickerHeight);
   return picker;
 }
 
@@ -100,7 +125,6 @@ void SpaceIconPickerUi::Open(phi_framework::ShellId shell,
   if (!space) {
     return;
   }
-  // Under the item, centred on it (PlaceIconPicker).
   IconPickerSpec picker = PlaceIconPicker(anchor);
   picker.selected = space->icon;
   const uint32_t id = host_.Overlay().OpenIconPicker(

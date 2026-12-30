@@ -85,6 +85,7 @@
 #include "client/test/json_equal.h"
 #include "client/test/json_member.h"
 #include "client/test/overlay_message.h"
+#include "client/test/state_message.h"
 #include "gtest/gtest.h"
 #include "port/store/phi_store_files.h"
 #include "third_party/sqlite/sqlite3.h"
@@ -4340,6 +4341,20 @@ class DeveloperSettingsTest : public ProfilesPaneTest {
   bool Key(const char* name) const {
     return ReadFile().FindBool(name).value_or(false);
   }
+  std::vector<std::string> StripPositions(ShellId shell) const {
+    std::vector<std::string> values;
+    for (const auto& post : host_.posts) {
+      if (post.shell == shell) {
+        const auto position =
+            StateSlice(post.json, "sidebar_space_strip_position");
+        if (position) {
+          values.push_back(position->is_string() ? position->GetString()
+                                                 : "(not a string)");
+        }
+      }
+    }
+    return values;
+  }
   AgentChannel channel_;
 };
 
@@ -4602,6 +4617,94 @@ TEST_F(DeveloperSettingsTest, TheGroupLinksSwitchIsReadBackAtTheNextStart) {
       ->SetSetting(kGroupTabsOpenedFromLinks, true);
   Start();
   EXPECT_TRUE(shell_.GroupTabsOpenedFromLinks());
+}
+
+// Mac: PhiPreferences.swift:373-377,
+// SidebarViewController.swift:174-183,607-616. New windows get the full state.
+// Existing windows get one update per change, including the return to the
+// default.
+TEST_F(DeveloperSettingsTest, SpaceStripPositionFollowsEveryWindow) {
+  Start();
+  const ShellId a = framework_.ChromiumBrowser(100);
+  const ShellId b = framework_.ChromiumBrowser(101);
+  ASSERT_NE(a, 0);
+  ASSERT_NE(b, 0);
+  ASSERT_NE(a, b);
+  shell_.OnShellPageReady(a);
+  shell_.OnShellPageReady(b);
+  OpenSettings();
+  host_.RunTasks();
+  EXPECT_EQ(StripPositions(a), std::vector<std::string>{"top"});
+  EXPECT_EQ(StripPositions(b), std::vector<std::string>{"top"});
+  EXPECT_EQ(Member(Last(), "sidebar_space_strip_position"), "(absent)");
+  EXPECT_FALSE(ReadFile().contains("sidebarSpaceStripPosition"));
+  host_.posts.clear();
+  Send(R"({"v":1,"type":"set_sidebar_space_strip_position","text":"bottom"})");
+  EXPECT_EQ(StripPositions(a), std::vector<std::string>{"bottom"});
+  EXPECT_EQ(StripPositions(b), std::vector<std::string>{"bottom"});
+  EXPECT_EQ(Member(Last(), "sidebar_space_strip_position"), R"("bottom")");
+  EXPECT_EQ(OpenGlobalPreferences(root_.string())
+                ->StringSetting({"sidebarSpaceStripPosition"}),
+            "bottom");
+  EXPECT_FALSE(shell_.NewTabsAtTop());
+  host_.posts.clear();
+  Send(R"({"v":1,"type":"set_sidebar_space_strip_position","text":"bottom"})");
+  EXPECT_TRUE(host_.posts.empty());
+  const ShellId c = framework_.ChromiumBrowser(102);
+  ASSERT_NE(c, 0);
+  shell_.OnShellPageReady(c);
+  host_.RunTasks();
+  EXPECT_EQ(StripPositions(c), std::vector<std::string>{"bottom"});
+  Send(R"({"v":1,"type":"set_layout_mode","text":"performance"})");
+  EXPECT_EQ(Member(Last(), "sidebar_space_strip_position"), R"("bottom")");
+  host_.posts.clear();
+  Send(R"({"v":1,"type":"set_sidebar_space_strip_position","text":"top"})");
+  for (const ShellId shell : {a, b, c}) {
+    EXPECT_EQ(StripPositions(shell), std::vector<std::string>{"top"});
+  }
+  EXPECT_EQ(Member(Last(), "sidebar_space_strip_position"), "(absent)");
+  EXPECT_EQ(OpenGlobalPreferences(root_.string())
+                ->StringSetting({"sidebarSpaceStripPosition"}),
+            "top");
+}
+
+// Mac: PhiPreferences.swift:373-377. Reading an unknown position does not
+// rewrite it. A malformed request cannot turn it into a valid preference.
+TEST_F(DeveloperSettingsTest,
+       SpaceStripPositionDefaultsWithoutRepairingTheFile) {
+  constexpr StringSettingKey kPositionKey{"sidebarSpaceStripPosition"};
+  OpenGlobalPreferences(root_.string())->SetStringSetting(kPositionKey, "left");
+  Start();
+  const ShellId shell = framework_.ChromiumBrowser(100);
+  shell_.OnShellPageReady(shell);
+  OpenSettings();
+  host_.RunTasks();
+  EXPECT_EQ(StripPositions(shell), std::vector<std::string>{"top"});
+  EXPECT_EQ(Member(Last(), "sidebar_space_strip_position"), "(absent)");
+  host_.posts.clear();
+  Send(R"({"v":1,"type":"set_sidebar_space_strip_position","text":"Bottom"})");
+  Send(R"({"v":1,"type":"set_sidebar_space_strip_position","text":true})");
+  Send(R"({"v":1,"type":"set_sidebar_space_strip_position"})");
+  EXPECT_TRUE(host_.posts.empty());
+  EXPECT_EQ(OpenGlobalPreferences(root_.string())->StringSetting(kPositionKey),
+            "left");
+}
+
+// Mac: GeneralSettingView.swift:481-482. The local value survives restart.
+TEST_F(DeveloperSettingsTest, SpaceStripPositionIsReadAtStartup) {
+  auto prefs = OpenGlobalPreferences(root_.string());
+  prefs->SetStringSetting({"sidebarSpaceStripPosition"}, "bottom");
+  prefs->SetSetting(kNewTabsAtTop, true);
+  Start();
+  const ShellId shell = framework_.ChromiumBrowser(100);
+  shell_.OnShellPageReady(shell);
+  OpenSettings();
+  host_.RunTasks();
+  EXPECT_EQ(StripPositions(shell), std::vector<std::string>{"bottom"});
+  EXPECT_EQ(Member(Last(), "sidebar_space_strip_position"), R"("bottom")");
+  Send(R"({"v":1,"type":"set_sidebar_space_strip_position","text":"top"})");
+  EXPECT_TRUE(shell_.NewTabsAtTop());
+  EXPECT_TRUE(Key("newTabsAtTop"));
 }
 
 // Settings, Advanced: "Open new tabs" is stored, shown and handed to the

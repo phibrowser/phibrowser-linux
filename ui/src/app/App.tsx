@@ -230,7 +230,10 @@ export function App({ client }: AppProps) {
   // The create form's draft while the form is open. The window shows its
   // theme while it is (Mac previews the selection on the sidebar,
   // CreateSpacePanel.swift:98-103) and the Space's own after.
-  const [draft, setDraft] = useState<CreateDraft | null>(null);
+  // Keep the anchor with the draft. A placement change in another window
+  // takes effect here after the sheet closes (Mac SidebarViewController.swift:175).
+  const [form, setForm] = useState<{ draft: CreateDraft; stripAtBottom: boolean } | null>(null);
+  const draft = form?.draft ?? null;
   const currentSpace = state.spaces?.items.find((space) => space.id === state.spaces?.current);
   // The window's two questions (client window_answers.h): an incognito window
   // takes part in no Space and keeps nothing; an Incognito Space as the
@@ -270,7 +273,7 @@ export function App({ client }: AppProps) {
   // Stable: the form's listeners depend on it and must not be torn down and set
   // up again by every state message.
   const closeForm = useCallback(() => {
-    setDraft(null);
+    setForm(null);
   }, []);
 
   // The form belongs to the Space it was opened on. A switch that is not the
@@ -281,7 +284,7 @@ export function App({ client }: AppProps) {
   useEffect(() => {
     if (formSpace.current === currentId) return;
     formSpace.current = currentId;
-    setDraft(null);
+    setForm(null);
   }, [currentId]);
 
   // Written to the element from the store's notification and from the window's resize, not from
@@ -311,7 +314,8 @@ export function App({ client }: AppProps) {
     root,
     possible: sidebarHidden && !contentFullscreen,
     layout: balanced ? 'balanced' : 'performance',
-    busy: draft !== null || edgeDragged,
+    creating: draft !== null,
+    edgeDragged,
   });
   const sidebarAway = sidebarHidden && !sidebarRevealed;
   const [sidebarFlying, endSidebarFlight] = useSidebarFlight({
@@ -370,16 +374,25 @@ export function App({ client }: AppProps) {
   useEffect(swallowContextMenu, []);
 
   // The menus' New Space... opens the form like the + does.
+  const openForm = useCallback(() => {
+    const snapshot = client.getState();
+    if (snapshot.window?.mode === 'incognito') return;
+    const spaces = snapshot.spaces;
+    const theme = spaces?.items.find((space) => space.id === spaces.current)?.theme ?? '';
+    setForm(
+      (open) =>
+        open ?? {
+          draft: newDraft(theme),
+          stripAtBottom: snapshot.sidebar_space_strip_position === 'bottom',
+        },
+    );
+  }, [client]);
   useEffect(
     () =>
       client.subscribeEvents((event) => {
-        if (event.type !== 'open_create_form') return;
-        if (client.getState().window?.mode === 'incognito') return;
-        const spaces = client.getState().spaces;
-        const theme = spaces?.items.find((space) => space.id === spaces.current)?.theme ?? '';
-        setDraft((open) => open ?? newDraft(theme));
+        if (event.type === 'open_create_form') openForm();
       }),
-    [client],
+    [client, openForm],
   );
 
   const title = windowTitle(state);
@@ -410,13 +423,14 @@ export function App({ client }: AppProps) {
           versions={state.versions}
           placeholder={state.placeholder}
           draft={draft}
-          onOpenForm={() => {
-            setDraft((open) => open ?? newDraft(currentSpace?.theme ?? ''));
+          onOpenForm={openForm}
+          onChangeDraft={(next) => {
+            setForm((open) => open && { ...open, draft: next });
           }}
-          onChangeDraft={setDraft}
           onCloseForm={closeForm}
           frame={state.frame}
           inSpaces={inSpaces}
+          stripAtBottom={form?.stripAtBottom ?? state.sidebar_space_strip_position === 'bottom'}
           keepsData={keepsData}
           cardLook={cardLook}
           balanced={state.layout_mode === 'balanced'}

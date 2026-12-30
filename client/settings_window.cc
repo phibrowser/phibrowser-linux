@@ -259,6 +259,7 @@ void SettingsWindow::Send() {
     view.sign_in_supported = kSupportsAuthentication;
     view.new_tab_omnibox = actions_->NewTabOpensOmnibox();
     view.new_tabs_at_top = actions_->NewTabsAtTop();
+    view.space_strip_at_bottom = actions_->SpaceStripAtBottom();
     view.layout_mode = actions_->LayoutModeSetting();
     view.settings_profile = CardProfile();
     // Only this profile is read: asking for a profile's engines loads it
@@ -543,6 +544,12 @@ void SettingsWindow::OnPageMessage(phi_framework::ShellId shell,
         return;
       }
       intent = Intent::kNewTabsAtTop;
+      break;
+    case SettingsMessage::Type::kSpaceStripPosition:
+      if (message.text != "top" && message.text != "bottom") {
+        return;
+      }
+      intent = Intent::kSpaceStripPosition;
       break;
     case SettingsMessage::Type::kNewTab:
       if (message.text != "ntp" && message.text != "omnibox") {
@@ -1022,6 +1029,11 @@ void SettingsWindow::RunPosted(void* context) {
     case Intent::kNewTabsAtTop:
       if (window->actions_) {
         window->actions_->SetNewTabsAtTop(posted->text == "on");
+      }
+      break;
+    case Intent::kSpaceStripPosition:
+      if (window->actions_) {
+        window->actions_->SetSpaceStripAtBottom(posted->text == "bottom");
       }
       break;
     case Intent::kNewTab:

@@ -74,7 +74,12 @@ import {
   type UrlRulesResult,
   URL_RULE_KINDS,
 } from '../settings/host';
-import { LAYOUT_MODES, type LayoutMode } from './protocol';
+import {
+  isSpaceStripPosition,
+  LAYOUT_MODES,
+  type LayoutMode,
+  type SpaceStripPosition,
+} from './protocol';
 
 /**
  * The messages the settings page and the client exchange over
@@ -801,6 +806,7 @@ export type SettingsPageMessage =
   | { readonly type: 'set_close' }
   | { readonly type: 'set_new_tab'; readonly text: NewTabBehaviour }
   | { readonly type: 'set_new_tabs_at_top'; readonly text: 'on' | 'off' }
+  | { readonly type: 'set_sidebar_space_strip_position'; readonly text: SpaceStripPosition }
   | { readonly type: 'set_layout_mode'; readonly text: LayoutMode }
   | { readonly type: 'set_engine'; readonly profile_id: string; readonly text: string }
   | { readonly type: 'set_open'; readonly profile_id: string; readonly text: DataPage }
@@ -1226,6 +1232,8 @@ export function parseSettingsState(raw: unknown): SettingsState | null {
   const newTab = NEW_TABS.find((kind) => kind === value['new_tab']);
   // Left out while "At the bottom" (Mac's default).
   const newTabsAtTop = value['new_tabs_at_top'] ?? false;
+  // Mac: PhiPreferences.swift:373-377. Only an omitted field defaults to top.
+  const { sidebar_space_strip_position: sidebarSpaceStripPosition = 'top' } = value;
   // Left out while Performance.
   const rawLayoutMode = value['layout_mode'] ?? 'performance';
   const layoutMode = LAYOUT_MODES.find((mode) => mode === rawLayoutMode);
@@ -1341,6 +1349,7 @@ export function parseSettingsState(raw: unknown): SettingsState | null {
     typeof signInSupported !== 'boolean' ||
     newTab === undefined ||
     typeof newTabsAtTop !== 'boolean' ||
+    !isSpaceStripPosition(sidebarSpaceStripPosition) ||
     typeof settingsProfile !== 'string' ||
     typeof settingsLoading !== 'boolean' ||
     !Array.isArray(rawEngines) ||
@@ -1499,6 +1508,7 @@ export function parseSettingsState(raw: unknown): SettingsState | null {
     groupTabsOpenedFromLinks,
     restoreLastSession,
     newTabsAtTop,
+    sidebarSpaceStripPosition,
     layoutMode,
     alwaysShowUrlPath,
     openTabIndicators,

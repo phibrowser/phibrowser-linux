@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { AddressRow } from './AddressRow';
 import { askAreaMenu } from './area-menu';
+import { BottomSpaceStrip } from './BottomSpaceStrip';
 import { CreateSpaceForm } from './CreateSpaceForm';
 import { ExtensionShelf } from './ExtensionShelf';
 import { useFocusRing } from './focus-ring';
@@ -174,6 +175,7 @@ interface SidebarProps extends Omit<ResizeEdgeProps, 'onDrag'> {
    * New Space form and the extension shelf (Mac participatesInSpaces, BrowserState.swift:643-649).
    */
   readonly inSpaces?: boolean;
+  readonly stripAtBottom: boolean;
   /**
    * What it shows keeps profile data (false for an incognito window and an Incognito Space):
    * the pinned grid and the bookmark section (Mac isIncognito, BrowserState.swift:631-636).
@@ -209,9 +211,8 @@ interface SidebarProps extends Omit<ResizeEdgeProps, 'onDrag'> {
 
 /**
  * The regions of Mac's Performance sidebar, top to bottom (05-mac-ui-baseline
- * section 1): header (navigation row, Space strip 32 high, address bar 32
- * high), the extensions that do not fit the address bar, pinned tabs, tab list,
- * an agent's notification card, and the bottom bar (SidebarFooter).
+ * section 1): header, extensions, pinned tabs, tab list, notification card
+ * and bottom bar. The Space strip sits in the header or above the bottom bar.
  */
 export function Sidebar({
   client,
@@ -227,6 +228,7 @@ export function Sidebar({
   onCloseForm,
   frame,
   inSpaces = true,
+  stripAtBottom,
   keepsData = true,
   cardLook,
   balanced = false,
@@ -237,26 +239,34 @@ export function Sidebar({
   onEdgeDrag,
 }: SidebarProps) {
   const open = draft !== null;
-  // One Space leaves nothing to switch to: the row is there with a second one,
-  // or while a Space is being made (Mac SidebarHeaderView.swift:516-548,
+  // Only the top row adds a placeholder while creating a Space (Mac
   // SidebarViewController.swift:1429-1434, :1563-1567).
   const several = useSyncExternalStore(
     client.subscribe,
     () => (client.getState().spaces?.items.length ?? 0) > 1,
   );
-  const showsSpaces = inSpaces && (several || open);
+  const showTop = inSpaces && !stripAtBottom && (several || open);
+  const showBottom = inSpaces && stripAtBottom && several;
+  const bottomOffset = useRef(0);
   const realMove = useRealPointerMove();
-  const withoutSpaces = inSpaces && !showsSpaces;
+  const loneSpace = inSpaces && !several && !open;
   // Edit Theme is in the menus with one Space too: with no item to hang from
   // it opens where the only Space's item would be.
   const navigation = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!withoutSpaces) return;
+    if (!loneSpace) return;
     return client.subscribeEvents((event) => {
       if (event.type !== 'open_icon_picker' && event.type !== 'open_theme_picker') return;
       const above = navigation.current?.getBoundingClientRect();
-      const current = client.getState().spaces?.current;
-      if (!above || current === undefined) return;
+      const spaces = client.getState().spaces;
+      if (!above || spaces?.items.length !== 1 || spaces.items[0]?.id !== spaces.current) return;
+      const current = spaces.current;
+      if (
+        event.type === 'open_icon_picker' &&
+        event.space_id !== undefined &&
+        event.space_id !== current
+      )
+        return;
       const top =
         above.bottom + (balanced ? BALANCED_SPACE_ROW_GAP : SPACE_ROW_GAP) + SPACE_ITEM_INSET;
       answerPicker(client, event.type, current, {
@@ -266,8 +276,9 @@ export function Sidebar({
         bottom: top + SPACE_ITEM,
       });
     });
-  }, [client, withoutSpaces, balanced]);
-  // The form covers the sidebar from just under the Space strip.
+  }, [client, loneSpace, balanced]);
+  // With a bottom strip the sheet covers the whole sidebar.
+  const fullSheet = open && stripAtBottom;
   const spacesRow = useRef<HTMLDivElement>(null);
   const formLayer = useRef<HTMLDivElement>(null);
   const [formTop, setFormTop] = useState(0);
@@ -300,9 +311,7 @@ export function Sidebar({
       region.removeEventListener('contextmenu', onMenu);
     };
   }, [client]);
-  // What the form covers does not take the keyboard, and Tab stays in
-  // the Space strip and the form (the navigation row above stays usable with
-  // the pointer).
+  // Tab visits the form and, only when mounted, the uncovered top row.
   const ring = useMemo(() => [spacesRow, formLayer], []);
   useFocusRing(open, ring);
   useLayoutEffect(() => {
@@ -323,7 +332,8 @@ export function Sidebar({
         className="header"
         aria-label={t('linux.app.sidebar.headerRegionName')}
         data-layout={balanced ? 'balanced' : 'performance'}
-        data-space-row={withoutSpaces ? 'hidden' : undefined}
+        inert={fullSheet}
+        data-space-row={inSpaces && !showTop ? 'hidden' : undefined}
       >
         <div
           className="row navigation"
@@ -348,7 +358,7 @@ export function Sidebar({
             </>
           )}
         </div>
-        {showsSpaces && (
+        {showTop && (
           <div
             className="row spaces"
             role="group"
@@ -381,6 +391,15 @@ export function Sidebar({
       </section>
       {/* Under the tab list, which gives up the height (Mac SidebarViewController.swift:1050-1075). */}
       <NotificationCard client={client} covered={open} />
+      {showBottom && (
+        <BottomSpaceStrip
+          client={client}
+          realMove={realMove}
+          scrollOffset={bottomOffset}
+          covered={open}
+          {...(cardLook ? { cardLook } : {})}
+        />
+      )}
       {/* The bottom bar, 8 above the sidebar's end (Mac SidebarViewController.swift:1072-1084). */}
       <SidebarFooter
         client={client}
@@ -391,7 +410,8 @@ export function Sidebar({
         <div
           ref={formLayer}
           className="create-space-overlay"
-          style={{ top: formTop }}
+          data-full={fullSheet ? '' : undefined}
+          style={{ top: fullSheet ? 0 : formTop }}
           data-keeps-keyboard=""
         >
           <CreateSpaceForm

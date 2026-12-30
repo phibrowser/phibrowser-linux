@@ -365,6 +365,7 @@ int main(int argc, char** argv) {
       "\"placeholder\":{\"active\":false},"
       "\"shortcut_keys\":{\"copy_url\":\"\",\"reader_view\":\"Ctrl+Alt+R\"},"
       "\"sidebar\":{\"width\":240},"
+      "\"sidebar_space_strip_position\":\"top\","
       "\"spaces\":{\"current\":\"default-space\",\"items\":[{"
       "\"color\":\"#3A6FF8\",\"icon\":\"phi:phi-icon-view-grid-add\","
       "\"id\":\"default-space\",\"name\":\"Default\",\"profile\":\"\","

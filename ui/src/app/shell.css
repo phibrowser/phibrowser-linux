@@ -123,7 +123,7 @@ body {
   gap: 12px;
 }
 
-/* One Space, no Space strip: the address bar is 12 under the navigation row (Mac SidebarHeaderView.swift:51, makeAddressViewConstraints). */
+/* With no top strip the address bar is 12 under the navigation row (Mac SidebarHeaderView.swift:51, makeAddressViewConstraints). */
 .header[data-space-row='hidden'] {
   gap: 12px;
 }
@@ -1102,7 +1102,7 @@ body {
  * tab list, which gives up the height; 8 in from both edges, 12 above for the
  * stack behind it (SidebarViewController.swift:1050-1075, :1590-1599).
  * NotificationMessageCardView.swift gives the card's numbers. The 8 below is
- * Linux's (nothing follows it in this sidebar).
+ * Linux's spacing before the next row.
  */
 .notification-area {
   flex: none;
@@ -1259,6 +1259,18 @@ body {
   gap: 4px;
   height: 24px;
   padding: 0;
+}
+
+/* The strip measures the full width and provides its own 10px insets.
+ * Keep 5px of the sidebar's 8px gap only when the toolbar follows it
+ * (Mac SidebarViewController.swift:737-791). */
+.sidebar > .bottom-space-strip {
+  width: var(--sidebar-width);
+  margin-inline: -8px;
+}
+
+.bottom-space-strip + .sidebar-footer {
+  margin-top: -3px;
 }
 
 /* Mac SidebarBottomBar.swift:644-649: the controls hidden, the bar's height kept. */
@@ -2205,6 +2217,10 @@ body {
 /* The New Space form is a sheet of its own over the panel's lower part: rounded inside the border. */
 .shell[data-sidebar-revealed] .create-space-overlay {
   border-radius: 0 0 7px 7px;
+}
+
+.shell[data-sidebar-revealed] .create-space-overlay[data-full] {
+  border-radius: 7px;
 }
 
 /* The dialog's scrim covers the panel, not the strip it stands in. */

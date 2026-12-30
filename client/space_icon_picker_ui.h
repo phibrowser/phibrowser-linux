@@ -14,17 +14,17 @@
 
 namespace phi_client {
 
-// Where an icon picker sits for the item whose box the shell page answered
-// with `anchor` (x, y, width, height, view_width): under it, centred on it, 2
-// below, kept 8 inside the client area, the left edge first when the window
-// is narrower than the picker.
+// Centre the picker on the visible item, keeping 8 inside the client area
+// (left edge first). A Space picker sits 2 below the item if it fits in
+// view_height, otherwise 2 above. If neither fits, keep as much of the
+// fixed box visible as possible. The pinned cell picker stays below.
 // Only x and y of the result are set.
 IconPickerSpec PlaceIconPicker(const PageAction& anchor);
 // The same for the Edit Theme strip (232 wide).
 ThemePickerSpec PlaceThemePicker(const PageAction& anchor);
 
 // The Space icon picker of the Phi windows:
-// the menus' Change Icon... opens it in the overlay under
+// the menus' Change Icon... opens it in the overlay next to
 // the current Space's item in the strip, and a press on an icon applies it
 // to the Space that was current when it opened. Mac: the strip's popover of
 // IconPicker (SpacesStripView.swift:1473-1482, IconPicker.swift).
@@ -45,7 +45,7 @@ class SpaceIconPickerUi {
   // With `space_id` (the menu of a Space's own icon) for that Space's item,
   // current or not (Mac SpacesStripRowView.swift:985-1000).
   void Ask(phi_framework::ShellId shell, const std::string& space_id = "");
-  // The page's icon_picker action: opens the picker under `anchor` (the
+  // The page's icon_picker action: opens the picker by `anchor` (the
   // item's box) when it answers this window's request for the Space it
   // asked about, which is still the current one unless it was asked for by
   // name.

@@ -377,6 +377,11 @@ class FakeSettingsActions final : public SettingsActions {
     calls.push_back(at_top ? "new_tabs_at_top:on" : "new_tabs_at_top:off");
     new_tabs_at_top = at_top;
   }
+  bool SpaceStripAtBottom() const override { return space_strip_at_bottom; }
+  void SetSpaceStripAtBottom(bool at_bottom) override {
+    calls.push_back(at_bottom ? "space_strip:bottom" : "space_strip:top");
+    space_strip_at_bottom = at_bottom;
+  }
   LayoutMode LayoutModeSetting() const override { return layout_mode; }
   void SetLayoutMode(LayoutMode mode) override {
     calls.push_back(std::string("layout_mode:") + LayoutModeName(mode));
@@ -562,6 +567,7 @@ class FakeSettingsActions final : public SettingsActions {
   bool double_click_close = false;
   bool group_from_links = false;
   bool new_tabs_at_top = false;  // Mac's default: at the bottom.
+  bool space_strip_at_bottom = false;
   LayoutMode layout_mode = LayoutMode::kPerformance;
   bool peek_view = true;
   bool auto_peek_view = true;  // Mac's defaults.
@@ -1366,6 +1372,25 @@ TEST_F(SettingsWindowTest, ADoubleClickSwitchWithAnotherTextIsDropped) {
       shell, R"({"v":1,"type":"set_double_click_close","text":"maybe"})");
   host_.RunTasks();
   EXPECT_TRUE(actions_.calls.empty());
+}
+
+// Mac: SidebarSpacePagination.swift:9-12. Only the two choices can reach
+// the actions, and only after the page's callback has returned.
+TEST_F(SettingsWindowTest, PostsOnlyValidSpaceStripPositionChoices) {
+  const ShellId shell = Up();
+  window_.OnPageMessage(
+      shell,
+      R"({"v":1,"type":"set_sidebar_space_strip_position","text":"bottom"})");
+  window_.OnPageMessage(
+      shell,
+      R"({"v":1,"type":"set_sidebar_space_strip_position","text":"Top"})");
+  window_.OnPageMessage(
+      shell,
+      R"({"v":1,"type":"set_sidebar_space_strip_position","text":"top"})");
+  EXPECT_TRUE(actions_.calls.empty());
+  host_.RunTasks();
+  EXPECT_EQ((std::vector<std::string>{"space_strip:bottom", "space_strip:top"}),
+            actions_.calls);
 }
 
 // "Open new tabs", left out at Mac's default (bottom).

@@ -149,6 +149,21 @@ describe('shell.css', () => {
     expect(rule(".header[data-space-row='hidden']")).toContain('gap: 12px');
   });
 
+  // Mac: SidebarSpacesStripFooter.swift:11-52, SidebarViewController.swift:737-791.
+  it('gives the bottom strip the full sidebar width and five pixels before the toolbar', () => {
+    expect(rule('.sidebar')).toContain('padding: 8px');
+    expect(rule('.sidebar')).toContain('gap: 8px');
+    expect(rule('.sidebar > .bottom-space-strip')).toContain('margin-inline: -8px');
+    expect(rule('.bottom-space-strip + .sidebar-footer')).toContain('margin-top: -3px');
+  });
+
+  it('preserves the measured width when hidden and rounds all corners on the full floating form', () => {
+    expect(rule('.sidebar > .bottom-space-strip')).toContain('width: var(--sidebar-width)');
+    expect(rule('.shell[data-sidebar-revealed] .create-space-overlay[data-full]')).toContain(
+      'border-radius: 7px',
+    );
+  });
+
   it('keeps the sidebar between 193 and 500 (Mac MainSplitViewController.swift:9-10)', () => {
     const sidebar = rule('.sidebar');
     expect(sidebar).toContain('width: var(--sidebar-width)');

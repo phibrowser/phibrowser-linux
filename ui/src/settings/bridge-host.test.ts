@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { FakeBridge } from '../bridge/fake-page-bridge';
 import type { SettingsPageMessage } from '../bridge/settings-protocol';
 import { BridgeSettingsHost } from './bridge-host';
+import { FakeSettingsHost } from './fake-host';
 import type { SettingsState } from './host';
 
 describe('BridgeSettingsHost', () => {
@@ -53,6 +54,7 @@ describe('BridgeSettingsHost', () => {
       groupTabsOpenedFromLinks: false,
       restoreLastSession: true,
       newTabsAtTop: false,
+      sidebarSpaceStripPosition: 'top',
       layoutMode: 'performance',
       alwaysShowUrlPath: false,
       openTabIndicators: false,
@@ -82,6 +84,31 @@ describe('BridgeSettingsHost', () => {
     off();
     bridge.deliver({ ...signedIn, account: 'guest' });
     expect(told).toBe(1);
+  });
+
+  // Mac: GeneralSettingView.swift:481-486,558-563. Only the client's
+  // response changes the selection, as with the other settings cards.
+  it('requests either Space strip position and follows the client across changes', () => {
+    const bridge = new FakeBridge<SettingsState, SettingsPageMessage>();
+    const host = new BridgeSettingsHost(bridge);
+    expect(host.getState().sidebarSpaceStripPosition).toBe('top');
+    host.setSidebarSpaceStripPosition('bottom');
+    expect(host.getState().sidebarSpaceStripPosition).toBe('top');
+    bridge.deliver({ ...host.getState(), sidebarSpaceStripPosition: 'bottom' });
+    expect(host.getState().sidebarSpaceStripPosition).toBe('bottom');
+    host.setSidebarSpaceStripPosition('top');
+    expect(bridge.sent).toEqual([
+      { type: 'set_sidebar_space_strip_position', text: 'bottom' },
+      { type: 'set_sidebar_space_strip_position', text: 'top' },
+    ]);
+    expect(host.getState().newTabsAtTop).toBe(false);
+  });
+
+  it('records the same Space strip choice in the settings fake without applying it', () => {
+    const host = new FakeSettingsHost();
+    host.setSidebarSpaceStripPosition('bottom');
+    expect(host.calls).toEqual(['setSidebarSpaceStripPosition:bottom']);
+    expect(host.getState().sidebarSpaceStripPosition).toBe('top');
   });
 
   it('sends an Archive tabs after choice with its profile', () => {

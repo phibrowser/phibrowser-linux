@@ -146,6 +146,59 @@ TEST_F(SpaceIconPickerUiTest, ThePickerSitsCentredUnderTheItem) {
   }
 }
 
+// Mac SidebarSpacesStripFooter.swift:571-602 anchors the popover to the
+// visible part of the item. Linux keeps the two-pixel gap and eight-pixel
+// edge inset while the fixed box fits.
+TEST_F(SpaceIconPickerUiTest, PlacesThePickerWithinTheReportedHeight) {
+  struct Case {
+    int item_y;
+    int view_height;
+    int expected_y;
+  };
+  const Case cases[] = {
+      {40, 700, 66},    // Top row.
+      {386, 700, 412},  // Exactly enough below, even though above fits too.
+      {387, 700, 105},  // One pixel short below.
+      {290, 500, 8},    // Exactly enough above.
+      {35, 320, 32},    // Neither fits. More room below.
+      {260, 320, 8},    // More room above.
+      {250, 296, 8},    // Exactly the box and both margins.
+      {250, 290, 5},    // Give up only the margins.
+      {250, 280, 0},      {100, 200, 0},  // Shorter than the picker.
+      {40, 0, 0},         {40, -1, 0},
+      {100000, 700, 412},  // An anchor past the bottom after a resize.
+  };
+  for (const Case& c : cases) {
+    PageAction anchor = Anchor("work", 159, c.item_y);
+    anchor.view_height = c.view_height;
+    EXPECT_EQ(PlaceIconPicker(anchor).y, c.expected_y)
+        << c.item_y << " in " << c.view_height;
+  }
+}
+
+TEST_F(SpaceIconPickerUiTest, AClippedBottomItemOpensAboveTheNamedSpace) {
+  PageAction anchor;
+  ASSERT_TRUE(ParsePageAction(
+      R"({"v":1,"type":"icon_picker","space_id":"home","x":180,"y":632,)"
+      R"("width":12,"height":32,"view_width":1000,"view_height":700})",
+      &anchor));
+  ASSERT_EQ(anchor.kind, PageActionKind::kIconPicker);
+  picker_.Ask(kShell, "home");
+  picker_.Open(kShell, anchor);
+  ASSERT_GT(LastPickerId(), 0u);
+  ASSERT_FALSE(port_.shows.empty());
+  const OverlayRect box{55, 350, 262, 280};
+  EXPECT_EQ(port_.shows.back().rect, box);
+  EXPECT_EQ(port_.shows.back().regions, std::vector<OverlayRect>{box});
+}
+
+// Pinned cells share the horizontal helper and keep their own placement.
+TEST_F(SpaceIconPickerUiTest, ThePinnedIconPickerStillOpensBelowItsCell) {
+  PageAction anchor = Anchor("work", 159, 632);
+  anchor.kind = PageActionKind::kPinIconPicker;
+  EXPECT_EQ(PlaceIconPicker(anchor).y, 658);
+}
+
 // The Space's icon is the selected one.
 TEST_F(SpaceIconPickerUiTest, TheSpacesIconIsSelected) {
   const uint32_t id = OpenFor();
@@ -361,6 +414,48 @@ TEST_F(ThemeStripTest, TheStripSitsCentredUnderTheItem) {
                            OverlayManager::kThemePickerHeight}))
         << c.what;
   }
+}
+
+// The theme strip has the same visible anchor as Change Icon, but needs
+// only forty pixels (OverlayManager::kThemePickerHeight).
+TEST_F(ThemeStripTest, PlacesTheStripWithinTheReportedHeight) {
+  struct Case {
+    int item_y;
+    int view_height;
+    int expected_y;
+  };
+  const Case cases[] = {
+      {40, 700, 66},    // Top row.
+      {626, 700, 652},  // Exactly enough below.
+      {627, 700, 585},  // One pixel short below.
+      {50, 104, 8},     // Exactly enough above.
+      {12, 80, 32},     // Neither fits. More room below.
+      {44, 80, 8},      // More room above.
+      {24, 56, 8},     {24, 50, 5}, {12, 40, 0},        {2, 30, 0},
+      {0, 0, 0},       {0, -1, 0},  {100000, 700, 652},
+  };
+  for (const Case& c : cases) {
+    PageAction anchor = ThemeAnchor("work", 159, c.item_y);
+    anchor.view_height = c.view_height;
+    EXPECT_EQ(PlaceThemePicker(anchor).y, c.expected_y)
+        << c.item_y << " in " << c.view_height;
+  }
+}
+
+TEST_F(ThemeStripTest, AClippedBottomItemOpensAboveTheCurrentSpace) {
+  PageAction anchor;
+  ASSERT_TRUE(ParsePageAction(
+      R"({"v":1,"type":"theme_picker","space_id":"work","x":180,"y":632,)"
+      R"("width":12,"height":32,"view_width":1000,"view_height":700})",
+      &anchor));
+  ASSERT_EQ(anchor.kind, PageActionKind::kThemePicker);
+  picker_.AskTheme(kShell);
+  picker_.OpenTheme(kShell, anchor);
+  ASSERT_GT(LastStripId(), 0u);
+  ASSERT_FALSE(port_.shows.empty());
+  const OverlayRect box{70, 590, 232, 40};
+  EXPECT_EQ(port_.shows.back().rect, box);
+  EXPECT_EQ(port_.shows.back().regions, std::vector<OverlayRect>{box});
 }
 
 // The Space's theme is the one shown selected ("" when it has none: the

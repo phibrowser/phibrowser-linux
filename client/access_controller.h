@@ -100,6 +100,10 @@ inline constexpr StringSettingKey kPeekPanelSize{"peekPanelSize"};
 // "parked" too.
 inline constexpr StringSettingKey kAutoPictureInPictureMode{
     "autoPictureInPictureMode"};
+// Local to this machine. Only "bottom" moves the Space switcher away
+// from the top (Mac PhiPreferences.swift:373-377).
+inline constexpr StringSettingKey kSidebarSpaceStripPosition{
+    "sidebarSpaceStripPosition"};
 // The Phi window's layout mode: Mac's key, PhiPreferences.swift:
 // 381, whose raw values Windows stores under the same key
 // (phi_app_model.cc:78, :399). Read and written through client/layout_mode.h.

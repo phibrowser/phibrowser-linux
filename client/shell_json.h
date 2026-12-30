@@ -580,6 +580,7 @@ std::string MakeOnboardingState(const OnboardingView& view);
 //   set_new_tab:   text "ntp" or "omnibox": the new-tab behaviour chosen
 //   set_new_tabs_at_top: text "on" ("At the top") or "off" ("At the
 //                  bottom"): "Open new tabs"
+//   set_sidebar_space_strip_position: text "top" or "bottom".
 //   set_layout_mode: text "performance" or "balanced": a "Layout mode" card
 //   set_engine:    profile_id (not empty) and text, the keyword of the
 //                  search engine chosen for that profile
@@ -711,6 +712,7 @@ struct SettingsMessage {
     kClose,
     kNewTab,
     kNewTabsAtTop,
+    kSpaceStripPosition,
     kLayoutMode,
     kEngine,
     kOpenPage,
@@ -1051,6 +1053,8 @@ struct SettingsView {
   // "new_tabs_at_top": "Open new tabs" is "At the top" (left out while
   // false, Mac's default).
   bool new_tabs_at_top = false;
+  // "sidebar_space_strip_position" is omitted at the default ("top").
+  bool space_strip_at_bottom = false;
   // "layout_mode": "balanced", left out while Performance.
   LayoutMode layout_mode = LayoutMode::kPerformance;
   // "settings_profile": the profile whose settings `engines`, `engine` and
@@ -1388,6 +1392,9 @@ struct ShellState {
   // `has_new_tabs_at_top` (the client has told it).
   bool has_new_tabs_at_top = false;
   bool new_tabs_at_top = false;
+  // Once known, the shell receives both "bottom" and "top" explicitly.
+  bool has_space_strip_position = false;
+  bool space_strip_at_bottom = false;
   // The Phi window's layout: "layout_mode", the mode's name; in
   // a state message only when `has_layout_mode` (the client has told it).
   bool has_layout_mode = false;
@@ -1454,6 +1461,7 @@ enum class StateSlices {
   kTabIndicators,       // "tab_indicators" only
   kFooterButtons,       // "footer_buttons" only
   kNewTabsAtTop,        // "new_tabs_at_top" only
+  kSpaceStripPosition,  // "sidebar_space_strip_position" only
   kLayoutMode,          // "layout_mode" only
   kAlwaysShowUrlPath,   // "always_show_url_path" only
   kShortcutKeys,        // "shortcut_keys" only

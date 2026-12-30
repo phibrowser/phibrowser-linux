@@ -1,7 +1,7 @@
 // Copyright 2026 Phinomenon Inc.
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
-import type { LayoutMode } from '../bridge/protocol';
+import type { LayoutMode, SpaceStripPosition } from '../bridge/protocol';
 
 /**
  * What the settings page needs of the client. The
@@ -19,8 +19,8 @@ export type NewTabBehaviour = 'ntp' | 'omnibox';
 /** The Peek card's widths (Mac PeekPanelSize, PhiPreferences.swift:75-102). */
 export type PeekPanelSize = 'large' | 'medium' | 'small';
 
-/** "Layout mode" (Mac LayoutMode, PhiPreferences.swift:30-45). */
-export type { LayoutMode };
+/** Mac: PhiPreferences.swift:30-45,373-377. Shared with the shell page. */
+export type { LayoutMode, SpaceStripPosition };
 
 /** "Color appearance" (Mac UserAppearanceChoice, ThemeManager.swift:20-35). */
 export type AppearanceChoice = 'system' | 'light' | 'dark';
@@ -843,6 +843,8 @@ export interface SettingsState {
   readonly restoreLastSession: boolean;
   /** "Open new tabs" is "At the top" (Mac PhiPreferences newTabsAtTop, default false). */
   readonly newTabsAtTop: boolean;
+  /** Local to this machine (Mac PhiPreferences.swift:373-377). */
+  readonly sidebarSpaceStripPosition: SpaceStripPosition;
   /** "Layout mode" (Mac PhiPreferences layoutMode). */
   readonly layoutMode: LayoutMode;
   /** "Always show full URL" (Mac PhiPreferences alwaysShowURLPath, default off). */
@@ -917,6 +919,7 @@ export interface SettingsHost {
   setNewTab(behaviour: NewTabBehaviour): void;
   /** An "Open new tabs" card was chosen (true: "At the top"): applied at once. */
   setNewTabsAtTop(atTop: boolean): void;
+  setSidebarSpaceStripPosition(position: SpaceStripPosition): void;
   /** A profile's card is on screen: the client sends that profile's settings. */
   showProfile(id: string): void;
   /** That card was taken down (another row, another pane). */
@@ -1182,6 +1185,7 @@ export const INITIAL_STATE: SettingsState = {
   groupTabsOpenedFromLinks: false,
   restoreLastSession: true,
   newTabsAtTop: false,
+  sidebarSpaceStripPosition: 'top',
   layoutMode: 'performance',
   alwaysShowUrlPath: false,
   openTabIndicators: false,

@@ -39,7 +39,8 @@ export function useSidebarCover({
   root,
   possible,
   layout,
-  busy,
+  creating,
+  edgeDragged,
 }: {
   readonly client: ClientStore;
   readonly root: RefObject<HTMLElement | null>;
@@ -47,8 +48,8 @@ export function useSidebarCover({
   readonly possible: boolean;
   /** A change of it starts over: the sidebar goes, and so does a wait for it. */
   readonly layout: string;
-  /** The sidebar's own form is open or its edge is dragged. */
-  readonly busy: boolean;
+  readonly creating: boolean;
+  readonly edgeDragged: boolean;
 }): boolean {
   const [zone, setZone] = useState<PointerZone>('elsewhere');
   const [overlayOpen, setOverlayOpen] = useState(false);
@@ -64,13 +65,18 @@ export function useSidebarCover({
     [client],
   );
 
-  const shown = useSidebarReveal({
-    enabled: possible && visible,
+  const enabled = possible && visible;
+  const revealed = useSidebarReveal({
+    enabled,
     scope: layout,
-    zone,
+    // Crossing the edge inside the form must not keep its cover open after Cancel.
+    zone: creating ? 'elsewhere' : zone,
     inside,
-    held: busy || overlayOpen,
+    held: creating || edgeDragged || overlayOpen,
   });
+  // The menu can open New Space before the pointer has ever reached the edge.
+  // Only the form needs a temporary cover. Keep the usual hover state separate.
+  const shown = revealed || (enabled && creating);
 
   // In the commit that shows it: laid out, the sidebar may already be under the pointer, which
   // then enters it once, before an effect that waits for the paint would listen.

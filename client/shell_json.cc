@@ -1087,6 +1087,8 @@ bool ParseSettingsMessage(std::string_view json, SettingsMessage* message) {
       {"set_close", SettingsMessage::Type::kClose, false},
       {"set_new_tab", SettingsMessage::Type::kNewTab, true},
       {"set_new_tabs_at_top", SettingsMessage::Type::kNewTabsAtTop, true},
+      {"set_sidebar_space_strip_position",
+       SettingsMessage::Type::kSpaceStripPosition, true},
       {"set_layout_mode", SettingsMessage::Type::kLayoutMode, true},
       {"set_engine", SettingsMessage::Type::kEngine, true, true},
       {"set_open", SettingsMessage::Type::kOpenPage, true, true},
@@ -1749,6 +1751,9 @@ std::string MakeSettingsState(const SettingsView& view) {
   // "layout_mode" only while not Performance.
   if (view.layout_mode != LayoutMode::kPerformance) {
     state.Set("layout_mode", LayoutModeName(view.layout_mode));
+  }
+  if (view.space_strip_at_bottom) {
+    state.Set("sidebar_space_strip_position", "bottom");
   }
   // The switches are left out at their defaults: these are written when true,
   const std::pair<const char*, bool> written_when_true[] = {
@@ -2891,6 +2896,11 @@ std::string MakeStateMessage(const ShellState& state, StateSlices slices) {
   if ((all && state.has_new_tabs_at_top) ||
       slices == StateSlices::kNewTabsAtTop) {
     body.Set("new_tabs_at_top", state.new_tabs_at_top);
+  }
+  if ((all && state.has_space_strip_position) ||
+      slices == StateSlices::kSpaceStripPosition) {
+    body.Set("sidebar_space_strip_position",
+             state.space_strip_at_bottom ? "bottom" : "top");
   }
   if ((all && state.has_layout_mode) || slices == StateSlices::kLayoutMode) {
     body.Set("layout_mode", LayoutModeName(state.layout_mode));

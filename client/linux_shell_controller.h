@@ -499,6 +499,8 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // do not move (Mac States/TabOrder/README.md:268-271).
   void SetNewTabsAtTop(bool at_top);
   bool NewTabsAtTop() const { return base_state_.new_tabs_at_top; }
+  // The Space switcher position applies to existing and future windows.
+  void SetSpaceStripAtBottom(bool at_bottom);
   // The layout mode (Mac LayoutMode, PhiPreferences.swift:30-33):
   // every shell page is told it as the slice `layout_mode` when it changes,
   // and a page that comes up later in its full state. The page draws the

@@ -5,6 +5,7 @@ import {
   INITIAL_STATE,
   type AppearanceChoice,
   type LayoutMode,
+  type SpaceStripPosition,
   type ArchiveInterval,
   type ContentBlockingCategory,
   type CustomListSource,
@@ -88,6 +89,9 @@ export class FakeSettingsHost implements SettingsHost {
   }
   setNewTabsAtTop(atTop: boolean): void {
     this.calls.push(`setNewTabsAtTop:${atTop ? 'on' : 'off'}`);
+  }
+  setSidebarSpaceStripPosition(position: SpaceStripPosition): void {
+    this.calls.push(`setSidebarSpaceStripPosition:${position}`);
   }
   setLayoutMode(mode: LayoutMode): void {
     this.calls.push(`setLayoutMode:${mode}`);
