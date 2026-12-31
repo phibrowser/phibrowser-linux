@@ -387,6 +387,32 @@ TEST_F(PeekControllerTest, OpenAsTabMovesThePeeksTabToTheEnd) {
   EXPECT_EQ(closed_, (std::vector<int64_t>{kPeek}));
 }
 
+// Ctrl+O in the card is that button (Mac: the shortcut "Open Kiosk or Peek
+// in current Space", ShortcutsViewModel.swift:636). On the opener's page
+// the key keeps its ordinary meaning.
+TEST_F(PeekControllerTest, CtrlOInTheCardOpensItAsATab) {
+  Start();
+  tabs_.windows[kPeek] = PeekTab();
+  Announce(kPeek);
+  tabs_.calls.clear();
+  bool handled = false;
+  controller_.OnPageKey(100, 'O', true, false, false, &handled);
+  Run();
+  EXPECT_FALSE(handled);
+  controller_.OnPageKey(kPeek, 'O', true, true, false, &handled);
+  Run();
+  EXPECT_TRUE(Moves(tabs_.calls).empty());
+  EXPECT_TRUE(controller_.peek().IsPeek(kPeek));
+  handled = false;
+  controller_.OnPageKey(kPeek, 'O', true, false, false, &handled);
+  EXPECT_TRUE(handled);
+  EXPECT_TRUE(Moves(tabs_.calls).empty()) << "from a later task";
+  Run();
+  EXPECT_EQ(Moves(tabs_.calls),
+            (std::vector<std::string>{"move 900 50 100", "toend 100 50"}));
+  EXPECT_FALSE(controller_.peek().IsPeek(kPeek));
+}
+
 // With "Open new tabs: At the top" it goes before the first tab of the
 // normal list (Mac :5592-5594, placeAtNewTabPosition :5608-5610).
 TEST_F(PeekControllerTest, OpenAsTabAtTheTopGoesBeforeTheFirstNormalTab) {

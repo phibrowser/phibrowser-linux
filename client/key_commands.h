@@ -63,6 +63,10 @@ enum class Command {
   // A key given to it tells the shell page to copy the address of the
   // page in front (the shown Peek's, else the active tab's).
   kCopyUrl,
+  // A Kiosk window's own two, fixed: its page to the Space of its main
+  // button, and the list of Spaces.
+  kKioskOpenInSpace,
+  kKioskChooseSpace,
   // A Chromium command the user gave a key of its own
   // (KeyCommand::chromium_id says which): run with ExecuteChromiumCommand.
   kChromiumCommand,

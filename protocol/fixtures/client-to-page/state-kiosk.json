@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "type": "state",
+  "state": {
+    "kiosk": {
+      "incognito": false,
+      "fullscreen": false,
+      "busy": true,
+      "space_menu": true,
+      "profile_menu": true,
+      "profile": { "id": "Profile 1", "name": "Work" },
+      "primary_space": { "id": "s-2", "name": "Reading", "icon": "book" }
+    }
+  }
+}

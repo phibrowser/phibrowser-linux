@@ -3,14 +3,21 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { Bridge, ShellState } from '../bridge';
-import { useExtensionsButton } from '../shared/use-extensions-button';
+import { usableAnchor, useExtensionsButton } from '../shared/use-extensions-button';
+import { boxOf } from '../app/box-of';
 import { copyToClipboard } from '../app/clipboard';
 import { useContentRect } from '../shared/use-content-rect';
 import { t } from '../app/i18n';
 import { KioskToolbar } from './KioskToolbar';
 import './kiosk-page.css';
 
-interface PageState extends Pick<ShellState, 'nav' | 'content_fullscreen' | 'extensions'> {
+// The parts of the window's state this page keeps. A message with any other is not for it.
+const SLICES: readonly string[] = ['nav', 'content_fullscreen', 'kiosk'];
+
+interface PageState extends Pick<
+  ShellState,
+  'nav' | 'content_fullscreen' | 'extensions' | 'kiosk'
+> {
   readonly bridge: Bridge;
 }
 
@@ -38,6 +45,7 @@ export function KioskPage({ bridge, addressEnabled = true, extensionsEnabled }: 
   // A new window must never render the previous window's actions, even for one frame.
   if (page.bridge !== bridge) setPage({ bridge });
 
+  const root = useRef<HTMLDivElement>(null);
   const ready = useRef<Bridge | null>(null);
   useLayoutEffect(() => {
     let live = true;
@@ -47,14 +55,21 @@ export function KioskPage({ bridge, addressEnabled = true, extensionsEnabled }: 
         copyToClipboard(message.text);
         return;
       }
+      if (message.type === 'open_kiosk_space_menu') {
+        // As a click on the button, which may be gone or disabled by now.
+        const list = root.current?.querySelector<HTMLButtonElement>('.kiosk-space-list');
+        const anchor = list && !list.disabled && boxOf(list.getBoundingClientRect());
+        if (anchor && usableAnchor(anchor)) bridge.send({ type: 'kiosk_space_menu', ...anchor });
+        return;
+      }
       if (message.type !== 'state') return;
       const { state } = message;
       if (state.extensions && Object.keys(state).length === 1) {
         setPage((prev) => ({ ...prev, ...state }));
         return;
       }
-      if (Object.keys(state).some((key) => key !== 'nav' && key !== 'content_fullscreen')) return;
-      if (state.nav || state.content_fullscreen) setPage((prev) => ({ ...prev, ...state }));
+      if (Object.keys(state).some((key) => !SLICES.includes(key))) return;
+      setPage((prev) => ({ ...prev, ...state }));
     });
     // Mac: KioskBrowserContentViewController.swift:184-215. Listen before the first update.
     if (ready.current !== bridge) {
@@ -72,13 +87,38 @@ export function KioskPage({ bridge, addressEnabled = true, extensionsEnabled }: 
   const content = useContentRect(bridge, !fullscreen, hasNav);
   const menu = extensionsEnabled ?? page.extensions !== undefined;
   const extensionsButton = useExtensionsButton(bridge, 'toolbar', menu && hasNav && !fullscreen);
+  const { kiosk } = page;
+  const actions = kiosk && {
+    incognito: kiosk.incognito,
+    fullscreen: kiosk.fullscreen,
+    busy: kiosk.busy,
+    ...(kiosk.profile && { profile: kiosk.profile }),
+    ...(kiosk.primary_space && { primarySpace: kiosk.primary_space }),
+    onOpenInSpace(id: string) {
+      bridge.send({ type: 'kiosk_open_in_space', space_id: id });
+    },
+    ...(kiosk.space_menu && {
+      onSpaceMenu(anchor: ReturnType<typeof boxOf>) {
+        bridge.send({ type: 'kiosk_space_menu', ...anchor });
+      },
+    }),
+    ...(kiosk.profile_menu && {
+      onProfileMenu(anchor: ReturnType<typeof boxOf>) {
+        bridge.send({ type: 'profile_menu', ...anchor });
+      },
+    }),
+  };
   return (
-    <div className="kiosk-page">
+    <div className="kiosk-page" ref={root}>
       {!fullscreen && page.nav && (
         <KioskToolbar
           nav={page.nav}
           addressDisabled={!addressEnabled}
           {...copyAction(navigator)}
+          {...(actions && { actions })}
+          beforePress={(event) => {
+            extensionsButton.beforePress(event);
+          }}
           {...(menu && extensionsButton)}
           onBack={() => {
             bridge.send({ type: 'nav_back' });

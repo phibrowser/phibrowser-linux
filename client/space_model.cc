@@ -250,6 +250,14 @@ bool SpaceModel::EditAgentSpace(const std::string& space_id,
   return false;
 }
 
+std::vector<SpaceInfo> SpaceModel::AllSpaceTargets() const {
+  std::vector<SpaceInfo> spaces = listed_;
+  for (const AgentSpace& agent : agent_) {
+    spaces.push_back(agent.info);
+  }
+  return spaces;
+}
+
 std::vector<SpaceInfo> SpaceModel::ListedIn(int64_t shell) const {
   std::vector<SpaceInfo> spaces = listed_;
   for (const AgentSpace& space : agent_) {

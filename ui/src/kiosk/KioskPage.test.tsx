@@ -41,7 +41,7 @@ function update(bridge: FakeBridge, state: ShellState) {
 
 const next = { ...nav, url: 'https://next.test/', can_go_back: true };
 
-// Choice: only nav and content_fullscreen may arrive on the dedicated bridge.
+// Choice: only nav, content_fullscreen and kiosk may arrive on the dedicated bridge.
 it('keeps the latest navigation per window and rejects ordinary shell snapshots', () => {
   const left = new FakeBridge();
   const right = new FakeBridge();
@@ -633,4 +633,97 @@ it('keeps press, click and late layout callbacks local to the live button', () =
   current.report();
   fireEvent.resize(window);
   expect(fresh.sent).toHaveLength(1);
+});
+
+const kiosk = {
+  incognito: false,
+  fullscreen: false,
+  busy: false,
+  space_menu: true,
+  profile_menu: true,
+  profile: { id: 'Default', name: 'Personal' },
+  primary_space: { id: 's-2', name: 'Reading', icon: 'book' },
+};
+const box = { x: 500, y: 7, width: 20, height: 24 };
+
+function boxed() {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(box.x, box.y, box.width, box.height),
+  );
+}
+const sentBy = (bridge: FakeBridge) =>
+  bridge.sent.filter(({ type }) => type.startsWith('kiosk_') || type === 'profile_menu');
+
+// Mac: KioskBrowserToolbar.swift:109-120,978-1043. The host resolves the
+// Space and shows both menus; the page only names the choice or the button.
+it('hands the toolbar actions to this window and waits while one is under way', () => {
+  boxed();
+  const bridge = new FakeBridge();
+  const other = new FakeBridge();
+  const a = within(render(<KioskPage bridge={bridge} />).container);
+  render(<KioskPage bridge={other} />);
+  // The slice may come before the first navigation.
+  update(bridge, { kiosk });
+  expect(a.queryByRole('toolbar')).toBeNull();
+  update(bridge, { nav });
+  fireEvent.click(a.getByRole('button', { name: 'Open in Reading' }));
+  fireEvent.click(a.getByRole('button', { name: 'Choose Space' }));
+  fireEvent.click(a.getByRole('button', { name: 'Switch Profile' }));
+  const sent = [
+    { type: 'kiosk_open_in_space', space_id: 's-2' },
+    { type: 'kiosk_space_menu', ...box },
+    { type: 'profile_menu', ...box },
+  ];
+  expect(sentBy(bridge)).toEqual(sent);
+  expect(sentBy(other)).toEqual([]);
+
+  update(bridge, { kiosk: { ...kiosk, busy: true } });
+  for (const name of ['Open in Reading', 'Choose Space', 'Switch Profile']) {
+    expect(a.getByRole<HTMLButtonElement>('button', { name }).disabled).toBe(true);
+  }
+  update(bridge, { kiosk: { ...kiosk, space_menu: false, profile_menu: false } });
+  expect(a.queryByRole('button', { name: 'Choose Space' })).toBeNull();
+  expect(a.queryByRole('button', { name: 'Switch Profile' })).toBeNull();
+  expect(a.getByText('Personal')).toBeTruthy();
+  update(bridge, { kiosk: { ...kiosk, incognito: true } });
+  expect(a.queryByRole('button', { name: 'Open in Reading' })).toBeNull();
+});
+
+// Choice: the keyboard goes back to the page before a menu opens, with or
+// without the extensions menu.
+it('gives the keyboard back before a menu press without the extensions menu', () => {
+  const bridge = new FakeBridge();
+  render(<KioskPage bridge={bridge} />);
+  update(bridge, { nav });
+  update(bridge, { kiosk });
+  try {
+    shellFocusedAt(8000);
+    pressAt(screen.getByRole('button', { name: 'Choose Space' }), 0, 7999);
+    expect(bridge.sent.filter(({ type }) => type === 'focus_content')).toHaveLength(1);
+  } finally {
+    shellFocusedAt(Number.NEGATIVE_INFINITY);
+  }
+});
+
+// Choice: a key opens the list where a press on its button would.
+it('answers the Space list key with the box of its button', () => {
+  boxed();
+  const bridge = new FakeBridge();
+  render(<KioskPage bridge={bridge} />);
+  const ask = () => {
+    act(() => {
+      bridge.emit({ type: 'open_kiosk_space_menu' });
+    });
+  };
+  ask();
+  update(bridge, { nav });
+  update(bridge, { kiosk: { ...kiosk, busy: true } });
+  ask();
+  expect(sentBy(bridge)).toEqual([]);
+  update(bridge, { kiosk });
+  ask();
+  expect(sentBy(bridge)).toEqual([{ type: 'kiosk_space_menu', ...box }]);
+  update(bridge, { content_fullscreen: { active: true } });
+  ask();
+  expect(sentBy(bridge)).toHaveLength(1);
 });

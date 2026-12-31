@@ -270,6 +270,10 @@ extern "C"
       g_delegate->access()->SignOut();
     }
   });
+  g_demo->SetOpenKiosk([](int64_t window, const std::string& url) {
+    return g_delegate && g_delegate->framework() &&
+           g_delegate->framework()->OpenUrlInKiosk(window, url.c_str());
+  });
   g_demo->SetAutoArchiveScan([] {
     if (g_delegate) {
       g_delegate->DemoAutoArchiveScanSoon();

@@ -64,6 +64,9 @@ class KioskProfileReplacement {
   // may report it synchronously. Until then both windows stay in place.
   Action OnSourceClose(const Attempt& attempt, SourceClose result);
 
+  // From Begin until the attempt failed or the source answered its close.
+  bool pending() const { return pending_ != nullptr; }
+
  private:
   enum class SourceState { kOpen, kClosing, kClosed };
   SourceState source_ = SourceState::kOpen;

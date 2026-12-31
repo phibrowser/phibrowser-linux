@@ -25,6 +25,29 @@ SpaceModel Three() {
   return model;
 }
 
+// Mac: KioskBrowserToolbar.swift:764-774 and SpaceManager.swift:8057-8075.
+// Both menus see all agents. A window strip sees only its own.
+TEST(SpaceModelTest, AllSpaceTargetsPreserveTheStripAndAllAgentHosts) {
+  auto model = Three();
+  const auto incognito = model.AddIncognitoSpace();
+  model.PlaceIncognitoSpaces({"a", incognito, "b", "c"});
+  SpaceModel::AgentSpace left;
+  left.info = S("agentspace-1");
+  left.host = 8;
+  SpaceModel::AgentSpace right;
+  right.info = S("agentspace-2");
+  right.host = 9;
+  model.SetAgentSpaces({right, left});
+  auto expected = model.listed();
+  ASSERT_EQ(expected.at(1).id, incognito);
+  expected.push_back(right.info);
+  expected.push_back(left.info);
+  EXPECT_EQ(model.AllSpaceTargets(), expected);
+  auto local = model.listed();
+  local.push_back(left.info);
+  EXPECT_EQ(model.ListedIn(8), local);
+}
+
 // What a Space may store as its icon (Mac IconPickerSelection.fromStorageValue,
 // IconPickerSelection.swift:40-56): a Phi icon value, or "emoji:" and an id
 // of the emoji catalog, exactly (:48-53; EmojiCatalog.text(for:) is exact).

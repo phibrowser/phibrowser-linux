@@ -37,6 +37,7 @@
 #include "client/history_page_json.h"
 #include "client/layout_mode.h"
 #include "client/pinned_tabs.h"
+#include "client/profile_list.h"
 #include "client/store/sync_pane_source.h"
 #include "client/store/sync_setup_source.h"
 #include "client/store/tab_archive_store.h"
@@ -146,10 +147,13 @@ TEST(ProtocolFixturesTest, ClientToPageFixturesAreTheOnesTheClientKnows) {
                                    "state-tabs-empty",
                                    "state-unknown-slice",
                                    "open_downloads",
+                                   "open_kiosk_space_menu",
                                    "space_profile",
                                    "extensions_popup",
                                    "open_profile_dialog",
                                    "state-extensions",
+                                   "state-kiosk",
+                                   "state-kiosk-incognito",
                                    "state-incognito",
                                    "state-layout-mode",
                                    "state-always-show-url-path",
@@ -679,6 +683,8 @@ TEST(ProtocolFixturesTest, PageToClientFixturesAreTheOnesTheClientKnows) {
                                    "downloads_button",
                                    "downloads_button_press",
                                    "profile_menu",
+                                   "kiosk_open_in_space",
+                                   "kiosk_space_menu",
                                    "feedback_button",
                                    "space_profile_menu",
                                    "space_profile_create",
@@ -965,6 +971,32 @@ TEST(ProtocolFixturesTest, AnOpenCellShowsThePageTitleOnlyWithoutARecordTitle) {
   EXPECT_EQ("Example Domain", title());
   state.pinned[0].record.title = "Mail";
   EXPECT_EQ("Mail", title());
+}
+
+// What a Kiosk window's toolbar offers.
+TEST(ProtocolFixturesTest, ClientToPageStateKiosk) {
+  ShellState state;
+  state.kiosk.busy = true;
+  state.kiosk.space_menu = true;
+  state.kiosk.profile_menu = true;
+  state.kiosk.profile = ProfileInfo{"Profile 1", "Work", true};
+  SpaceInfo space;
+  space.id = "s-2";
+  space.name = "Reading";
+  space.icon = "book";
+  space.color = "#112233";
+  state.kiosk.primary_space = space;
+  EXPECT_TRUE(JsonEq(LoadCompact("client-to-page", "state-kiosk"),
+                     MakeStateMessage(state, StateSlices::kKioskActions)));
+  EXPECT_EQ(MakeStateMessage(state, StateSlices::kAll).find("kiosk"),
+            std::string::npos);
+  state.kiosk = KioskActionsState();
+  state.kiosk.incognito = true;
+  state.kiosk.fullscreen = true;
+  EXPECT_TRUE(JsonEq(LoadCompact("client-to-page", "state-kiosk-incognito"),
+                     MakeStateMessage(state, StateSlices::kKioskActions)));
+  EXPECT_TRUE(JsonEq(LoadCompact("client-to-page", "open_kiosk_space_menu"),
+                     MakeOpenKioskSpaceMenuMessage()));
 }
 
 // The extensions of the presented instance.
@@ -1352,6 +1384,20 @@ TEST(ProtocolFixturesTest, MenuAndPickerFixturesAreRead) {
   EXPECT_EQ(660, action.y);
   EXPECT_EQ(24, action.width);
   EXPECT_EQ(24, action.height);
+  // A Kiosk window's toolbar.
+  action = ReadAction("kiosk_open_in_space");
+  EXPECT_EQ(PageActionKind::kKioskOpenInSpace, action.kind);
+  EXPECT_EQ("s-2", action.space_id);
+  action = ReadAction("kiosk_space_menu");
+  EXPECT_EQ(PageActionKind::kKioskSpaceMenu, action.kind);
+  EXPECT_EQ(530, action.x);
+  EXPECT_EQ(7, action.y);
+  EXPECT_EQ(20, action.width);
+  EXPECT_EQ(24, action.height);
+  EXPECT_FALSE(ParsePageAction(
+      R"({"v":1,"type":"kiosk_open_in_space","space_id":""})", &action));
+  EXPECT_FALSE(ParsePageAction(
+      R"({"v":1,"type":"kiosk_space_menu","x":1,"y":2,"width":3})", &action));
   action = ReadAction("icon_picker");
   EXPECT_EQ(PageActionKind::kIconPicker, action.kind);
   EXPECT_EQ("s-2", action.space_id);

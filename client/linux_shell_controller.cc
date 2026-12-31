@@ -12,7 +12,9 @@
 #include "client/history_page_json.h"
 #include "client/history_route.h"
 #include "client/history_tab_pages.h"
+#include "client/kiosk_space_transfer.h"
 #include "client/link_tab_grouping.h"
+#include "client/menu_specs.h"
 #include "client/pinned_tabs.h"
 
 #include <algorithm>
@@ -1771,6 +1773,7 @@ void LinuxShellController::SetSpaces(SpaceSource* source,
   // published as its Spaces are shown.
   if (new_store) {
     PublishSpaceMenu("[]");
+    RefreshKioskActions();
   }
   // The account's rules reach the framework once its store is open
   // (the delegate sets the store after OnFrameworkReady).
@@ -4117,6 +4120,7 @@ void LinuxShellController::OnShellFrame(phi_framework::ShellId shell,
       kiosk->content_fullscreen = content;
       SendKioskState(shell, StateSlices::kContentFullscreen);
     }
+    RefreshKioskActions();
     return;
   }
   const WindowFrame frame =
@@ -4850,6 +4854,147 @@ void LinuxShellController::SendKioskState(phi_framework::ShellId shell,
   host_->PostToShellPage(shell, MakeStateMessage(state, slice).c_str());
 }
 
+LinuxShellController::KioskSpaceChoice LinuxShellController::KioskSpaces(
+    const Kiosk& kiosk) const {
+  KioskSpaceChoice choice;
+  choice.targets =
+      KioskSpaceTargets(space_model_, kiosk.off_the_record, SpacesEnabled());
+  if (choice.targets.empty()) {
+    return choice;
+  }
+  // Mac: KioskBrowserToolbar.swift:792-812.
+  const auto current = windows_.find(FocusedNormalShell());
+  choice.active = current != windows_.end() ? current->second->current_space
+                                            : spaces_->LastActiveSpace();
+  choice.primary = KioskPrimarySpaceId(choice.targets, kiosk.preferred_space_id,
+                                       choice.active, DefaultSpaceId());
+  return choice;
+}
+
+bool LinuxShellController::KioskIsBusy(const Kiosk& kiosk) const {
+  return kiosk.closing || !kiosk.transfer.expired() ||
+         kiosk.replacement->pending() || kiosk.incoming;
+}
+
+KioskActionsState LinuxShellController::ActionsOf(const Kiosk& kiosk) const {
+  KioskActionsState state;
+  state.incognito = kiosk.off_the_record;
+  state.fullscreen = kiosk.fullscreen;
+  state.busy = KioskIsBusy(kiosk);
+  if (kiosk.off_the_record) {
+    return state;
+  }
+  const auto profile =
+      std::ranges::find(base_state_.profiles, kiosk.profile, &ProfileInfo::id);
+  if (profile != base_state_.profiles.end()) {
+    state.profile = *profile;
+  }
+  // Mac: KioskBrowserToolbar.swift:598-600.
+  state.profile_menu = !base_state_.profiles.empty();
+  const KioskSpaceChoice choice = KioskSpaces(kiosk);
+  const auto primary =
+      std::ranges::find(choice.targets, choice.primary, &SpaceInfo::id);
+  if (tab_backend_ && primary != choice.targets.end()) {
+    state.primary_space = *primary;
+    state.space_menu = true;
+  }
+  return state;
+}
+
+void LinuxShellController::RefreshKioskActions() {
+  // A post may re-enter and end a Kiosk: walk a copy of the ids.
+  std::vector<int64_t> ids;
+  ids.reserve(kiosks_.size());
+  for (const auto& [id, kiosk] : kiosks_) {
+    ids.push_back(id);
+  }
+  for (const int64_t id : ids) {
+    const auto it = kiosks_.find(id);
+    if (it == kiosks_.end() || it->second.phase != Kiosk::Phase::kShown) {
+      continue;
+    }
+    ShellState state;
+    state.kiosk = ActionsOf(it->second);
+    if (it->second.told_actions == state.kiosk) {
+      continue;
+    }
+    it->second.told_actions = state.kiosk;
+    host_->PostToShellPage(
+        it->second.shell,
+        MakeStateMessage(state, StateSlices::kKioskActions).c_str());
+  }
+}
+
+void LinuxShellController::OpenKioskMenu(
+    const Kiosk& kiosk,
+    MenuSpec menu,
+    std::function<void(const std::string&)> choose) {
+  // The toolbar is hidden while a page is fullscreen.
+  if (menu.items.empty() || kiosk.content_fullscreen || KioskIsBusy(kiosk) ||
+      overlay_manager_.ModalOpen(kiosk.shell)) {
+    return;
+  }
+  overlay_manager_.OpenMenu(
+      kiosk.shell, std::move(menu),
+      [this, shell = kiosk.shell, birth = kiosk.birth, tab = kiosk.active_tab,
+       store = store_generation_,
+       choose = std::move(choose)](const OverlayResult& result) {
+        if (result.kind != OverlayResult::Kind::kChosen) {
+          return;
+        }
+        PostClosure(
+            0, [this, shell, birth, tab, store, choose, id = result.id] {
+              const Kiosk* current = KioskOfShell(shell);
+              if (current && current->birth == birth &&
+                  current->active_tab == tab && store == store_generation_) {
+                choose(id);
+              }
+            });
+      });
+}
+
+// Mac: KioskBrowserToolbar.swift:1015-1043.
+void LinuxShellController::OpenKioskSpaceMenu(const Kiosk& kiosk,
+                                              const PageAction& button) {
+  KioskSpaceChoice choice = KioskSpaces(kiosk);
+  MenuSpec menu = BuildKioskSpaceMenu(choice.targets, choice.primary, button.x,
+                                      button.y + button.height);
+  OpenKioskMenu(
+      kiosk, std::move(menu),
+      [this, shell = kiosk.shell,
+       offered = std::move(choice.targets)](const std::string& row) {
+        // The Space chosen must still be the one that was offered.
+        const auto was = std::ranges::find_if(offered, [&](const auto& space) {
+          return row == menu_id::kSpacePrefix + space.id;
+        });
+        const auto now = space_model_.AllSpaceTargets();
+        if (was == offered.end() ||
+            std::ranges::none_of(now, [&](const auto& space) {
+              return space.id == was->id && space.profile_id == was->profile_id;
+            })) {
+          return;
+        }
+        TransferKioskPage(shell, was->id);
+      });
+}
+
+// Mac: KioskBrowserToolbar.swift:598-625.
+void LinuxShellController::OpenKioskProfileMenu(const Kiosk& kiosk,
+                                                const PageAction& button) {
+  if (kiosk.off_the_record || kiosk.fullscreen) {
+    return;
+  }
+  OpenKioskMenu(kiosk,
+                BuildKioskProfileMenu(base_state_.profiles, kiosk.profile,
+                                      button.x, button.y + button.height),
+                [this, browser = kiosk.browser](const std::string& row) {
+                  const std::string_view prefix = menu_id::kProfilePrefix;
+                  if (row.starts_with(prefix)) {
+                    SwitchKioskProfile(browser, row.substr(prefix.size()));
+                  }
+                });
+}
+
 // Mac KioskBrowserWindowController.swift:326-346. Never fall back to the
 // selected Space, even when both Browsers have the same visible URL.
 void LinuxShellController::NavigateKiosk(const Kiosk& kiosk,
@@ -4925,7 +5070,14 @@ void LinuxShellController::KioskKey(const Kiosk& kiosk,
     return;
   }
   constexpr int kFocusSearch = 39002;  // Chromium IDC_FOCUS_SEARCH.
-  if (!shortcuts_.MapChord(vk, modifiers, &key)) {
+  // Mac: CommandDispatcher.swift:442-451. A Kiosk's own two keys come
+  // before every other binding, and are taken even with nothing to do.
+  if (vk == kVkO && modifiers == phi_framework::kShellKeyCtrl) {
+    key.command = Command::kKioskOpenInSpace;
+  } else if (vk == kVkO && modifiers == (phi_framework::kShellKeyCtrl |
+                                         phi_framework::kShellKeyShift)) {
+    key.command = Command::kKioskChooseSpace;
+  } else if (!shortcuts_.MapChord(vk, modifiers, &key)) {
     // A Chromium default may have aliases. A mapped or disabled chord
     // above always wins, and we don't reserve any new keys.
     const auto owners = shortcuts_.OwnersOf({vk, modifiers});
@@ -4952,6 +5104,8 @@ void LinuxShellController::KioskKey(const Kiosk& kiosk,
     case Command::kCopyUrl:
     case Command::kCloseTab:
     case Command::kCloseWindow:
+    case Command::kKioskOpenInSpace:
+    case Command::kKioskChooseSpace:
       break;
     case Command::kChromiumCommand:
       if (key.chromium_id != kCommandIdStop &&
@@ -5020,6 +5174,16 @@ void LinuxShellController::KioskKey(const Kiosk& kiosk,
               shell, MakeCopyUrlMessage(current->nav.copy_url).c_str());
         }
         break;
+      case Command::kKioskOpenInSpace:
+        TransferKioskPage(shell, std::nullopt);
+        break;
+      case Command::kKioskChooseSpace:
+        // The page knows where the button is and answers with its box.
+        if (!current->content_fullscreen) {
+          host_->PostToShellPage(shell,
+                                 MakeOpenKioskSpaceMenuMessage().c_str());
+        }
+        break;
       default:
         break;
     }
@@ -5034,6 +5198,24 @@ bool LinuxShellController::CanOpenKiosk() const {
          (!gate_ || gate_->CanOpenPhiWindow());
 }
 
+int64_t LinuxShellController::SwitchKioskProfile(int64_t source,
+                                                 std::string profile_id) {
+  auto it = kiosks_.find(source);
+  if (it == kiosks_.end()) {
+    return 0;
+  }
+  // Mac: KioskBrowserWindowController.swift:406-411,514-515. Capture
+  // the focused page's URL and this window's preference at selection.
+  const auto& kiosk = it->second;
+  return PrepareKioskReplacement(
+      source, {std::move(profile_id), kiosk.nav.url, kiosk.preferred_space_id},
+      [this, shell = kiosk.shell](int64_t target) {
+        if (target) {
+          OnShellCloseRequested(shell);
+        }
+      });
+}
+
 int64_t LinuxShellController::PrepareKioskReplacement(
     int64_t source,
     KioskProfileReplacement::Request request,
@@ -5043,8 +5225,11 @@ int64_t LinuxShellController::PrepareKioskReplacement(
     return 0;
   }
   const auto& kiosk = it->second;
+  // Mac: KioskBrowserWindowController.swift:524,691. A replacement
+  // cannot start a switch of its own until the source has closed. Nor can
+  // a page on its way to a Space.
   if (kiosk.phase != Kiosk::Phase::kShown || kiosk.off_the_record ||
-      kiosk.closing) {
+      kiosk.closing || kiosk.incoming || !kiosk.transfer.expired()) {
     return 0;
   }
   const KioskProfileReplacement::Context context{
@@ -5067,9 +5252,11 @@ int64_t LinuxShellController::PrepareKioskReplacement(
     pending.replacement->OnPrepared(
         attempt, KioskProfileReplacement::Preparation::kFailed,
         {pending.profile, false, base_state_.profiles});
+    RefreshKioskActions();
     return 0;
   }
   kiosk_preparations_.emplace(id, std::move(pending));
+  RefreshKioskActions();
   return id;
 }
 
@@ -5086,8 +5273,9 @@ bool LinuxShellController::CanContinueKioskRequest(int64_t request_id) {
          it->second.shell == pending.shell &&
          it->second.profile == pending.profile && !it->second.fullscreen &&
          it->second.replacement == pending.replacement &&
-         it->second.phase == Kiosk::Phase::kShown && !it->second.closing &&
-         ListsProfile(pending.attempt->profile_id) && CanOpenKiosk();
+         !it->second.incoming && it->second.phase == Kiosk::Phase::kShown &&
+         !it->second.closing && ListsProfile(pending.attempt->profile_id) &&
+         CanOpenKiosk();
 }
 
 void LinuxShellController::OnKioskRequestFinished(int64_t request_id,
@@ -5129,8 +5317,40 @@ void LinuxShellController::OnKioskRequestFinished(int64_t request_id,
     target->second.closing = true;
     host_->RequestCloseShell(target->second.shell);
   }
-  pending.done(
-      action == Replacement::Action::kRequestSourceClose ? new_window_id : 0);
+  if (action == Replacement::Action::kRequestSourceClose) {
+    // Bind both live instances before done can synchronously close either.
+    source->second.outgoing = pending.attempt;
+    target->second.incoming = pending.attempt;
+    if (!pending.attempt->preferred_space_id.empty()) {
+      target->second.preferred_space_id = pending.attempt->preferred_space_id;
+    }
+    pending.done(new_window_id);
+  } else {
+    pending.done(0);
+  }
+  RefreshKioskActions();
+}
+
+// Mac: KioskBrowserWindowController.swift:735-769. Shell rules 17-19
+// supply the final answer directly. Only a veto withdraws the new window.
+void LinuxShellController::FinishKioskSwitch(
+    Kiosk& source,
+    KioskProfileReplacement::SourceClose result) {
+  auto attempt = std::exchange(source.outgoing, nullptr);
+  if (!attempt) {
+    return;
+  }
+  const auto action = source.replacement->OnSourceClose(attempt, result);
+  for (auto& [id, target] : kiosks_) {
+    if (target.incoming == attempt) {
+      target.incoming.reset();
+      if (action == KioskProfileReplacement::Action::kWithdrawReplacement &&
+          !host_->IsQuitInProgress()) {
+        OnShellCloseRequested(target.shell);
+      }
+      return;
+    }
+  }
 }
 
 phi_framework::ShellId LinuxShellController::OnKioskNeedsShell(
@@ -5144,10 +5364,11 @@ phi_framework::ShellId LinuxShellController::OnKioskNeedsShell(
   }
   // Reserve the Browser before creating the hidden window: even that
   // call can re-enter. Mac: KioskBrowserWindowController.swift:237.
-  kiosks_.emplace(window_id, Kiosk{.browser = window_id,
-                                   .profile = profile_id,
-                                   .off_the_record = off_the_record,
-                                   .birth = ++last_kiosk_birth_});
+  Kiosk& created = kiosks_[window_id];
+  created.browser = window_id;
+  created.profile = profile_id;
+  created.off_the_record = off_the_record;
+  created.birth = ++last_kiosk_birth_;
   const auto shell =
       host_->CreateShellOfKind(phi_framework::kShellKindKiosk, 560, 650);
   auto it = kiosks_.find(window_id);
@@ -6175,6 +6396,16 @@ void LinuxShellController::PeekKey(int64_t peek,
     PostClosure(0, [this, peek] { peek_->Close(peek); });
     return;
   }
+  if (vk == kVkO && modifiers == phi_framework::kShellKeyCtrl) {
+    // The strip's Open as Tab. A Kiosk window has the same key for its page.
+    *handled = true;
+    PostClosure(0, [this, peek, shell = opener->shell] {
+      if (peek_->Shown(shell) == peek && !overlay_manager_.ModalOpen(shell)) {
+        peek_->OpenAsTab(peek);
+      }
+    });
+    return;
+  }
   // Every other key is a key of the opener's Phi window, with the Peek's id
   // kept for RunPeekKey (as PanelKey): the page commands act on the Peek
   // (Mac BrowserState.swift:4851-4870), the others on the window.
@@ -6726,7 +6957,9 @@ LinuxShellController::PageWay LinuxShellController::OpenInSpace(
 }
 
 void LinuxShellController::OpenPage(int64_t instance, const WaitingPage& page) {
-  if (page.bypass_routing) {
+  if (page.transfer) {
+    DeliverKioskPage(*page.transfer, instance);
+  } else if (page.bypass_routing) {
     if (tab_backend_) {
       tab_backend_->OpenTabBypassingRouting(instance, page.url);
     }
@@ -7265,22 +7498,18 @@ void LinuxShellController::PushSpaceMenu() {
   std::vector<SpaceMenuRow> rows;
   if (SpacesEnabled()) {
     const std::map<std::string, int64_t> shown = ShownSpaceWindows();
-    const auto add = [&](const SpaceInfo& space) {
+    for (const SpaceInfo& space : space_model_.AllSpaceTargets()) {
       const auto window = shown.find(space.id);
       rows.push_back(
           {space.id, space.name, window == shown.end() ? 0 : window->second});
-    };
-    for (const SpaceInfo& space : space_model_.listed()) {
-      add(space);
-    }
-    for (const SpaceModel::AgentSpace& agent : space_model_.agent_spaces()) {
-      add(agent.info);
     }
   }
   const std::string json = SpaceMenuJson(rows);
   if (json != pushed_menu_) {
     PublishSpaceMenu(json);
   }
+  // The same moments change what a Kiosk's main button opens.
+  RefreshKioskActions();
 }
 
 void LinuxShellController::PublishSpaceMenu(const std::string& json) {
@@ -8127,8 +8356,10 @@ void LinuxShellController::MoveTab(phi_framework::ShellId shell,
 void LinuxShellController::OnShellPageReady(phi_framework::ShellId shell) {
   if (Kiosk* kiosk = KioskOfShell(shell)) {
     ++kiosk->key_generation;
+    kiosk->told_actions.reset();
     address_panel_.CancelInput(shell);
     overlay_manager_.OnShortcut(shell);
+    RefreshKioskActions();
     if (tab_backend_) {
       // A dedicated extensions slice advertises the menu even if empty.
       // OpenPopup reads the current list for this Browser on demand.
@@ -8526,6 +8757,17 @@ void LinuxShellController::OnShellPageMessage(phi_framework::ShellId shell,
               extensions_ui_.OpenPopup(shell, action);
             }
             break;
+          case PageActionKind::kKioskOpenInSpace:
+            if (!overlay_manager_.ModalOpen(shell)) {
+              TransferKioskPage(shell, action.space_id);
+            }
+            break;
+          case PageActionKind::kKioskSpaceMenu:
+            OpenKioskSpaceMenu(*kiosk, action);
+            break;
+          case PageActionKind::kProfileMenu:
+            OpenKioskProfileMenu(*kiosk, action);
+            break;
           default:
             NavigateKiosk(*kiosk, action.kind);
             break;
@@ -8676,6 +8918,7 @@ void LinuxShellController::OnShellCloseRequested(phi_framework::ShellId shell) {
       address_panel_.CancelInput(shell);
       extensions_ui_.ResetKiosk(shell);
       overlay_manager_.OnSpaceSwitched(shell);
+      RefreshKioskActions();
       kiosk = KioskOfShell(shell);
       if (kiosk && kiosk->closing && kiosk->phase != Kiosk::Phase::kGone) {
         host_->RequestCloseShell(shell);
@@ -8735,12 +8978,13 @@ void LinuxShellController::OnShellCloseRequested(phi_framework::ShellId shell) {
 }
 
 void LinuxShellController::OnShellClosed(phi_framework::ShellId shell) {
-  if (shell && std::erase_if(kiosks_, [shell](const auto& entry) {
-        return entry.second.shell == shell;
-      })) {
+  if (Kiosk* kiosk = KioskOfShell(shell)) {
+    FinishKioskSwitch(*kiosk, KioskProfileReplacement::SourceClose::kClosed);
+    kiosks_.erase(kiosk->browser);
     address_panel_.ForgetWindow(shell);
     extensions_ui_.ForgetWindow(shell);
     overlay_manager_.OnShellGone(shell);
+    RefreshKioskActions();
     return;
   }
   if (shell == 0) {
@@ -8805,10 +9049,15 @@ void LinuxShellController::OnShellCloseCancelled(phi_framework::ShellId shell) {
   if (Kiosk* kiosk = KioskOfShell(shell)) {
     if (kiosk->closing && kiosk->phase != Kiosk::Phase::kGone) {
       kiosk->closing = false;
-      if (kiosk->phase == Kiosk::Phase::kPresented && kiosk->active_tab > 0) {
+      if (kiosk->outgoing) {
+        FinishKioskSwitch(*kiosk,
+                          KioskProfileReplacement::SourceClose::kCancelled);
+      } else if (kiosk->phase == Kiosk::Phase::kPresented &&
+                 kiosk->active_tab > 0) {
         kiosk->phase = Kiosk::Phase::kShown;
         host_->ShowShell(shell, true);
       }
+      RefreshKioskActions();
       SendKioskState(shell, StateSlices::kContentFullscreen);
       SendKioskState(shell, StateSlices::kNav);
     }
@@ -8981,6 +9230,7 @@ void LinuxShellController::OnWindowChanged(
         snapshot.tab_count) {
       kiosk.phase = Kiosk::Phase::kShown;
       host_->ShowShell(shell, true);
+      RefreshKioskActions();
     }
     // ShowShell can re-enter, including with a newer snapshot or a close.
     SendKioskState(shell, StateSlices::kNav);
@@ -9940,6 +10190,9 @@ void LinuxShellController::HandleAction(phi_framework::ShellId shell,
     case PageActionKind::kProfileMenu:
       app_menu_.OnProfileButtonClick(shell, action);
       return;
+    case PageActionKind::kKioskOpenInSpace:
+    case PageActionKind::kKioskSpaceMenu:
+      return;  // A Kiosk window's page only.
     case PageActionKind::kFeedbackButton:
       feedback_.Open(shell);
       return;
@@ -10107,6 +10360,8 @@ void LinuxShellController::HandleAction(phi_framework::ShellId shell,
     case PageActionKind::kDownloadsButton:
     case PageActionKind::kDownloadsButtonPress:
     case PageActionKind::kProfileMenu:
+    case PageActionKind::kKioskOpenInSpace:
+    case PageActionKind::kKioskSpaceMenu:
     case PageActionKind::kFeedbackButton:
     case PageActionKind::kSpaceOverflow:
     case PageActionKind::kSpaceMenu:

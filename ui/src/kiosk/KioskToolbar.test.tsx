@@ -255,3 +255,210 @@ it('skips a collapsed extension anchor', () => {
   fireEvent.click(button);
   expect(open).not.toHaveBeenCalled();
 });
+
+function toolbarActions() {
+  return {
+    incognito: false,
+    fullscreen: false,
+    busy: false,
+    profile: { id: 'Default', name: 'Personal' },
+    primarySpace: { id: 'work', name: 'Work', icon: '' },
+    onProfileMenu: vi.fn(),
+    onSpaceMenu: vi.fn(),
+    onOpenInSpace: vi.fn(),
+  };
+}
+
+// Mac: KioskBrowserToolbar.swift:852-950,978-985,1015-1043.
+it('opens the supplied primary Space and anchors a separate native chooser at click time', () => {
+  const actions = toolbarActions();
+  render(<KioskToolbar nav={page} actions={actions} />);
+  const primary = screen.getByRole('button', { name: 'Open in Work' });
+  expect(primary.textContent).toBe('W');
+  expect(primary.title).toBe('Open in Work');
+  fireEvent.click(primary);
+  expect(actions.onOpenInSpace.mock.calls).toEqual([['work']]);
+  expect(actions.onSpaceMenu).not.toHaveBeenCalled();
+
+  const choose = screen.getByRole('button', { name: 'Choose Space' });
+  expect(choose.getAttribute('aria-haspopup')).toBe('menu');
+  const box = vi.spyOn(choose, 'getBoundingClientRect');
+  box.mockReturnValue(new DOMRect(0, 0, 0, 24));
+  fireEvent.click(choose);
+  expect(actions.onSpaceMenu).not.toHaveBeenCalled();
+  box.mockReturnValue(new DOMRect(510.6, 5, 23.8, 28));
+  fireEvent.click(choose);
+  expect(actions.onSpaceMenu.mock.calls).toEqual([[{ x: 511, y: 5, width: 23, height: 28 }]]);
+  expect(actions.onOpenInSpace).toHaveBeenCalledTimes(1);
+  expect(actions.onProfileMenu).not.toHaveBeenCalled();
+  expect(screen.queryByRole('menu')).toBeNull();
+});
+
+// Mac: KioskBrowserToolbar.swift:517-564,598-625.
+it('shows the current profile and hands its own anchor and press to the host', () => {
+  const actions = toolbarActions();
+  const beforePress = vi.fn();
+  render(
+    <KioskToolbar nav={page} actions={actions} beforePress={beforePress} onAddress={vi.fn()} />,
+  );
+  const profile = screen.getByRole('button', { name: 'Switch Profile', description: 'Personal' });
+  expect(profile.textContent).toBe('Personal');
+  expect(profile.getAttribute('aria-haspopup')).toBe('menu');
+  vi.spyOn(profile, 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 7, 132, 24));
+  fireEvent.mouseDown(profile);
+  fireEvent.click(profile);
+  expect(beforePress).toHaveBeenCalledTimes(1);
+  fireEvent.mouseDown(screen.getByRole('button', { name: 'Choose Space' }));
+  expect(beforePress).toHaveBeenCalledTimes(2);
+  expect(actions.onProfileMenu.mock.calls).toEqual([[{ x: 16, y: 7, width: 132, height: 24 }]]);
+  expect(actions.onOpenInSpace).not.toHaveBeenCalled();
+  expect(actions.onSpaceMenu).not.toHaveBeenCalled();
+});
+
+// Mac: KioskBrowserToolbar.swift:767-774,909,938 disables the Space buttons for
+// an Incognito source. Choice: leave them out, and the profile too, which Mac
+// keeps (:114-117,562): the Linux host refuses to change it for that source.
+it('offers neither a Space nor another profile from an Incognito window', () => {
+  const actions = toolbarActions();
+  const { rerender } = render(
+    <KioskToolbar nav={page} actions={{ ...actions, incognito: true }} />,
+  );
+  expect(screen.queryAllByRole('button')).toHaveLength(0);
+  expect(screen.getByRole('toolbar').textContent).toBe('example.test');
+
+  rerender(<KioskToolbar nav={page} actions={actions} />);
+  expect(screen.getAllByRole('button')).toHaveLength(3);
+});
+
+// Mac: KioskBrowserWindowController.swift:406,418 ignores a choice made in
+// fullscreen. Choice: disable the button, so that its menu offers none.
+it('keeps the profile readable but fixed in fullscreen, where a Space can still be chosen', () => {
+  const actions = toolbarActions();
+  const { rerender } = render(
+    <KioskToolbar nav={page} actions={{ ...actions, fullscreen: true }} />,
+  );
+  const profile = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Switch Profile' });
+  expect(profile().textContent).toBe('Personal');
+  expect(profile().disabled).toBe(true);
+  fireEvent.click(profile());
+  expect(actions.onProfileMenu).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Open in Work' }));
+  expect(actions.onOpenInSpace.mock.calls).toEqual([['work']]);
+
+  rerender(<KioskToolbar nav={page} actions={actions} />);
+  expect(profile().disabled).toBe(false);
+});
+
+// Mac: KioskBrowserWindowController.swift:377-383 takes one profile change at
+// a time. Choice: a pending move or profile change holds back both actions.
+it('holds back all actions on the page while the host waits for one', () => {
+  const actions = toolbarActions();
+  const { rerender } = render(<KioskToolbar nav={page} actions={{ ...actions, busy: true }} />);
+  const buttons = screen.getAllByRole<HTMLButtonElement>('button');
+  expect(buttons.map((button) => [button.getAttribute('aria-label'), button.disabled])).toEqual([
+    ['Switch Profile', true],
+    ['Open in Work', true],
+    ['Choose Space', true],
+  ]);
+  for (const button of buttons) {
+    vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 5, 24, 24));
+    fireEvent.click(button);
+  }
+  expect(actions.onProfileMenu).not.toHaveBeenCalled();
+  expect(actions.onOpenInSpace).not.toHaveBeenCalled();
+  expect(actions.onSpaceMenu).not.toHaveBeenCalled();
+
+  // A refused or failed attempt gives the same buttons back.
+  rerender(<KioskToolbar nav={page} actions={actions} />);
+  for (const button of buttons) {
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+  }
+  expect(actions.onProfileMenu).toHaveBeenCalledTimes(1);
+  expect(actions.onOpenInSpace).toHaveBeenCalledTimes(1);
+  expect(actions.onSpaceMenu).toHaveBeenCalledTimes(1);
+});
+
+// Choice: Spaces may share a name, so the target is told apart by its id. A
+// press begun on the previous target must not move the page to the next one.
+it('drops a press on a target replaced by one of the same name', () => {
+  const actions = toolbarActions();
+  const { rerender } = render(<KioskToolbar nav={page} actions={actions} />);
+  const pressed = screen.getByRole('button', { name: 'Open in Work' });
+  fireEvent.mouseDown(pressed);
+  const primarySpace = { ...actions.primarySpace, id: 'other-work' };
+  rerender(<KioskToolbar nav={page} actions={{ ...actions, primarySpace }} />);
+  fireEvent.click(pressed);
+  expect(actions.onOpenInSpace).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Open in Work' }));
+  expect(actions.onOpenInSpace.mock.calls).toEqual([['other-work']]);
+});
+
+// Mac: KioskBrowserToolbar.swift:517-536,764-812 always names the
+// current profile and resolves the target from what exists now.
+// Choice: a name without a button when the host offers no profile menu.
+it('drops each action the host withdraws and its button with it', () => {
+  const { onOpenInSpace, onSpaceMenu, onProfileMenu, ...state } = toolbarActions();
+  const labels = () =>
+    screen.queryAllByRole('button').map((button) => button.getAttribute('aria-label'));
+  const { rerender } = render(
+    <KioskToolbar nav={page} actions={{ ...state, onOpenInSpace, onSpaceMenu, onProfileMenu }} />,
+  );
+  expect(labels()).toEqual(['Switch Profile', 'Open in Work', 'Choose Space']);
+
+  rerender(<KioskToolbar nav={page} actions={{ ...state, onSpaceMenu }} />);
+  expect(labels()).toEqual(['Choose Space']);
+  expect(screen.getByRole('toolbar').textContent).toBe('Personalexample.test');
+
+  rerender(<KioskToolbar nav={page} actions={{ ...state, onOpenInSpace }} />);
+  expect(labels()).toEqual(['Open in Work']);
+
+  // The target and the profile are gone; callbacks left behind offer nothing.
+  const { incognito, fullscreen, busy } = state;
+  const gone = { incognito, fullscreen, busy, onOpenInSpace, onSpaceMenu, onProfileMenu };
+  rerender(<KioskToolbar nav={page} actions={gone} />);
+  expect(labels()).toEqual([]);
+  expect(screen.getByRole('toolbar').textContent).toBe('example.test');
+});
+
+// Mac: KioskBrowserToolbar.swift:500-515,529-565 draws the profile card and
+// has no tooltip here; :940-946 gives the Space list one.
+it('draws the profile card and leaves the profile button without a tooltip', () => {
+  render(<KioskToolbar nav={page} actions={toolbarActions()} />);
+  const profile = screen.getByRole('button', { name: 'Switch Profile' });
+  expect(profile.title).toBe('');
+  expect(profile.querySelector('.space-card-glyph')).not.toBeNull();
+  expect(screen.getByRole('button', { name: 'Choose Space' }).title).toBe('Choose Space');
+});
+
+// Mac: KioskBrowserToolbar.swift:104-108,144-161. A guard: each window's
+// toolbar takes its state and callbacks from its own host only.
+it('keeps the state and the actions of two windows apart', () => {
+  const first = toolbarActions();
+  const second = toolbarActions();
+  const a = render(<KioskToolbar nav={page} actions={first} />);
+  const b = render(<KioskToolbar nav={page} actions={second} />);
+  const left = within(a.container);
+  const right = within(b.container);
+  a.rerender(<KioskToolbar nav={page} actions={{ ...first, busy: true, fullscreen: true }} />);
+  for (const button of left.getAllByRole<HTMLButtonElement>('button')) {
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+  }
+  for (const button of right.getAllByRole<HTMLButtonElement>('button')) {
+    expect(button.disabled).toBe(false);
+    vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 5, 24, 24));
+    fireEvent.click(button);
+  }
+  for (const action of [first.onOpenInSpace, first.onSpaceMenu, first.onProfileMenu]) {
+    expect(action).not.toHaveBeenCalled();
+  }
+  expect(second.onOpenInSpace.mock.calls).toEqual([['work']]);
+  expect(second.onSpaceMenu).toHaveBeenCalledTimes(1);
+  expect(second.onProfileMenu).toHaveBeenCalledTimes(1);
+
+  a.rerender(<KioskToolbar nav={page} actions={{ ...first, incognito: true }} />);
+  expect(left.queryAllByRole('button')).toHaveLength(0);
+  expect(right.getAllByRole('button')).toHaveLength(3);
+});

@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "type": "state",
+  "state": {
+    "kiosk": {
+      "incognito": true,
+      "fullscreen": true,
+      "busy": false,
+      "space_menu": false,
+      "profile_menu": false
+    }
+  }
+}

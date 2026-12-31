@@ -137,6 +137,8 @@ constexpr ActionRow kActions[] = {
     {PageActionKind::kDownloadsButtonPress, true},
     // The footer's profile button: its menu greys its own rows.
     {PageActionKind::kProfileMenu, true},
+    {PageActionKind::kKioskOpenInSpace, false},
+    {PageActionKind::kKioskSpaceMenu, false},
     // The feedback form is the application's, not the Space's.
     {PageActionKind::kFeedbackButton, true},
     {PageActionKind::kIconPicker, true},

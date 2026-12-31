@@ -56,6 +56,7 @@ describe('client -> page fixtures', () => {
       'open_downloads',
       'open_icon_picker',
       'open_icon_picker_space',
+      'open_kiosk_space_menu',
       'open_pin_icon_picker',
       'open_profile_dialog',
       'open_theme_picker',
@@ -75,6 +76,8 @@ describe('client -> page fixtures', () => {
       'state-footer-buttons',
       'state-frame',
       'state-incognito',
+      'state-kiosk',
+      'state-kiosk-incognito',
       'state-layout-mode',
       'state-nav-only',
       'state-new-tabs-at-top',
@@ -866,6 +869,35 @@ describe('client -> page fixtures', () => {
     ).toBeNull();
   });
 
+  // The host resolves what a Kiosk window's toolbar offers.
+  it('reads the kiosk slice, with and without a profile and a Space', () => {
+    const kiosk = {
+      incognito: false,
+      fullscreen: false,
+      busy: true,
+      space_menu: true,
+      profile_menu: true,
+      profile: { id: 'Profile 1', name: 'Work' },
+      primary_space: { id: 's-2', name: 'Reading', icon: 'book' },
+    };
+    const read = (value: unknown) =>
+      parseClientMessage(JSON.stringify({ v: 1, type: 'state', state: { kiosk: value } }));
+    expect(read(kiosk)).toEqual({ type: 'state', state: { kiosk } });
+    const { profile, primary_space: space, ...flags } = kiosk;
+    expect(read(flags)).toEqual({ type: 'state', state: { kiosk: flags } });
+    for (const broken of [
+      null,
+      { ...kiosk, busy: 'yes' },
+      { ...kiosk, space_menu: undefined },
+      { ...kiosk, profile: { ...profile, name: 1 } },
+      { ...kiosk, profile: null },
+      { ...kiosk, primary_space: { ...space, id: '' } },
+      { ...kiosk, primary_space: { ...space, icon: undefined } },
+    ]) {
+      expect(read(broken)).toBeNull();
+    }
+  });
+
   it('reads the content_fullscreen slice', () => {
     expect(
       parseClientMessage(
@@ -1346,6 +1378,8 @@ describe('page -> client fixtures', () => {
     nav_forward: { type: 'nav_forward' },
     nav_reload: { type: 'nav_reload' },
     nav_stop: { type: 'nav_stop' },
+    kiosk_open_in_space: { type: 'kiosk_open_in_space', space_id: 's-2' },
+    kiosk_space_menu: { type: 'kiosk_space_menu', x: 530, y: 7, width: 20, height: 24 },
     navigate: { type: 'navigate', text: 'hello world' },
     address_panel: { type: 'address_panel', text: 'phi://settings', x: 8, y: 96, width: 460 },
     focus_content: { type: 'focus_content' },

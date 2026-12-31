@@ -20,11 +20,7 @@ std::vector<SpaceInfo> KioskSpaceTargets(const SpaceModel& model,
   if (source_incognito || !spaces_enabled) {
     return {};
   }
-  auto targets = model.listed();
-  for (const auto& agent : model.agent_spaces()) {
-    targets.push_back(agent.info);
-  }
-  return targets;
+  return model.AllSpaceTargets();
 }
 
 // Mac: KioskBrowserToolbar.swift:792-812.
@@ -50,7 +46,7 @@ std::optional<KioskSpaceTransfer> PlanKioskSpaceTransfer(
   if (target == targets.end()) {
     return std::nullopt;
   }
-  // Mac: SpaceManager.swift:6275-6281,6364-6388,6449-6515. A different
+  // Mac: SpaceManager.swift:6246-6296,6349-6354. A different
   // Space always takes the URL handoff, even across profiles.
   const bool is_active = selected_id == active_id;
   if (is_active && target->profile_id == page.profile_id) {

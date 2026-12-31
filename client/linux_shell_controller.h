@@ -963,6 +963,9 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
                         phi_framework::PhiStringSink* body,
                         bool* found) override;
   phi_framework::ShellId OnBrowserNeedsShell(int64_t window_id) override;
+  // Start a profile change from this Kiosk's current page. A positive
+  // request id means accepted, not that the source has agreed to close.
+  int64_t SwitchKioskProfile(int64_t source, std::string profile_id);
   // Rule 71. Zero refuses without calling done. On acceptance done
   // receives the confirmed replacement Browser id or zero. Leave the
   // source open for its caller to handle the page's close answer.
@@ -1210,9 +1213,10 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
     std::string space;
     MenuCommand::Kind kind;  // kEditTheme or kNewFolder.
   };
+  struct KioskTransfer;
   // A page that opens in a Space's Browser once it is there: a settings
-  // page (OpenProfilePage) or a URL a Space URL rule routed there, which
-  // opens by the bypassing call (RouteUrlToSpace).
+  // page (OpenProfilePage), a URL a Space URL rule routed there or a
+  // transfer from a Kiosk.
   struct WaitingPage {
     std::string url;
     bool bypass_routing = false;
@@ -1229,6 +1233,8 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
     bool new_window_pages = false;
     std::vector<std::string>
         more_pages{};  // NOLINT(readability-redundant-member-init)
+    // Kept only until the selected Space is presented or its request dies.
+    std::shared_ptr<KioskTransfer> transfer = nullptr;
   };
   // Where OpenInSpace put a page.
   enum class PageWay {
@@ -2447,8 +2453,15 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
     phi_framework::ShellId shell = 0;
     enum class Phase { kCreating, kPresenting, kPresented, kShown, kGone };
     Phase phase = Phase::kCreating;
+    std::weak_ptr<KioskTransfer> transfer;
+    // What the toolbar was last told; none for a page that is new.
+    std::optional<KioskActionsState> told_actions;
     uint64_t birth = 0;
     bool claimed = false;
+    std::string preferred_space_id;
+    // Only the two instances in a confirmed handoff share this attempt.
+    KioskProfileReplacement::Attempt outgoing = nullptr;
+    KioskProfileReplacement::Attempt incoming = nullptr;
     std::shared_ptr<KioskProfileReplacement> replacement =
         std::make_shared<KioskProfileReplacement>();
     NavState nav = {};
@@ -2472,9 +2485,37 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   };
   uint64_t last_kiosk_birth_ = 0;
   std::map<int64_t, KioskPreparation> kiosk_preparations_;
+  friend class KioskSpaceTransferPeer;
+  friend class OverlayDemo;  // Development library only (client/demo/).
+  void TransferKioskPage(phi_framework::ShellId shell,
+                         const std::optional<std::string>& selected);
+  void DeliverKioskPage(const KioskTransfer& transfer, int64_t instance);
+  void FinishKioskSwitch(Kiosk& source,
+                         KioskProfileReplacement::SourceClose result);
   bool CanOpenKiosk() const;
   Kiosk* KioskOfShell(phi_framework::ShellId shell);
   void SendKioskState(phi_framework::ShellId shell, StateSlices slice);
+  // Where a Kiosk's page can go, the Space that is active for it, and the
+  // one its main button opens ("" for none).
+  struct KioskSpaceChoice {
+    std::vector<SpaceInfo> targets;
+    std::string active;
+    std::string primary;
+  };
+  KioskSpaceChoice KioskSpaces(const Kiosk& kiosk) const;
+  // Whether an action of the Kiosk's page is under way: a second one is
+  // refused until it has ended.
+  bool KioskIsBusy(const Kiosk& kiosk) const;
+  KioskActionsState ActionsOf(const Kiosk& kiosk) const;
+  // Tells each shown Kiosk's toolbar what changed for it.
+  void RefreshKioskActions();
+  void OpenKioskSpaceMenu(const Kiosk& kiosk, const PageAction& button);
+  void OpenKioskProfileMenu(const Kiosk& kiosk, const PageAction& button);
+  // `choose` runs from a later task with the row's id, if the same Kiosk
+  // still shows the same tab of the same account.
+  void OpenKioskMenu(const Kiosk& kiosk,
+                     MenuSpec menu,
+                     std::function<void(const std::string&)> choose);
   void KioskKey(const Kiosk& kiosk,
                 int32_t vk,
                 uint32_t modifiers,
@@ -2667,6 +2708,9 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
     std::vector<WaitingPage> pages;
   };
   std::map<int64_t, Materialized> materialized_;
+  // Declared after the pages that wait above: their transfers end with
+  // them, and must not call a controller that is going away.
+  std::shared_ptr<bool> transfers_alive_ = std::make_shared<bool>(true);
   // Restored siblings not presented yet: their requests to be shown are not
   // the user's switch (Mac restoredSiblingsAwaitingPresent, SM:9458-9461).
   std::set<int64_t> restored_siblings_;

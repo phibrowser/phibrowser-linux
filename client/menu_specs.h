@@ -383,6 +383,18 @@ MenuSpec BuildProfileMenu(const std::vector<ProfileInfo>& profiles,
                           int x,
                           int y);
 
+// A Kiosk toolbar's two menus (Mac KioskBrowserToolbar.swift:1015-1043 and
+// :598-625): every Space, the main button's ticked; every profile, the
+// page's own ticked and disabled.
+MenuSpec BuildKioskSpaceMenu(const std::vector<SpaceInfo>& spaces,
+                             const std::string& primary,
+                             int x,
+                             int y);
+MenuSpec BuildKioskProfileMenu(const std::vector<ProfileInfo>& profiles,
+                               const std::string& current,
+                               int x,
+                               int y);
+
 // The agent notification card's menu (Mac
 // NotificationCardMenuButton, NotificationMessageCardView.swift:374-401):
 // Pop up, Mute, the current popup mode ticked.

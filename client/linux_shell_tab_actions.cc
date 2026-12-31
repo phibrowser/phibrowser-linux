@@ -18,6 +18,7 @@
 
 #include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
 #include "client/i18n.h"
+#include "client/kiosk_space_transfer.h"
 #include "client/linux_shell_controller.h"
 #include "client/menu_specs.h"
 #include "client/overlay_content.h"
@@ -589,6 +590,277 @@ void LinuxShellController::AskRenameGroup(phi_framework::ShellId shell,
           tab_backend_->RenameTabGroup(instance, group, result.text);
         }
       });
+}
+
+// Mac: SpaceManager.swift:6420-6542. A pending browser or a parked
+// window can arrive after either end of the transfer has changed.
+struct LinuxShellController::KioskTransfer {
+  uint64_t store;
+  int64_t source;
+  int32_t tab;
+  phi_framework::ShellId shell;
+  std::string space;
+  std::string profile;
+  int64_t original;
+  KioskSpaceTransfer action;
+  std::string url;
+  LinuxShellController* owner = nullptr;
+  std::weak_ptr<bool> owner_alive;
+
+  // However it ends, delivered or given up, the toolbar can act again. From
+  // a later task: the last page holding it can go inside any other call.
+  ~KioskTransfer() {
+    if (owner_alive.expired()) {
+      return;
+    }
+    owner->PostClosure(0, [controller = owner, alive = owner_alive] {
+      if (!alive.expired()) {
+        controller->RefreshKioskActions();
+      }
+    });
+  }
+
+  // A global quit closes every shell itself (shell rule 40).
+  bool SourceIsLive(LinuxShellController& controller) const {
+    const auto it = controller.kiosks_.find(source);
+    return controller.store_generation_ == store &&
+           !controller.host_->IsQuitInProgress() &&
+           controller.SpacesEnabled() && controller.tab_backend_ &&
+           it != controller.kiosks_.end() &&
+           it->second.transfer.lock().get() == this &&
+           it->second.phase == Kiosk::Phase::kShown && !it->second.closing &&
+           !it->second.incoming && it->second.active_tab == tab;
+  }
+
+  // A browser callback may precede the next coalesced window change.
+  // Read the original tab again before acting and before asking to close.
+  std::optional<TabItem> SourceTab(LinuxShellController& controller) const {
+    TabsSnapshot now;
+    if (!SourceIsLive(controller) ||
+        !controller.tab_backend_->Snapshot(source, &now) ||
+        !SourceIsLive(controller)) {
+      return std::nullopt;
+    }
+    const TabItem* item = FindTab(now.items, tab);
+    if (!item || !item->active ||
+        std::ranges::count(now.items, true, &TabItem::active) != 1) {
+      return std::nullopt;
+    }
+    return *item;
+  }
+
+  bool TargetIsLive(LinuxShellController& controller) const {
+    if (store != controller.store_generation_ || !controller.SpacesEnabled() ||
+        !controller.tab_backend_) {
+      return false;
+    }
+    const Window* window = controller.FindWindow(shell);
+    if (shell && (!window || window->closing ||
+                  !controller.TakesPartInSpaces(*window))) {
+      return false;
+    }
+    const SpaceModel& model = controller.space_model_;
+    if (const auto* agent = model.FindAgentSpace(space)) {
+      return shell && agent->host == shell && original &&
+             agent->window == original && agent->info.profile_id == profile;
+    }
+    const auto* target = model.Find(space);
+    return target && target->profile_id == profile &&
+           (!original || model.InstanceOf(shell, space) == original);
+  }
+
+  bool Presented(LinuxShellController& controller, int64_t instance) const {
+    if (!instance || !shell || !TargetIsLive(controller)) {
+      return false;
+    }
+    const Window* window = controller.FindWindow(shell);
+    const auto browser = controller.browser_profiles_.find(instance);
+    if (window->current_space != space || window->presented != instance ||
+        browser == controller.browser_profiles_.end() ||
+        browser->second.off_the_record != IsIncognitoSpaceId(space) ||
+        (!browser->second.off_the_record && browser->second.id != profile)) {
+      return false;
+    }
+    return original
+               ? original == instance
+               : controller.space_model_.InstanceOf(shell, space) == instance;
+  }
+};
+
+void LinuxShellController::TransferKioskPage(
+    phi_framework::ShellId shell,
+    const std::optional<std::string>& selected) {
+  if (!tab_backend_ || !SpacesEnabled() || gate_parked_ || !CanOpenKiosk()) {
+    return;
+  }
+  // A page takes part in one action at a time. A profile change holds the
+  // source until its answer, and the replacement until the source is gone.
+  Kiosk* kiosk = KioskOfShell(shell);
+  if (!kiosk || kiosk->off_the_record || kiosk->phase != Kiosk::Phase::kShown ||
+      kiosk->active_tab <= 0 || KioskIsBusy(*kiosk)) {
+    return;
+  }
+  auto transfer = std::make_shared<KioskTransfer>();
+  transfer->store = store_generation_;
+  transfer->source = kiosk->browser;
+  transfer->tab = kiosk->active_tab;
+  transfer->owner = this;
+  transfer->owner_alive = transfers_alive_;
+  kiosk->transfer = transfer;
+  const std::string profile = kiosk->profile;
+  // Mac: SpaceManager.swift:6349-6354. Decide from the active Space
+  // before SelectSpace changes it.
+  const auto key = FocusedNormalShell();
+  const auto [targets, active, primary] = KioskSpaces(*kiosk);
+  const std::string space = selected.value_or(primary);
+  RefreshKioskActions();
+  const auto target = std::ranges::find(targets, space, &SpaceInfo::id);
+  if (target == targets.end() || !transfer->SourceIsLive(*this)) {
+    return;
+  }
+  const auto* agent = space_model_.FindAgentSpace(space);
+  auto destination = agent ? agent->host : key;
+  if (!destination && !agent) {
+    for (const auto& [id, window] : windows_) {
+      if (window->closing || IsIncognito(*window)) {
+        continue;
+      }
+      if (space_model_.InstanceOf(id, space)) {
+        destination = id;
+        break;
+      }
+      if (!destination) {
+        destination = id;
+      }
+    }
+  }
+  transfer->shell = destination;
+  transfer->space = space;
+  transfer->profile = target->profile_id;
+  transfer->original =
+      agent ? agent->window : space_model_.InstanceOf(destination, space);
+  const auto tab = transfer->SourceTab(*this);
+  if (!tab || !transfer->TargetIsLive(*this)) {
+    return;
+  }
+  const auto plan = PlanKioskSpaceTransfer(targets, space, active,
+                                           {profile, true, !tab->url.empty()});
+  if (!plan) {
+    return;
+  }
+  transfer->action = *plan;
+  transfer->url = tab->url;
+  WaitingPage page{""};
+  page.transfer = transfer;
+  if (destination) {
+    OpenInSpace(destination, space, std::move(page));
+  } else {
+    transfer->shell = OpenNormalWindowWithPages(space, {page}, false);
+  }
+}
+
+void LinuxShellController::DeliverKioskPage(const KioskTransfer& transfer,
+                                            int64_t instance) {
+  const auto presented = [&] { return transfer.Presented(*this, instance); };
+  const auto ready = [&] {
+    return transfer.SourceIsLive(*this) && presented();
+  };
+  const auto tab = transfer.SourceTab(*this);
+  // A live move takes the page wherever it is now. The other ways open
+  // the address that was chosen, so the page must still be at it.
+  if (!tab || !presented() ||
+      (transfer.action != KioskSpaceTransfer::kMoveLivePage &&
+       tab->url != transfer.url)) {
+    return;
+  }
+  if (transfer.action == KioskSpaceTransfer::kMoveLivePage) {
+    // The last page going away already closes the Kiosk. The return
+    // value alone does not prove that the target owns the moved page.
+    TabsSnapshot moved;
+    if (tab_backend_->MoveTabToWindow(transfer.source, transfer.tab,
+                                      instance) &&
+        presented() && tab_backend_->Snapshot(instance, &moved) &&
+        presented() && FindTab(moved.items, transfer.tab)) {
+      host_->ShowShell(transfer.shell, true);
+    }
+    return;
+  }
+  TabsSnapshot before;
+  if (!tab_backend_->Snapshot(instance, &before) || !ready()) {
+    return;
+  }
+  // The page answers in a later task (shell rules 17-19). Hand the
+  // keyboard to the destination now, so that the Kiosk does not have it
+  // when it goes (Mac SpaceManager.swift:6469-6475).
+  const auto close_source = [&] {
+    OnShellCloseRequested(kiosks_.at(transfer.source).shell);
+    if (presented()) {
+      host_->ShowShell(transfer.shell, true);
+    }
+  };
+  if (transfer.action == KioskSpaceTransfer::kReopenUrl &&
+      (transfer.url.starts_with("https:") ||
+       transfer.url.starts_with("http:"))) {
+    // Mac: SpaceManager.swift:6437-6468. The one-shot open reports nothing,
+    // so the page counts as handed over once it is sent, even if no tab
+    // came of it. Only the page that was sent is asked to close.
+    tab_backend_->OpenTabBypassingRouting(instance, transfer.url);
+    if (presented()) {
+      PlaceUserNewTabSince(instance, before.items);
+    }
+    const auto sent = transfer.SourceTab(*this);
+    if (sent && sent->url == transfer.url) {
+      close_source();
+    }
+    return;
+  }
+
+  int32_t opened = 0;
+  const bool copy = transfer.action == KioskSpaceTransfer::kCopyToProfile;
+  if (copy) {
+    // Mac: BrowserState.swift:7609-7654. Use the batch's own key and
+    // mapping, never the source tab id as a restore key.
+    const int32_t anchor = NewTabAnchorIn(instance, before);
+    if (!ready()) {
+      return;
+    }
+    const auto ids = tab_backend_->OpenBackgroundTabs(
+        instance, {{tab->url, tab->title}}, anchor);
+    if (ids.size() == 1) {
+      opened = ids.front();
+    }
+  } else {
+    opened = tab_backend_->OpenTab(instance, transfer.url);
+  }
+  if (opened <= 0 || opened == transfer.tab || FindTab(before.items, opened) ||
+      !ready()) {
+    return;
+  }
+  if (copy) {
+    TabsSnapshot copied;
+    if (!tab_backend_->Snapshot(instance, &copied) || !ready() ||
+        !FindTab(copied.items, opened) ||
+        !tab_backend_->ActivateTab(instance, opened) || !ready()) {
+      return;
+    }
+  } else {
+    PlaceUserNewTab(instance, opened);
+  }
+  // Mac: SpaceManager.swift:6452-6468. An invalid URL can
+  // open a new-tab page instead. A pending load need not have committed.
+  const auto source = transfer.SourceTab(*this);
+  TabsSnapshot after;
+  if (!source || source->url != transfer.url || !ready() ||
+      !tab_backend_->Snapshot(instance, &after) || !ready()) {
+    return;
+  }
+  const auto* received = FindTab(after.items, opened);
+  if (!received || !received->active ||
+      (received->url != transfer.url &&
+       received->visible_url != transfer.url)) {
+    return;
+  }
+  close_source();
 }
 
 // --- Move to Space -------------------------------------------------------

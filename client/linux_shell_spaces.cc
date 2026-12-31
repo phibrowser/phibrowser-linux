@@ -339,6 +339,7 @@ void LinuxShellController::SetProfiles(
   // The downloads pages' filter lists them (AllDownloadsListView.swift:
   // 94-102).
   downloads_pages_->OnProfilesChanged();
+  RefreshKioskActions();
 }
 
 void LinuxShellController::RefreshSpaces() {

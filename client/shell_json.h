@@ -249,8 +249,12 @@ enum class PageActionKind {
   // The sidebar footer's downloads button.
   kDownloadsButton,       // as kDownloads: its click, with its box
   kDownloadsButtonPress,  // as kMorePress, for that button
-  // The sidebar footer's profile button.
+  // The sidebar footer's profile button, or a Kiosk window's.
   kProfileMenu,  // x, y, width, height: its click, with its box
+  // A Kiosk window's toolbar: the main button, with the Space it showed, and
+  // the button of the Space list.
+  kKioskOpenInSpace,  // space_id
+  kKioskSpaceMenu,    // x, y, width, height: its click, with its box
   // The sidebar footer's feedback button.
   kFeedbackButton,
   // id: a split segment's close button pressed with Alt held.
@@ -1335,6 +1339,23 @@ struct ShortcutKeys {
   bool operator==(const ShortcutKeys&) const = default;
 };
 
+// What a Kiosk window's toolbar offers for its page: "kiosk".
+struct KioskActionsState {
+  bool incognito = false;
+  // The window's, by the desktop or by its page.
+  bool fullscreen = false;
+  // An action is under way: the host refuses another until it has ended.
+  bool busy = false;
+  // Whether there is a list to show.
+  bool space_menu = false;
+  bool profile_menu = false;
+  std::optional<ProfileInfo> profile;
+  // The Space the main button opens; its id, name and icon are sent.
+  std::optional<SpaceInfo> primary_space;
+
+  bool operator==(const KioskActionsState&) const = default;
+};
+
 // The state the client keeps for the page.
 struct ShellState {
   uint32_t framework_abi = 0;
@@ -1430,6 +1451,8 @@ struct ShellState {
   // `has_extensions`.
   bool has_extensions = false;
   std::vector<ExtensionItem> extensions;
+  // Only of a Kiosk window, and only in StateSlices::kKioskActions.
+  KioskActionsState kiosk;
 };
 
 // How many window buttons the page draws in the head row of this window: the
@@ -1471,6 +1494,7 @@ enum class StateSlices {
   kContentFullscreen,   // "content_fullscreen" only
   kExtensions,          // "extensions" only
   kDownloadIndicator,   // "download_indicator" only
+  kKioskActions,        // "kiosk" only: a Kiosk window's page, never in kAll
 };
 
 // {"v":1,"type":"state","state":{...}} with the slices asked for.
@@ -1510,6 +1534,9 @@ std::string MakePointerZoneMessage(int32_t zone);
 // {"v":1,"type":"open_downloads"}: an event; the page answers with the
 // `downloads` action carrying the "..." button's anchor.
 std::string MakeOpenDownloadsMessage();
+// {"v":1,"type":"open_kiosk_space_menu"}: an event for a Kiosk window's page;
+// it answers with `kiosk_space_menu` carrying the Space list button's box.
+std::string MakeOpenKioskSpaceMenuMessage();
 
 // {"v":1,"type":"open_icon_picker"}: an event, the menu's Change Icon...
 // asks for the current Space item's box; the page answers with the action

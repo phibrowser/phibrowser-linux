@@ -35,6 +35,8 @@ namespace phi_client {
 //      press adds 13 hours): its wall clock and each tab's time since its
 //      last use are that much later / longer, and a scan is asked for 30 s
 //      later (the auto-archive scenario: 13 idle hours, no real wait)
+//   K  a Kiosk window of the shown page's address, from the window's own
+//      Browser, for the toolbar's checks: no menu or link opens one yet
 // Every answer is written to stderr as one `[PhiDemo] ...` line.
 class OverlayDemo final : public LinuxShellController::ExtraShortcuts {
  public:
@@ -52,9 +54,15 @@ class OverlayDemo final : public LinuxShellController::ExtraShortcuts {
   void SetAutoArchiveScan(std::function<void()> scan) {
     auto_archive_scan_ = std::move(scan);
   }
+  // What the K chord does: PhiFramework::OpenUrlInKiosk.
+  void SetOpenKiosk(
+      std::function<bool(int64_t window, const std::string& url)> open) {
+    open_kiosk_ = std::move(open);
+  }
 
  private:
   LinuxShellController* const controller_;
+  std::function<bool(int64_t, const std::string&)> open_kiosk_;
   std::function<void()> sign_out_;
   std::function<void()> auto_archive_scan_;
 };

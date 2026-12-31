@@ -198,6 +198,8 @@ class SpaceModel {
   // hosts (agent Spaces trail every other kind, Mac SpaceManager.swift:8988,
   // :9000-9011).
   std::vector<SpaceInfo> ListedIn(int64_t shell) const;
+  // The Space menu and Kiosk transfers include every window's agents.
+  std::vector<SpaceInfo> AllSpaceTargets() const;
 
   // Ctrl+1..9: the Space at 0-based `index`, "" when there is none.
   std::string IdAtPosition(int index) const;

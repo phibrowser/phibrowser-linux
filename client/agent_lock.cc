@@ -151,6 +151,9 @@ bool AgentLockAllows(Command command) {
     // CommandDispatcher.swift:461-467).
     case Command::kCopyUrl:
     case Command::kChromiumCommand:
+    // Only a Kiosk window runs these, and no agent controls one.
+    case Command::kKioskOpenInSpace:
+    case Command::kKioskChooseSpace:
       return false;
   }
   return false;
@@ -184,6 +187,9 @@ bool AgentLockAllowsPageAction(const PageAction& action,
     case PageActionKind::kExtensionsPress:
     case PageActionKind::kExtensionAction:
     case PageActionKind::kExtensionContext:
+    // No Phi window's page sends a Kiosk toolbar's actions.
+    case PageActionKind::kKioskOpenInSpace:
+    case PageActionKind::kKioskSpaceMenu:
     // The Balanced bar's site menu clears the page's cookies and cache
     // and shows its certificate: refused as the extensions popup is (a small
     // choice).

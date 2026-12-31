@@ -1160,6 +1160,39 @@ MenuSpec BuildProfileMenu(const std::vector<ProfileInfo>& profiles,
   return menu;
 }
 
+MenuSpec BuildKioskSpaceMenu(const std::vector<SpaceInfo>& spaces,
+                             const std::string& primary,
+                             int x,
+                             int y) {
+  MenuSpec menu;
+  menu.x = x;
+  menu.y = y;
+  // The Spaces' number keys do nothing in a Kiosk, so they are not named.
+  menu.items = SpaceRows(spaces, primary, nullptr);
+  for (MenuItem& item : menu.items) {
+    item.detail.clear();
+  }
+  return menu;
+}
+
+MenuSpec BuildKioskProfileMenu(const std::vector<ProfileInfo>& profiles,
+                               const std::string& current,
+                               int x,
+                               int y) {
+  MenuSpec menu;
+  menu.x = x;
+  menu.y = y;
+  for (const ProfileInfo& profile : profiles) {
+    MenuItem item;
+    item.id = std::string(menu_id::kProfilePrefix) + profile.id;
+    item.label = profile.name;
+    item.checked = profile.id == current;
+    item.enabled = !item.checked;
+    menu.items.push_back(std::move(item));
+  }
+  return menu;
+}
+
 MenuSpec BuildNotificationMenu(bool muted, int x, int y) {
   MenuSpec menu;
   menu.x = x;

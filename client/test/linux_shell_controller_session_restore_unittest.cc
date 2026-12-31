@@ -9,7 +9,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -23,6 +25,9 @@
 #include "client/overlay_port.h"
 #include "client/session_restore/restore_record.h"
 #include "client/shortcut_table.h"
+#include "client/space_host.h"
+#include "client/space_model.h"
+#include "client/tab_state.h"
 #include "client/test/fake_command_host.h"
 #include "client/test/fake_shell_host.h"
 #include "client/test/fake_space_host.h"
@@ -33,6 +38,30 @@
 #include "gtest/gtest.h"
 
 namespace phi_client {
+
+class KioskSpaceTransferPeer {
+ public:
+  static void Transfer(LinuxShellController& controller,
+                       phi_framework::ShellId source,
+                       const std::optional<std::string>& target) {
+    controller.TransferKioskPage(source, target);
+  }
+
+  // What a rule or a link will give a Kiosk when it opens one for a Space.
+  static void Prefer(LinuxShellController& controller,
+                     int64_t browser,
+                     const std::string& space) {
+    controller.kiosks_.at(browser).preferred_space_id = space;
+  }
+
+  // Supply a task's existing browser without starting a task or a new
+  // browser. The controller must still select and present it in its host.
+  static void SetAgent(LinuxShellController& controller,
+                       const SpaceModel::AgentSpace& agent) {
+    controller.space_model_.SetAgentSpaces({agent});
+  }
+};
+
 namespace {
 
 using phi_framework::ShellId;
@@ -264,13 +293,96 @@ class SessionRestoreTest : public testing::Test {
     host_.RunTasks();
   }
 
+  static TabItem TransferTab(int32_t id, const std::string& url) {
+    TabItem item;
+    item.id = id;
+    item.active = true;
+    item.title = "Page";
+    item.url = url;
+    item.visible_url = url;
+    return item;
+  }
+
+  ShellId TransferSource(const std::string& url,
+                         int32_t id = 400,
+                         const char* profile = "Default") {
+    controller_.SetTabBackend(&backend_);
+    const ShellId shell = ShowKiosk(id, profile);
+    KioskSnapshot(id, id + 300);
+    backend_.windows[id].items = {TransferTab(id + 300, url)};
+    backend_.calls.clear();
+    return shell;
+  }
+
+  void RestoreWithParkedTarget() {
+    TwoWindowRecord();
+    first_ = Open();
+    controller_.OnColdStartParkedWindows(
+        R"([{"profile":"Default","windowIds":[8]}])");
+    second_ = framework_.SessionRestoredBrowser(100, 9);
+    framework_.SessionRestoredBrowser(200, 7);
+    host_.RunTasks();
+    controller_.OnShellActivated(first_);
+  }
+
+  // The last "kiosk" slice posted to `shell`, "" for none.
+  std::string KioskSlice(ShellId shell) {
+    for (const auto& post : std::views::reverse(host_.posts)) {
+      if (post.shell == shell && HasStateSlice(post.json, "kiosk")) {
+        return SliceOf(post.json, "kiosk");
+      }
+    }
+    return {};
+  }
+
+  // Whether the toolbar of `shell` was last told that it waits.
+  bool KioskBusy(ShellId shell) {
+    host_.RunTasks();
+    const std::string slice = KioskSlice(shell);
+    EXPECT_FALSE(slice.empty()) << shell;
+    return HasMembers(slice, R"({"busy":true})");
+  }
+
+  void Transfer(ShellId shell, const std::optional<std::string>& target) {
+    KioskSpaceTransferPeer::Transfer(controller_, shell, target);
+  }
+
+  void Prefer(int64_t browser, const std::string& space) {
+    KioskSpaceTransferPeer::Prefer(controller_, browser, space);
+  }
+
+  void FinishClosing(int64_t browser, ShellId shell) {
+    host_.KillWindow(browser);
+    controller_.OnBrowserWindowClosing(browser);
+    host_.Destroy(shell);
+    controller_.OnShellClosed(shell);
+  }
+
+  void RestoreForKioskActions() {
+    RestoreTwoWindows();
+    controller_.OnShellActivated(first_);
+    controller_.SetProfiles(
+        {{"Default", "Personal", true}, {"Work", "Work", true}});
+    backend_.windows[300] = ThreeTabs();
+    backend_.windows[301] = ThreeTabs();
+  }
+
   // Record the recipient as well as the shared host's focus sequence.
   struct FocusHost : FakeShellHost {
     void FocusPresentedInstance(ShellId shell) override {
       focused.push_back(shell);
       FakeShellHost::FocusPresentedInstance(shell);
     }
+    int64_t RequestKioskForProfile(int64_t source,
+                                   const char* profile,
+                                   const char* url) override {
+      if (on_kiosk_request) {
+        on_kiosk_request();
+      }
+      return FakeShellHost::RequestKioskForProfile(source, profile, url);
+    }
     std::vector<ShellId> focused;
+    std::function<void()> on_kiosk_request;
   };
   FocusHost host_;
   FakeSpaceSource source_;
@@ -304,6 +416,239 @@ TEST_F(SessionRestoreTest, KioskNeverTakesARestoreSlot) {
   QuitChord(200);
   EXPECT_EQ(source_.record.size(), 2u);
   EXPECT_EQ(BoundSpace(400), "<none>");
+}
+
+// Mac: KioskBrowserWindowController.swift:377-438,576-630,735-766.
+// Linux shell rules 17-19,71: correlate the reply, then wait for the
+// source's answer. A veto may arrive inside the request in this test.
+TEST_F(SessionRestoreTest, KioskSwitchStayThenLeave) {
+  RestoreTwoWindows();
+  controller_.SetProfiles({{"Work", "Work", false}});
+  const auto source = InputKiosk(400);
+  InputKiosk(401);
+  const auto first = controller_.SwitchKioskProfile(400, "Work");
+  ASSERT_GT(first, 0);
+  ASSERT_EQ(host_.kiosk_requests.size(), 1u);
+  EXPECT_EQ(host_.kiosk_requests.front().source, 400);
+  EXPECT_EQ(host_.kiosk_requests.front().profile, "Work");
+  EXPECT_EQ(host_.kiosk_requests.front().url, "http://127.0.0.1/same");
+  const auto target = ShowKiosk(410, "Work");
+  EXPECT_TRUE(host_.close_requests.empty());
+  host_.on_request_close = [&](ShellId shell) {
+    if (shell == source) {
+      controller_.OnShellCloseCancelled(source);
+    }
+  };
+  controller_.OnKioskRequestFinished(first, 410);
+  host_.on_request_close = nullptr;
+  EXPECT_EQ(host_.close_requests, (std::vector<ShellId>{source, target}));
+
+  const auto retry = controller_.SwitchKioskProfile(400, "Work");
+  ASSERT_GT(retry, first);
+  ShowKiosk(411, "Work");
+  controller_.OnKioskRequestFinished(first, 411);
+  controller_.OnShellCloseCancelled(source);
+  EXPECT_TRUE(controller_.CanContinueKioskRequest(retry));
+  EXPECT_EQ(controller_.SwitchKioskProfile(400, "Work"), 0);
+  controller_.OnKioskRequestFinished(retry, 411);
+  controller_.OnKioskRequestFinished(retry, 410);
+  EXPECT_EQ(controller_.SwitchKioskProfile(400, "Work"), 0);
+  controller_.OnBrowserWindowClosing(400);
+  controller_.OnShellClosed(source);
+  controller_.OnShellCloseCancelled(source);
+  EXPECT_EQ(host_.close_requests,
+            (std::vector<ShellId>{source, target, source}));
+  EXPECT_EQ(host_.kiosk_requests.size(), 2u);
+  EXPECT_TRUE(host_.closes.empty());
+}
+
+// Mac: KioskBrowserWindowController.swift:523-525,622,660-691. Neither
+// side starts another handoff while the decision belongs to the source.
+TEST_F(SessionRestoreTest, KioskSwitchWaitsOnBothSides) {
+  RestoreTwoWindows();
+  controller_.SetProfiles(
+      {{"Default", "Personal", true}, {"Work", "Work", true}});
+  const auto source = ShowKiosk(400);
+  const auto id = controller_.SwitchKioskProfile(400, "Work");
+  ASSERT_GT(id, 0);
+  ShowKiosk(410, "Work");
+  controller_.OnKioskRequestFinished(id, 410);
+  host_.RunTasks();
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{source});
+  EXPECT_EQ(controller_.SwitchKioskProfile(400, "Work"), 0);
+  EXPECT_EQ(controller_.SwitchKioskProfile(410, "Default"), 0);
+  host_.KillWindow(400);
+  controller_.OnBrowserWindowClosing(400);
+  EXPECT_EQ(controller_.SwitchKioskProfile(410, "Default"), 0);
+  host_.Destroy(source);
+  controller_.OnShellClosed(source);
+  const auto next = controller_.SwitchKioskProfile(410, "Default");
+  EXPECT_GT(next, id);
+  controller_.OnKioskRequestFinished(next, 0);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{source});
+  EXPECT_TRUE(host_.closes.empty());
+  EXPECT_EQ(host_.dead_id_calls, 0);
+}
+
+// Mac: KioskBrowserWindowController.swift:524,691. Linux shell rule 71
+// permits Show before the reply. Recheck a selection made in that gap.
+TEST_F(SessionRestoreTest, KioskSwitchRechecksAnEarlySelection) {
+  RestoreTwoWindows();
+  controller_.SetProfiles(
+      {{"Default", "Personal", true}, {"Work", "Work", true}});
+  const auto source = ShowKiosk(400);
+  const auto id = controller_.SwitchKioskProfile(400, "Work");
+  ASSERT_GT(id, 0);
+  ShowKiosk(410, "Work");
+  const auto early = controller_.SwitchKioskProfile(410, "Default");
+  ASSERT_GT(early, id);
+  controller_.OnKioskRequestFinished(id, 410);
+  EXPECT_FALSE(controller_.CanContinueKioskRequest(early));
+  controller_.OnKioskRequestFinished(early, 0);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{source});
+}
+
+// Mac: KioskBrowserWindowController.swift:458-475,622-630,735-769.
+// Rule 71: identical pages can finish in reverse order. Withdrawing one
+// may re-enter, destroy that target and immediately retry on the source.
+TEST_F(SessionRestoreTest, KioskSwitchReverseAndNestedRetry) {
+  RestoreTwoWindows();
+  controller_.SetProfiles({{"Work", "Work", true}});
+  const auto a = InputKiosk(400);
+  const auto b = InputKiosk(401);
+  const auto first = controller_.SwitchKioskProfile(400, "Work");
+  const auto second = controller_.SwitchKioskProfile(401, "Work");
+  ASSERT_GT(first, 0);
+  ASSERT_GT(second, first);
+  ShowKiosk(410, "Work");
+  const auto withdrawn = ShowKiosk(411, "Work");
+  controller_.OnKioskRequestFinished(second, 411);
+  controller_.OnKioskRequestFinished(first, 410);
+  EXPECT_EQ(host_.close_requests, (std::vector<ShellId>{b, a}));
+  int64_t retry = 0;
+  host_.on_request_close = [&](ShellId shell) {
+    ASSERT_EQ(shell, withdrawn);
+    host_.KillWindow(411);
+    controller_.OnBrowserWindowClosing(411);
+    host_.Destroy(shell);
+    controller_.OnShellClosed(shell);
+    retry = controller_.SwitchKioskProfile(401, "Work");
+  };
+  controller_.OnShellCloseCancelled(b);
+  host_.on_request_close = nullptr;
+  ASSERT_GT(retry, second);
+  controller_.OnKioskRequestFinished(second, 410);
+  controller_.OnShellCloseCancelled(b);
+  EXPECT_TRUE(controller_.CanContinueKioskRequest(retry));
+  EXPECT_EQ(controller_.SwitchKioskProfile(400, "Work"), 0);
+  controller_.OnKioskRequestFinished(retry, 0);
+  host_.KillWindow(400);
+  controller_.OnBrowserWindowClosing(400);
+  host_.Destroy(a);
+  controller_.OnShellClosed(a);
+  EXPECT_EQ(host_.close_requests, (std::vector<ShellId>{b, a, withdrawn}));
+  EXPECT_EQ(host_.dead_id_calls, 0);
+  EXPECT_TRUE(host_.closes.empty());
+  EXPECT_TRUE(host_.forced_closes.empty());
+}
+
+// Choice: stress the instance check by recycling a shell number even
+// though rule 6 guarantees that a real shell id is never reused.
+TEST_F(SessionRestoreTest, KioskSwitchLosesEitherInstance) {
+  RestoreTwoWindows();
+  controller_.SetProfiles({{"Work", "Work", true}});
+  const auto source = ShowKiosk(400);
+  const auto lost = controller_.SwitchKioskProfile(400, "Work");
+  ASSERT_GT(lost, 0);
+  const auto orphan = ShowKiosk(410, "Work");
+  host_.KillWindow(400);
+  controller_.OnBrowserWindowClosing(400);
+  controller_.OnShellClosed(source);
+  host_.next_id = source;
+  ASSERT_EQ(ShowKiosk(401), source);
+  host_.next_id = orphan + 1;
+  const auto next = controller_.SwitchKioskProfile(401, "Work");
+  ASSERT_GT(next, lost);
+  controller_.OnKioskRequestFinished(lost, 410);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{orphan});
+  EXPECT_TRUE(controller_.CanContinueKioskRequest(next));
+  const auto target = ShowKiosk(411, "Work");
+  controller_.OnKioskRequestFinished(next, 411);
+  host_.KillWindow(411);
+  controller_.OnBrowserWindowClosing(411);
+  controller_.OnShellClosed(target);
+  host_.next_id = target;
+  ASSERT_EQ(ShowKiosk(412, "Work"), target);
+  controller_.OnShellCloseCancelled(source);
+  EXPECT_EQ(host_.close_requests, (std::vector<ShellId>{orphan, source}));
+  EXPECT_EQ(PresentedIn(target), 412);
+  EXPECT_TRUE(host_.closes.empty());
+  EXPECT_TRUE(host_.forced_closes.empty());
+}
+
+// Mac: KioskBrowserWindowController.swift:377-438,458-497. Rule 71
+// reports load, creation and first navigation failures alike as zero.
+TEST_F(SessionRestoreTest, KioskSwitchFailureLeavesTheSourceAvailable) {
+  RestoreTwoWindows();
+  controller_.SetProfiles(
+      {{"Default", "Personal", true}, {"Work", "Work", false}});
+  const auto source = ShowKiosk(400);
+  EXPECT_EQ(controller_.SwitchKioskProfile(200, "Work"), 0);
+  EXPECT_EQ(controller_.SwitchKioskProfile(400, "Default"), 0);
+  EXPECT_EQ(controller_.SwitchKioskProfile(400, "Missing"), 0);
+  controller_.OnShellFrame(source, phi_framework::kShellFrameFullscreen, "");
+  EXPECT_EQ(controller_.SwitchKioskProfile(400, "Work"), 0);
+  controller_.OnShellFrame(source, 0, "");
+  EXPECT_TRUE(host_.kiosk_requests.empty());
+  host_.next_kiosk_request = 0;
+  EXPECT_EQ(controller_.SwitchKioskProfile(400, "Work"), 0);
+  host_.next_kiosk_request = 1;
+  const auto failed = controller_.SwitchKioskProfile(400, "Work");
+  ASSERT_GT(failed, 0);
+  controller_.OnKioskRequestFinished(failed, 0);
+  EXPECT_TRUE(host_.close_requests.empty());
+  const auto retry = controller_.SwitchKioskProfile(400, "Work");
+  ASSERT_GT(retry, failed);
+  ASSERT_EQ(host_.kiosk_requests.size(), 3u);
+  EXPECT_EQ(host_.kiosk_requests.back().url, "about:blank");
+  const auto target = ShowKiosk(410, "Work");
+  controller_.ReplaceStore(&source_);
+  controller_.OnKioskRequestFinished(retry, 410);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{target});
+  EXPECT_EQ(PresentedIn(source), 400);
+  EXPECT_TRUE(host_.closes.empty());
+  EXPECT_TRUE(host_.forced_closes.empty());
+}
+
+// Linux-differs: shell rules 17-20 and 40. A second page veto cannot
+// be overridden by a forced close. Global quit owns its own close path.
+TEST_F(SessionRestoreTest, KioskSwitchRespectsVetoAndQuit) {
+  RestoreTwoWindows();
+  controller_.SetProfiles({{"Work", "Work", true}});
+  const auto source = ShowKiosk(400);
+  const auto first = controller_.SwitchKioskProfile(400, "Work");
+  ASSERT_GT(first, 0);
+  const auto target = ShowKiosk(410, "Work");
+  controller_.OnKioskRequestFinished(first, 410);
+  controller_.OnShellCloseCancelled(source);
+  controller_.OnShellCloseCancelled(target);
+  host_.RunTasks();
+  EXPECT_EQ(host_.close_requests, (std::vector<ShellId>{source, target}));
+  EXPECT_EQ(PresentedIn(source), 400);
+  EXPECT_EQ(PresentedIn(target), 410);
+
+  const auto second = controller_.SwitchKioskProfile(400, "Work");
+  ASSERT_GT(second, first);
+  ShowKiosk(411, "Work");
+  controller_.OnKioskRequestFinished(second, 411);
+  host_.quit_in_progress = true;
+  controller_.OnShellCloseCancelled(source);
+  host_.RunTasks();
+  EXPECT_EQ(host_.close_requests,
+            (std::vector<ShellId>{source, target, source}));
+  EXPECT_TRUE(host_.closes.empty());
+  EXPECT_TRUE(host_.forced_closes.empty());
+  host_.quit_in_progress = false;
 }
 
 TEST_F(SessionRestoreTest, KioskProfileAdmission) {
@@ -1470,6 +1815,1080 @@ TEST_F(SessionRestoreTest, KioskFocusRequiresALivePageAndVisibleToolbar) {
   Page(closing, kFocus);
   EXPECT_TRUE(host_.focused.empty());
   EXPECT_EQ(host_.dead_id_calls, 0);
+}
+
+// Mac: SpaceManager.swift:6369-6385,6553-6591. A web address is handed
+// over once the one-shot open is sent. It returns no tab id, so the
+// source closes alike whether a tab with this address appeared or not.
+TEST_F(SessionRestoreTest, KioskTransferWebClosesTheSourceOnceSent) {
+  RestoreTwoWindows();
+  controller_.OnShellActivated(first_);
+  const std::string url = "https://example.test/same";
+  const ShellId left = TransferSource(url);
+  const ShellId right = TransferSource(url, 401);
+  backend_.windows[300].items = {TransferTab(40, url)};
+  backend_.on_call = [&](const std::string& call) {
+    if (call == "open_bypass 300 " + url) {
+      EXPECT_TRUE(host_.close_requests.empty());
+      backend_.windows[300].items.front().active = false;
+      backend_.windows[300].items.push_back(TransferTab(41, url));
+    }
+  };
+  Transfer(left, "default-space");
+  EXPECT_EQ(backend_.CountCalls("open_bypass 300 " + url), 1);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{left});
+  EXPECT_EQ(host_.shows.back(), first_);
+  // Switch back before the next request. This time no new tab appears.
+  Page(first_, R"({"v":1,"type":"space_select","space_id":"s2"})");
+  backend_.on_call = nullptr;
+  Transfer(right, "default-space");
+  EXPECT_EQ(backend_.CountCalls("open_bypass 300 " + url), 2);
+  EXPECT_EQ(backend_.windows[300].items.size(), 2u);
+  EXPECT_EQ(host_.close_requests, (std::vector<ShellId>{left, right}));
+  EXPECT_EQ(backend_.CountCalls("open "), 0);
+  EXPECT_EQ(backend_.CountCalls("close "), 0);
+  EXPECT_EQ(backend_.CountCalls("move "), 0);
+  EXPECT_TRUE(host_.closes.empty());
+  EXPECT_TRUE(host_.forced_closes.empty());
+}
+
+// Mac: SpaceManager.swift:6553-6591. The source page may still refuse.
+// Both pages stay, nothing asks again, and the user can choose again.
+TEST_F(SessionRestoreTest, KioskTransferWebRespectsAVeto) {
+  RestoreTwoWindows();
+  controller_.OnShellActivated(first_);
+  const std::string url = "http://127.0.0.1/form";
+  const auto shell = TransferSource(url);
+  backend_.windows[300] = ThreeTabs();
+  host_.on_request_close = [&](ShellId closing) {
+    EXPECT_EQ(closing, shell);
+    // A choice made while the page is being asked is not a second handoff.
+    Transfer(shell, "default-space");
+    controller_.OnShellCloseCancelled(shell);
+  };
+  Transfer(shell, "default-space");
+  host_.on_request_close = nullptr;
+  host_.RunTasks();
+  EXPECT_EQ(backend_.CountCalls("open_bypass 300 " + url), 1);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{shell});
+  EXPECT_EQ(PresentedIn(shell), 400);
+  EXPECT_EQ(backend_.windows[400].items.front().id, 700);
+  EXPECT_EQ(PresentedIn(first_), 300);
+  Page(first_, R"({"v":1,"type":"space_select","space_id":"s2"})");
+  Transfer(shell, "default-space");
+  EXPECT_EQ(backend_.CountCalls("open_bypass 300 " + url), 2);
+  EXPECT_EQ(host_.close_requests, (std::vector<ShellId>{shell, shell}));
+  EXPECT_TRUE(host_.closes.empty());
+  EXPECT_TRUE(host_.forced_closes.empty());
+}
+
+// Mac: SpaceManager.swift:6531-6542. Nothing is sent, and so nothing
+// closes, when the destination browser is no longer there.
+TEST_F(SessionRestoreTest, KioskTransferWebNeedsALiveTarget) {
+  RestoreTwoWindows();
+  controller_.OnShellActivated(first_);
+  const std::string url = "https://example.test/";
+  const auto shell = TransferSource(url);
+  backend_.windows.erase(300);
+  Transfer(shell, "default-space");
+  EXPECT_EQ(backend_.CountCalls("open_bypass "), 0);
+  EXPECT_TRUE(host_.close_requests.empty());
+
+  const auto token = instances_.next_token;
+  Transfer(shell, "s3");
+  ASSERT_EQ(framework_.RequestedBrowser(301, token), first_);
+  ASSERT_EQ(source_.spaces[2].id, "s3");
+  source_.spaces.erase(source_.spaces.begin() + 2);
+  source_.FireStoreChanged({.spaces = true});
+  host_.RunTasks();
+  EXPECT_EQ(backend_.CountCalls("open_bypass "), 0);
+  EXPECT_TRUE(host_.close_requests.empty());
+}
+
+// Choice: a callback during the open can replace the page or the store.
+// What is then in the Kiosk is not the page that was handed over.
+TEST_F(SessionRestoreTest, KioskTransferWebRechecksTheSourceAfterSending) {
+  RestoreTwoWindows();
+  controller_.OnShellActivated(first_);
+  const std::string url = "https://example.test/";
+  const auto replaced = TransferSource(url);
+  const auto reopened = TransferSource(url, 401);
+  backend_.windows[300] = ThreeTabs();
+  backend_.on_call = [&](const std::string& call) {
+    if (call.starts_with("open_bypass ")) {
+      backend_.windows[400].items = {TransferTab(702, url)};
+    }
+  };
+  Transfer(replaced, "default-space");
+  EXPECT_EQ(backend_.CountCalls("open_bypass 300 " + url), 1);
+  EXPECT_TRUE(host_.close_requests.empty());
+  Page(first_, R"({"v":1,"type":"space_select","space_id":"s2"})");
+  backend_.on_call = [&](const std::string& call) {
+    if (call.starts_with("open_bypass ")) {
+      controller_.ReplaceStore(&source_);
+    }
+  };
+  Transfer(reopened, "default-space");
+  EXPECT_EQ(backend_.CountCalls("open_bypass 300 " + url), 2);
+  EXPECT_TRUE(host_.close_requests.empty());
+}
+
+// Mac: SpaceManager.swift:6563-6586. Once sent, the page counts as
+// handed over. Losing the destination afterwards does not take it back.
+TEST_F(SessionRestoreTest, KioskTransferWebOutlivesItsTarget) {
+  RestoreTwoWindows();
+  controller_.OnShellActivated(first_);
+  const std::string url = "https://example.test/";
+  const auto shell = TransferSource(url);
+  backend_.windows[300] = ThreeTabs();
+  size_t shown = 0;
+  backend_.on_call = [&](const std::string& call) {
+    if (call.starts_with("open_bypass ")) {
+      backend_.windows.erase(300);
+      controller_.OnBrowserWindowClosing(300);
+      shown = host_.shows.size();
+    }
+  };
+  Transfer(shell, "default-space");
+  EXPECT_EQ(backend_.CountCalls("open_bypass 300 " + url), 1);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{shell});
+  EXPECT_EQ(host_.shows.size(), shown);
+}
+
+// Shell rule 40: a client that quits must not also ask a shell to close.
+// Stay sends no callback. The page is then free for another choice.
+TEST_F(SessionRestoreTest, KioskTransferWaitingEndsWithAQuit) {
+  RestoreTwoWindows();
+  controller_.OnShellActivated(first_);
+  const std::string url = "https://example.test/";
+  const auto shell = TransferSource(url);
+  backend_.windows[300] = ThreeTabs();
+  backend_.windows[301] = ThreeTabs();
+  const auto token = instances_.next_token;
+  Transfer(shell, "s3");
+  ASSERT_EQ(framework_.RequestedBrowser(301, token), first_);
+  host_.quit_in_progress = true;
+  host_.RunTasks();
+  EXPECT_EQ(backend_.CountCalls("open_bypass "), 0);
+  EXPECT_TRUE(host_.close_requests.empty());
+  host_.quit_in_progress = false;
+  Transfer(shell, "default-space");
+  EXPECT_EQ(backend_.CountCalls("open_bypass 300 " + url), 1);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{shell});
+}
+
+// Mac: SpaceManager.swift:6458-6482,6543-6552. A live move carries the
+// page itself, whatever its address has become since the choice.
+TEST_F(SessionRestoreTest, KioskTransferMovesAPageThatNavigated) {
+  RestoreTwoWindows();
+  controller_.OnShellActivated(first_);
+  const auto shell = TransferSource("https://example.test/first");
+  int reads = 0;
+  backend_.on_call = [&](const std::string& call) {
+    if (call == "snapshot 400" && ++reads == 2) {
+      backend_.windows[400].items = {
+          TransferTab(700, "https://example.test/second")};
+    }
+  };
+  backend_.on_move = [&] {
+    backend_.windows[200].items = std::move(backend_.windows[400].items);
+  };
+  Transfer(shell, std::nullopt);
+  EXPECT_GE(reads, 2);
+  EXPECT_EQ(backend_.CountCalls("move 400 700 200"), 1);
+  EXPECT_TRUE(host_.close_requests.empty());
+}
+
+// Choice: Mac sends the address it read at the choice and closes the page
+// (SpaceManager.swift:6553-6586). Keep a page that has moved on instead.
+TEST_F(SessionRestoreTest, KioskTransferWebKeepsAPageThatNavigated) {
+  RestoreTwoWindows();
+  controller_.OnShellActivated(first_);
+  const auto shell = TransferSource("https://example.test/first");
+  backend_.windows[301] = ThreeTabs();
+  const auto token = instances_.next_token;
+  Transfer(shell, "s3");
+  ASSERT_EQ(framework_.RequestedBrowser(301, token), first_);
+  backend_.windows[400].items = {
+      TransferTab(700, "https://example.test/second")};
+  host_.RunTasks();
+  EXPECT_EQ(backend_.CountCalls("open_bypass "), 0);
+  EXPECT_TRUE(host_.close_requests.empty());
+}
+
+// Mac: SpaceManager.swift:6531-6542. The window has gone on to another
+// Space by the time the requested browser arrives.
+TEST_F(SessionRestoreTest, KioskTransferEndsWhenTheUserSwitchesAway) {
+  RestoreTwoWindows();
+  controller_.OnShellActivated(first_);
+  const auto shell = TransferSource("https://example.test/");
+  backend_.windows[301] = ThreeTabs();
+  const auto token = instances_.next_token;
+  Transfer(shell, "s3");
+  Page(first_, R"({"v":1,"type":"space_select","space_id":"s2"})");
+  ASSERT_EQ(framework_.RequestedBrowser(301, token), first_);
+  host_.RunTasks();
+  EXPECT_EQ(PresentedIn(first_), 200);
+  EXPECT_EQ(backend_.CountCalls("open_bypass "), 0);
+  EXPECT_TRUE(host_.close_requests.empty());
+}
+
+// Mac: SpaceManager.swift:6502-6512. With no window to show the Space in,
+// a new one is made for it. A refused browser leaves only the source.
+TEST_F(SessionRestoreTest, KioskTransferMakesAWindowWhenNoneIsLeft) {
+  RestoreTwoWindows();
+  const std::string url = "https://example.test/";
+  const auto shell = TransferSource(url);
+  ASSERT_NE(framework_.Create({.window = 600, .standalone_incognito = true}),
+            0);
+  for (const auto& [browser, main] :
+       {std::pair<int64_t, ShellId>{100, second_}, {200, first_}}) {
+    FinishClosing(browser, main);
+  }
+  host_.RunTasks();
+  instances_.next_token_fails = true;
+  Transfer(shell, "default-space");
+  host_.RunTasks();
+  EXPECT_EQ(backend_.CountCalls("open_bypass "), 0);
+  EXPECT_TRUE(host_.close_requests.empty());
+  instances_.next_token_fails = false;
+  const auto token = instances_.next_token;
+  Transfer(shell, "default-space");
+  ASSERT_EQ(instances_.next_token, token + 1);
+  backend_.windows[500] = ThreeTabs();
+  const auto made = framework_.RequestedBrowser(500, token);
+  ASSERT_NE(made, 0);
+  EXPECT_NE(made, first_);
+  EXPECT_NE(made, second_);
+  host_.RunTasks();
+  EXPECT_EQ(PresentedIn(made), 500);
+  EXPECT_EQ(backend_.CountCalls("open_bypass 500 " + url), 1);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{shell});
+  EXPECT_EQ(host_.shows.back(), made);
+}
+
+// Mac: SpaceManager.swift:6560,BrowserState.swift:5669-5692. The next
+// created tab takes the user's position for new tabs.
+TEST_F(SessionRestoreTest, KioskTransferWebTakesTheNewTabPosition) {
+  RestoreTwoWindows();
+  controller_.OnShellActivated(first_);
+  controller_.SetNewTabsAtTop(true);
+  const std::string url = "https://example.test/top";
+  const auto shell = TransferSource(url);
+  backend_.windows[300] = ThreeTabs();
+  backend_.on_call = [&](const std::string& call) {
+    if (call.starts_with("open_bypass ")) {
+      for (auto& item : backend_.windows[300].items) {
+        item.active = false;
+      }
+      backend_.windows[300].items.push_back(TransferTab(9000, url));
+    }
+  };
+  Transfer(shell, "default-space");
+  EXPECT_EQ(backend_.CountCalls("place 300 9000 1"), 1);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{shell});
+}
+
+// Mac: SpaceManager.swift:6458-6482,6543-6552. The moved page keeps its
+// id. Emptying a Kiosk closes it without a second close request.
+TEST_F(SessionRestoreTest, KioskTransferMovesTheLivePageWithoutAUrl) {
+  RestoreTwoWindows();
+  controller_.OnShellActivated(first_);
+  auto shell = TransferSource("");
+  backend_.windows[200].items.clear();
+  backend_.on_move = [&] {
+    backend_.windows[200].items = std::move(backend_.windows[400].items);
+    controller_.OnBrowserWindowClosing(400);
+  };
+  Transfer(shell, std::nullopt);
+  host_.RunTasks();
+  EXPECT_EQ(backend_.CountCalls("move 400 700 200"), 1);
+  ASSERT_EQ(backend_.windows[200].items.size(), 1u);
+  EXPECT_EQ(backend_.windows[200].items.front().id, 700);
+  EXPECT_EQ(backend_.CountCalls("close "), 0);
+  EXPECT_TRUE(host_.close_requests.empty());
+  EXPECT_EQ(host_.shows.back(), first_);
+}
+
+// Mac: BrowserState.swift:7609-7654. Copy into the active Space in its
+// own profile. A veto of the source close keeps both pages.
+TEST_F(SessionRestoreTest, KioskTransferCopiesWithAnchorThenClosesOnce) {
+  RestoreTwoWindows();
+  controller_.OnShellActivated(first_);
+  controller_.SetNewTabsAtTop(true);
+  const std::string url = "https://example.test/copy";
+  const auto shell = TransferSource(url, 400, "Profile 1");
+  backend_.windows[200] = ThreeTabs();
+  backend_.batch_answer = {710};
+  backend_.on_call = [&](const std::string& call) {
+    auto& tabs = backend_.windows[200].items;
+    if (call.starts_with("background_batch ")) {
+      Transfer(shell, "s2");
+      auto copy = TransferTab(710, url);
+      copy.active = false;
+      tabs.insert(tabs.begin(), copy);
+    } else if (call == "activate 200 710") {
+      EXPECT_TRUE(host_.close_requests.empty());
+      tabs[1].active = false;
+      tabs.front().active = true;
+    }
+  };
+  Transfer(shell, "s2");
+  EXPECT_EQ(
+      backend_.CountCalls("background_batch 200 " + url + "|Page before 1"), 1);
+  EXPECT_EQ(backend_.CountCalls("activate 200 710"), 1);
+  EXPECT_EQ(backend_.CountCalls("open_bypass "), 0);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{shell});
+  controller_.OnShellCloseCancelled(shell);
+  host_.RunTasks();
+  EXPECT_EQ(backend_.windows[400].items.front().id, 700);
+  EXPECT_EQ(backend_.windows[200].items.front().id, 710);
+  EXPECT_EQ(backend_.CountCalls("close "), 0);
+  EXPECT_EQ(host_.close_requests.size(), 1u);
+}
+
+// Mac: SpaceManager.swift:6458-6478,6553-6589. The explicit non-web
+// destination is not the old active Space, even when it has the same profile.
+TEST_F(SessionRestoreTest, KioskTransferStrictOpenWaitsForTheRequestedBrowser) {
+  RestoreTwoWindows();
+  controller_.OnShellActivated(first_);
+  const std::string url = "file:///tmp/example.html";
+  const auto shell = TransferSource(url);
+  const auto token = instances_.next_token;
+  Prefer(400, "s3");
+  Transfer(shell, std::nullopt);
+  Transfer(shell, "s2");
+  EXPECT_TRUE(host_.close_requests.empty());
+  EXPECT_EQ(backend_.CountCalls("open "), 0);
+  EXPECT_EQ(backend_.CountCalls("move "), 0);
+  ASSERT_EQ(instances_.next_token, token + 1);
+  backend_.windows[301] = ThreeTabs();
+  backend_.on_call = [&](const std::string& call) {
+    if (call == "open 301 " + url) {
+      auto pending = TransferTab(9000, url);
+      pending.url.clear();
+      pending.loading = true;
+      backend_.windows[301].items = {pending};
+    }
+  };
+  ASSERT_EQ(framework_.RequestedBrowser(301, token), first_);
+  EXPECT_TRUE(host_.close_requests.empty());
+  host_.RunTasks();
+  EXPECT_EQ(backend_.CountCalls("open 301 " + url), 1);
+  EXPECT_EQ(backend_.CountCalls("open_bypass "), 0);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{shell});
+  EXPECT_EQ(host_.shows.back(), first_);
+  EXPECT_EQ(PresentedIn(first_), 301);
+}
+
+// Choice: a call that succeeds with no matching tab in the destination is
+// not delivery. Mac trusts the call (SpaceManager.swift:6568-6586,6603).
+TEST_F(SessionRestoreTest, KioskTransferRejectsMissingOrWrongReceipts) {
+  RestoreTwoWindows();
+  controller_.OnShellActivated(first_);
+  const std::string url = "file:///tmp/missing.html";
+  const auto shell = TransferSource(url, 400, "Profile 1");
+  backend_.windows[200] = ThreeTabs();
+  backend_.batch_answer = {0};
+  Transfer(shell, "s2");
+  backend_.batch_answer = {702};
+  backend_.windows[100].items = {TransferTab(702, url)};
+  Transfer(shell, "s2");
+  EXPECT_EQ(backend_.CountCalls("background_batch 200 "), 2);
+  EXPECT_EQ(backend_.CountCalls("activate "), 0);
+  backend_.windows[300].items.clear();
+  backend_.on_call = [&](const std::string& call) {
+    if (call.starts_with("open ")) {
+      backend_.windows[300].items = {TransferTab(9000, "chrome://newtab/")};
+    }
+  };
+  Transfer(shell, "default-space");
+  EXPECT_EQ(backend_.CountCalls("open 300 " + url), 1);
+  EXPECT_TRUE(host_.close_requests.empty());
+}
+
+// Mac: SpaceManager.swift:6489-6503. Choose the agent's actual host even
+// while another window is key. Once active it can accept a live page.
+TEST_F(SessionRestoreTest, KioskTransferFollowsTheAgentAcrossWindows) {
+  RestoreTwoWindows();
+  controller_.OnShellActivated(first_);
+  const auto shell = TransferSource("https://example.test/web");
+  SpaceModel::AgentSpace agent;
+  agent.info = Space("agentspace-1");
+  agent.host = second_;
+  agent.window = 900;
+  host_.Attach(900, second_);
+  controller_.OnBrowserWindowCreated(900, phi_framework::WindowKind::kAgent, 0,
+                                     "Default", false);
+  KioskSpaceTransferPeer::SetAgent(controller_, agent);
+  backend_.windows[900] = ThreeTabs();
+  Transfer(shell, "agentspace-1");
+  EXPECT_EQ(PresentedIn(first_), 200);
+  ASSERT_EQ(PresentedIn(second_), 900);
+  EXPECT_EQ(backend_.CountCalls("open_bypass 900 "), 1);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{shell});
+  controller_.OnShellCloseCancelled(shell);
+  controller_.OnShellActivated(second_);
+  backend_.on_move = [&] {
+    backend_.windows[900].items = std::move(backend_.windows[400].items);
+  };
+  Transfer(shell, std::nullopt);
+  EXPECT_EQ(backend_.CountCalls("move 400 700 900"), 1);
+  EXPECT_EQ(host_.shows.back(), second_);
+  EXPECT_EQ(host_.close_requests.size(), 1u);
+}
+
+// Mac: KioskBrowserToolbar.swift:764-774, SpaceManager.swift:6453-6468.
+// The off-the-record destination has its own effective identity.
+TEST_F(SessionRestoreTest, KioskTransferCopiesIntoExistingIncognitoSpace) {
+  RestoreTwoWindows();
+  controller_.OnShellActivated(first_);
+  const std::string url = "https://example.test/copy";
+  const auto shell = TransferSource(url);
+  bool handled = false;
+  const auto token = instances_.next_token;
+  controller_.OnShellKey(
+      first_, 200, 'N',
+      phi_framework::kShellKeyCtrl | phi_framework::kShellKeyAlt, &handled);
+  ASSERT_TRUE(handled);
+  host_.RunTasks();
+  ASSERT_EQ(instances_.incognito_requests, 1);
+  backend_.windows[500] = ThreeTabs();
+  ASSERT_EQ(framework_.Create({.window = 500,
+                               .token = token,
+                               .kind = phi_framework::WindowKind::kSpace,
+                               .off_the_record = true}),
+            first_);
+  host_.RunTasks();
+  ASSERT_EQ(PresentedIn(first_), 500);
+  backend_.on_call = [&](const std::string& call) {
+    if (call.starts_with("background_batch 500 ")) {
+      backend_.windows[500].items = {TransferTab(9000, url)};
+    }
+  };
+  Transfer(shell, std::nullopt);
+  EXPECT_EQ(backend_.CountCalls("background_batch 500 "), 1);
+  EXPECT_EQ(backend_.CountCalls("activate 500 9000"), 1);
+  EXPECT_EQ(backend_.CountCalls("move "), 0);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{shell});
+}
+
+// Mac: SpaceManager.swift:6433-6482. Never fall back from an explicit
+// selection. A missing URL is fine for a move but cannot make a new tab.
+TEST_F(SessionRestoreTest, KioskTransferRejectsUnavailableActions) {
+  RestoreTwoWindows();
+  controller_.OnShellActivated(first_);
+  const auto shell = TransferSource("");
+  const auto token = instances_.next_token;
+  Prefer(400, "s2");
+  Transfer(shell, "gone");
+  Transfer(shell, "s3");
+  Transfer(shell, "default-space");
+  EXPECT_EQ(instances_.next_token, token);
+  EXPECT_EQ(PresentedIn(first_), 200);
+  EXPECT_EQ(backend_.CountCalls("move "), 0);
+  EXPECT_EQ(backend_.CountCalls("open"), 0);
+
+  const auto hidden =
+      framework_.Create({.window = 401,
+                         .kind = phi_framework::WindowKind::kKiosk,
+                         .off_the_record = true});
+  ASSERT_NE(hidden, 0);
+  KioskSnapshot(401, 701);
+  backend_.windows[401].items = {TransferTab(701, "about:blank")};
+  backend_.calls.clear();
+  Transfer(hidden, "s2");
+  controller_.SetSpaces(&source_, nullptr);
+  Transfer(shell, "s2");
+  EXPECT_TRUE(backend_.calls.empty());
+  EXPECT_TRUE(host_.close_requests.empty());
+}
+
+// Mac: SpaceManager.swift:6517-6541. A refused browser creation must
+// leave the source available for another choice. Do not treat a positive
+// move answer with no tab in the target as success.
+TEST_F(SessionRestoreTest, KioskTransferRefusalKeepsTheSource) {
+  RestoreTwoWindows();
+  controller_.OnShellActivated(first_);
+  const auto shell = TransferSource("about:blank");
+  instances_.next_token_fails = true;
+  const auto shown = host_.shows;
+  Transfer(shell, "s3");
+  EXPECT_EQ(PresentedIn(first_), 200);
+  EXPECT_EQ(backend_.CountCalls("open "), 0);
+  backend_.windows[200] = ThreeTabs();
+  Transfer(shell, "s2");
+  EXPECT_EQ(backend_.CountCalls("move 400 700 200"), 1);
+  EXPECT_EQ(backend_.windows[400].items.front().id, 700);
+  EXPECT_EQ(host_.shows, shown);
+  EXPECT_TRUE(host_.close_requests.empty());
+}
+
+// Mac: SpaceManager.swift:6420-6431,6517-6542. Do not open while the
+// restored destination is still parked, or in its sibling instead.
+TEST_F(SessionRestoreTest, KioskTransferWaitsForTheParkedSpace) {
+  controller_.SetProfiles({{"Default", "Person 1", true}});
+  RestoreWithParkedTarget();
+  const auto shell = TransferSource("about:blank");
+  backend_.windows[350] = ThreeTabs();
+  instances_.on_materialize = [&](int ghost) {
+    EXPECT_EQ(ghost, 8);
+    EXPECT_EQ(framework_.SessionRestoredBrowser(350, ghost), first_);
+    EXPECT_EQ(backend_.CountCalls("open "), 0);
+  };
+  backend_.on_call = [&](const std::string& call) {
+    if (call == "open 350 about:blank") {
+      backend_.windows[350].items = {TransferTab(9000, "about:blank")};
+    }
+  };
+  Transfer(shell, "default-space");
+  EXPECT_EQ(backend_.CountCalls("open "), 0);
+  EXPECT_TRUE(host_.close_requests.empty());
+  host_.RunTasks();
+  host_.RunTasks();
+  EXPECT_EQ(instances_.materialized.size(), 1u);
+  EXPECT_EQ(PresentedIn(first_), 350);
+  EXPECT_EQ(backend_.CountCalls("open 350 about:blank"), 1);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{shell});
+}
+
+// Mac: SpaceManager.swift:6531-6542. A parked window whose profile is no
+// longer listed cannot be rebuilt. Do not fall back to the browser which is
+// still on screen.
+TEST_F(SessionRestoreTest, KioskTransferCannotRebuildWithoutAProfile) {
+  RestoreWithParkedTarget();
+  const auto shell = TransferSource("about:blank");
+  Transfer(shell, "default-space");
+  host_.RunTasks();
+  host_.RunTasks();
+  EXPECT_TRUE(instances_.materialized.empty());
+  EXPECT_EQ(PresentedIn(first_), 200);
+  EXPECT_EQ(backend_.CountCalls("open "), 0);
+  EXPECT_TRUE(host_.close_requests.empty());
+}
+
+// Mac: SpaceManager.swift:6449-6452,6531-6542. A selection may vanish
+// either before activation or while the requested browser is being shown.
+TEST_F(SessionRestoreTest, KioskTransferChecksBothSidesOfActivation) {
+  RestoreTwoWindows();
+  controller_.OnShellActivated(first_);
+  const auto shell = TransferSource("file:///tmp/example.html");
+  const auto token = instances_.next_token;
+  backend_.on_call = [&](const std::string& call) {
+    if (call == "snapshot 400" && source_.spaces.back().id == "w1") {
+      source_.spaces.pop_back();
+      source_.FireStoreChanged({.spaces = true});
+    }
+  };
+  Transfer(shell, "w1");
+  EXPECT_EQ(instances_.next_token, token);
+  EXPECT_EQ(PresentedIn(first_), 200);
+  backend_.on_call = nullptr;
+  Transfer(shell, "s3");
+  ASSERT_EQ(instances_.next_token, token + 1);
+  backend_.windows[320] = ThreeTabs();
+  ASSERT_EQ(framework_.RequestedBrowser(320, token), first_);
+  ASSERT_EQ(source_.spaces.back().id, "s3");
+  source_.spaces.pop_back();
+  source_.FireStoreChanged({.spaces = true});
+  host_.RunTasks();
+  EXPECT_EQ(backend_.CountCalls("open "), 0);
+  EXPECT_TRUE(host_.close_requests.empty());
+}
+
+// Choice: even the same list and the same Space id in a reopened store
+// cannot authorize completion of an earlier handoff.
+TEST_F(SessionRestoreTest, KioskTransferCannotCrossAStoreChange) {
+  RestoreTwoWindows();
+  controller_.OnShellActivated(first_);
+  const auto shell = TransferSource("about:blank");
+  const auto token = instances_.next_token;
+  Transfer(shell, "s3");
+  ASSERT_EQ(framework_.RequestedBrowser(301, token), first_);
+  controller_.ReplaceStore(&source_);
+  host_.RunTasks();
+  EXPECT_EQ(backend_.CountCalls("open "), 0);
+  EXPECT_TRUE(host_.close_requests.empty());
+}
+
+// Choice: a callback can close the source before the target is ready.
+TEST_F(SessionRestoreTest, KioskTransferLosesTheSourceWhileWaiting) {
+  RestoreTwoWindows();
+  controller_.OnShellActivated(first_);
+  const auto shell = TransferSource("https://example.test/");
+  const auto token = instances_.next_token;
+  Transfer(shell, "s3");
+  controller_.OnBrowserWindowClosing(400);
+  host_.Destroy(shell);
+  controller_.OnShellClosed(shell);
+  ASSERT_EQ(framework_.RequestedBrowser(301, token), first_);
+  host_.RunTasks();
+  EXPECT_EQ(backend_.CountCalls("open_bypass "), 0);
+  EXPECT_TRUE(host_.close_requests.empty());
+  EXPECT_EQ(host_.dead_id_calls, 0);
+}
+
+// Mac: BrowserState.swift:7635-7654. The returned id must be new, and
+// activation must succeed with that page still selected in this browser.
+TEST_F(SessionRestoreTest, KioskTransferRejectsStaleOrInactiveCopies) {
+  RestoreTwoWindows();
+  controller_.OnShellActivated(first_);
+  const std::string url = "https://example.test/copy";
+  const auto shell = TransferSource(url, 400, "Profile 1");
+  backend_.windows[200].items = {TransferTab(710, url)};
+  backend_.batch_answer = {710};
+  Transfer(shell, "s2");
+  EXPECT_EQ(backend_.CountCalls("activate "), 0);
+  backend_.batch_answer = {711};
+  backend_.on_call = [&](const std::string& call) {
+    if (call.starts_with("background_batch ")) {
+      auto copy = TransferTab(backend_.batch_answer.front(), url);
+      copy.active = false;
+      backend_.windows[200].items.push_back(copy);
+    }
+  };
+  Transfer(shell, "s2");
+  EXPECT_EQ(backend_.CountCalls("activate 200 711"), 1);
+  backend_.actions_succeed = false;
+  backend_.batch_answer = {712};
+  Transfer(shell, "s2");
+  EXPECT_EQ(backend_.CountCalls("activate 200 712"), 1);
+  EXPECT_TRUE(host_.close_requests.empty());
+}
+
+// Choice: a page replaced in the original Kiosk during an open is not
+// the one the user asked to close, even before a coalesced notification.
+TEST_F(SessionRestoreTest, KioskTransferRechecksTheSourceAfterOpen) {
+  RestoreTwoWindows();
+  controller_.OnShellActivated(first_);
+  const std::string url = "about:blank";
+  const auto shell = TransferSource(url);
+  backend_.windows[300] = ThreeTabs();
+  backend_.on_call = [&](const std::string& call) {
+    if (call == "open 300 " + url) {
+      backend_.windows[300].items = {TransferTab(9000, url)};
+      backend_.windows[400].items = {TransferTab(701, url)};
+    }
+  };
+  Transfer(shell, "default-space");
+  EXPECT_EQ(backend_.CountCalls("open 300 " + url), 1);
+  EXPECT_EQ(backend_.windows[400].items.front().id, 701);
+  EXPECT_TRUE(host_.close_requests.empty());
+}
+
+// Mac: KioskBrowserWindowController.swift:514-515,1131-1143,1150-1169.
+// The replacement's main action goes to the inherited Space. A choice
+// from the list wins over it, and a Space that is gone is passed over.
+TEST_F(SessionRestoreTest, KioskActionsCarryThePreferredSpace) {
+  RestoreForKioskActions();
+  const std::string url = "https://example.test/";
+  const auto source = TransferSource(url);
+  Prefer(400, "s3");
+  const auto id = controller_.SwitchKioskProfile(400, "Work");
+  ASSERT_GT(id, 0);
+  const auto target = TransferSource(url, 410, "Work");
+  controller_.OnKioskRequestFinished(id, 410);
+  FinishClosing(400, source);
+  const auto token = instances_.next_token;
+  Transfer(target, std::nullopt);
+  ASSERT_EQ(instances_.next_token, token + 1);
+  ASSERT_EQ(framework_.RequestedBrowser(301, token), first_);
+  host_.RunTasks();
+  EXPECT_EQ(BoundSpace(301), "s3");
+  EXPECT_EQ(backend_.CountCalls("open_bypass 301 " + url), 1);
+  EXPECT_EQ(host_.close_requests, (std::vector<ShellId>{source, target}));
+
+  const auto listed = TransferSource(url, 420);
+  Prefer(420, "s2");
+  Transfer(listed, "default-space");
+  EXPECT_EQ(backend_.CountCalls("open_bypass 300 " + url), 1);
+  EXPECT_EQ(PresentedIn(first_), 300);
+
+  const auto gone = TransferSource(url, 430);
+  Prefer(430, "gone");
+  backend_.on_move = [&] {
+    backend_.windows[300].items = std::move(backend_.windows[430].items);
+  };
+  Transfer(gone, std::nullopt);
+  EXPECT_EQ(backend_.CountCalls("move 430 730 300"), 1);
+}
+
+// Linux-differs: Mac only stops a second switch
+// (KioskBrowserWindowController.swift:377-379). Here one page takes part
+// in one action at a time, from the request to the source's answer.
+TEST_F(SessionRestoreTest, KioskActionsSwitchHoldsThePage) {
+  RestoreForKioskActions();
+  const std::string url = "https://example.test/";
+  const auto source = TransferSource(url);
+  host_.on_kiosk_request = [&] { Transfer(source, "default-space"); };
+  const auto failed = controller_.SwitchKioskProfile(400, "Work");
+  host_.on_kiosk_request = nullptr;
+  ASSERT_GT(failed, 0);
+  Transfer(source, "default-space");
+  Transfer(source, std::nullopt);
+  EXPECT_TRUE(backend_.calls.empty());
+  EXPECT_EQ(PresentedIn(first_), 200);
+  EXPECT_TRUE(host_.close_requests.empty());
+
+  // A switch that failed gives the page back.
+  controller_.OnKioskRequestFinished(failed, 0);
+  Transfer(source, "default-space");
+  EXPECT_EQ(backend_.CountCalls("open_bypass 300 " + url), 1);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{source});
+  controller_.OnShellCloseCancelled(source);
+
+  Page(first_, R"({"v":1,"type":"space_select","space_id":"s2"})");
+  const auto id = controller_.SwitchKioskProfile(400, "Work");
+  ASSERT_GT(id, failed);
+  const auto target = TransferSource(url, 410, "Work");
+  controller_.OnKioskRequestFinished(id, 410);
+  Transfer(source, "default-space");
+  Transfer(target, "default-space");
+  EXPECT_TRUE(backend_.calls.empty());
+  EXPECT_EQ(PresentedIn(first_), 200);
+
+  // Stay returns the source and withdraws the replacement only.
+  controller_.OnShellCloseCancelled(source);
+  EXPECT_EQ(host_.close_requests,
+            (std::vector<ShellId>{source, source, target}));
+  Transfer(target, "default-space");
+  EXPECT_TRUE(backend_.calls.empty());
+  Transfer(source, "default-space");
+  EXPECT_EQ(backend_.CountCalls("open_bypass 300 " + url), 1);
+  EXPECT_EQ(host_.close_requests,
+            (std::vector<ShellId>{source, source, target, source}));
+  EXPECT_TRUE(host_.closes.empty());
+  EXPECT_TRUE(host_.forced_closes.empty());
+}
+
+// Linux-differs, as above, the other way round: waiting for the Space, the open
+// itself and the source's answer all keep a profile change from starting.
+TEST_F(SessionRestoreTest, KioskActionsTransferHoldsThePage) {
+  RestoreForKioskActions();
+  const std::string url = "https://example.test/";
+  const auto shell = TransferSource(url);
+  const auto token = instances_.next_token;
+  Transfer(shell, "s3");
+  ASSERT_EQ(instances_.next_token, token + 1);
+  EXPECT_EQ(controller_.SwitchKioskProfile(400, "Work"), 0);
+  EXPECT_TRUE(host_.kiosk_requests.empty());
+  int64_t nested = -1;
+  backend_.on_call = [&](const std::string& call) {
+    if (call == "open_bypass 301 " + url) {
+      nested = controller_.SwitchKioskProfile(400, "Work");
+    }
+  };
+  ASSERT_EQ(framework_.RequestedBrowser(301, token), first_);
+  host_.RunTasks();
+  backend_.on_call = nullptr;
+  EXPECT_EQ(nested, 0);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{shell});
+  EXPECT_EQ(controller_.SwitchKioskProfile(400, "Work"), 0);
+  EXPECT_TRUE(host_.kiosk_requests.empty());
+  // Stay keeps both copies. The page can then change profile.
+  controller_.OnShellCloseCancelled(shell);
+  const auto id = controller_.SwitchKioskProfile(400, "Work");
+  EXPECT_GT(id, 0);
+  controller_.OnKioskRequestFinished(id, 0);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{shell});
+
+  // So can a page whose Space went away before it could be sent.
+  instances_.next_token_fails = true;
+  Page(first_, R"({"v":1,"type":"space_select","space_id":"s2"})");
+  Transfer(shell, "w1");
+  EXPECT_GT(controller_.SwitchKioskProfile(400, "Work"), id);
+}
+
+// Choice: a replacement is on screen before its reply (shell rule 71). A
+// Space chosen in that gap is given up if its browser arrives before the
+// source has answered. The user can choose again once it has.
+TEST_F(SessionRestoreTest, KioskActionsRecheckAReplacementsEarlyTransfer) {
+  RestoreForKioskActions();
+  const std::string url = "https://example.test/";
+  const auto source = TransferSource(url);
+  const auto id = controller_.SwitchKioskProfile(400, "Work");
+  ASSERT_GT(id, 0);
+  const auto target = TransferSource(url, 410, "Work");
+  const auto token = instances_.next_token;
+  Transfer(target, "s3");
+  ASSERT_EQ(instances_.next_token, token + 1);
+  controller_.OnKioskRequestFinished(id, 410);
+  ASSERT_EQ(framework_.RequestedBrowser(301, token), first_);
+  host_.RunTasks();
+  EXPECT_EQ(backend_.CountCalls("open_bypass "), 0);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{source});
+  FinishClosing(400, source);
+  // The replacement now owns its page, so a new choice goes through.
+  Transfer(target, "default-space");
+  EXPECT_EQ(backend_.CountCalls("open_bypass 300 " + url), 1);
+  EXPECT_EQ(host_.close_requests, (std::vector<ShellId>{source, target}));
+}
+
+// Choice: a replacement that gave its page away is no replacement. The
+// source stays open and can act again.
+TEST_F(SessionRestoreTest, KioskActionsReplacementLeavesBeforeItsReply) {
+  RestoreForKioskActions();
+  const std::string url = "https://example.test/";
+  const auto source = TransferSource(url);
+  const auto id = controller_.SwitchKioskProfile(400, "Work");
+  ASSERT_GT(id, 0);
+  const auto target = TransferSource(url, 410, "Work");
+  Transfer(target, "default-space");
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{target});
+  controller_.OnKioskRequestFinished(id, 410);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{target});
+  FinishClosing(410, target);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{target});
+  EXPECT_GT(controller_.SwitchKioskProfile(400, "Work"), id);
+  EXPECT_EQ(PresentedIn(source), 400);
+}
+
+// Choice: recycle both numbers, which rule 6 rules out for real shells.
+// A page still waiting for its Space belongs to the old window only.
+TEST_F(SessionRestoreTest, KioskActionsNeverReachAReusedInstance) {
+  RestoreForKioskActions();
+  const std::string url = "https://example.test/";
+  const auto shell = TransferSource(url);
+  const auto token = instances_.next_token;
+  Transfer(shell, "s3");
+  ASSERT_EQ(instances_.next_token, token + 1);
+  FinishClosing(400, shell);
+  const auto next_id = host_.next_id;
+  host_.next_id = shell;
+  host_.gone_windows.erase(400);
+  host_.dead.erase(shell);
+  ASSERT_EQ(TransferSource(url), shell);
+  host_.next_id = next_id;
+  const auto id = controller_.SwitchKioskProfile(400, "Work");
+  EXPECT_GT(id, 0);
+  ASSERT_EQ(framework_.RequestedBrowser(301, token), first_);
+  host_.RunTasks();
+  EXPECT_EQ(backend_.CountCalls("open_bypass "), 0);
+  EXPECT_TRUE(host_.close_requests.empty());
+  EXPECT_TRUE(controller_.CanContinueKioskRequest(id));
+}
+
+// Mac: KioskBrowserToolbar.swift:109-120,764-812. The toolbar shows the
+// profile and the Space its main button opens, and follows both.
+TEST_F(SessionRestoreTest, KioskToolbarFollowsTheTargetAndTheProfile) {
+  RestoreForKioskActions();
+  const auto shell = TransferSource("https://example.test/");
+  host_.RunTasks();
+  EXPECT_TRUE(
+      HasMembers(KioskSlice(shell),
+                 R"({"incognito":false,"fullscreen":false,"busy":false,)"
+                 R"("profile":{"id":"Default","name":"Personal"},)"
+                 R"("space_menu":true,"profile_menu":true})"));
+  EXPECT_TRUE(HasMembers(KioskSlice(shell),
+                         R"({"primary_space":{"id":"s2","name":"Name s2",)"
+                         R"("icon":""}})"));
+  // The Space in front changes the target. Nothing changed: nothing sent.
+  Page(first_, R"({"v":1,"type":"space_select","space_id":"default-space"})");
+  EXPECT_TRUE(HasMembers(KioskSlice(shell),
+                         R"({"primary_space":{"id":"default-space",)"
+                         R"("name":"Name default-space","icon":""}})"));
+  host_.posts.clear();
+  controller_.OnShellActivated(first_);
+  host_.RunTasks();
+  EXPECT_EQ(KioskSlice(shell), "");
+  // A page that loads again is told again.
+  controller_.OnShellPageReady(shell);
+  EXPECT_NE(KioskSlice(shell), "");
+
+  controller_.OnShellFrame(shell, phi_framework::kShellFrameFullscreen, "");
+  EXPECT_TRUE(HasMembers(KioskSlice(shell), R"({"fullscreen":true})"));
+  controller_.OnShellFrame(shell, 0, "");
+  EXPECT_TRUE(HasMembers(KioskSlice(shell), R"({"fullscreen":false})"));
+  controller_.SetProfiles({{"Default", "Home", true}});
+  EXPECT_TRUE(HasMembers(KioskSlice(shell),
+                         R"({"profile":{"id":"Default","name":"Home"}})"));
+}
+
+// Linux-differs: the toolbar waits as long as the host would refuse, from
+// the choice to the page's answer. Mac has no such state.
+TEST_F(SessionRestoreTest, KioskToolbarWaitsForATransfer) {
+  RestoreForKioskActions();
+  const auto shell = TransferSource("https://example.test/");
+  EXPECT_FALSE(KioskBusy(shell));
+  const auto token = instances_.next_token;
+  Transfer(shell, "s3");
+  EXPECT_TRUE(KioskBusy(shell));
+  ASSERT_EQ(framework_.RequestedBrowser(301, token), first_);
+  EXPECT_TRUE(KioskBusy(shell));  // The page is being asked to leave.
+  ASSERT_EQ(host_.close_requests, std::vector<ShellId>{shell});
+  controller_.OnShellCloseCancelled(shell);
+  EXPECT_FALSE(KioskBusy(shell));
+  // A Space that cannot be opened gives the toolbar back.
+  instances_.next_token_fails = true;
+  Transfer(shell, "w1");
+  EXPECT_FALSE(KioskBusy(shell));
+}
+
+// Linux-differs, as above, for a profile change: both windows wait.
+TEST_F(SessionRestoreTest, KioskToolbarWaitsForAProfileChange) {
+  RestoreForKioskActions();
+  const std::string url = "https://example.test/";
+  const auto source = TransferSource(url);
+  const auto failed = controller_.SwitchKioskProfile(400, "Work");
+  ASSERT_GT(failed, 0);
+  EXPECT_TRUE(KioskBusy(source));
+  controller_.OnKioskRequestFinished(failed, 0);
+  EXPECT_FALSE(KioskBusy(source));
+
+  auto id = controller_.SwitchKioskProfile(400, "Work");
+  const auto target = TransferSource(url, 410, "Work");
+  controller_.OnKioskRequestFinished(id, 410);
+  EXPECT_TRUE(KioskBusy(source));
+  EXPECT_TRUE(KioskBusy(target));
+  controller_.OnShellCloseCancelled(source);
+  EXPECT_FALSE(KioskBusy(source));
+  FinishClosing(410, target);
+
+  id = controller_.SwitchKioskProfile(400, "Work");
+  const auto next = TransferSource(url, 420, "Work");
+  controller_.OnKioskRequestFinished(id, 420);
+  EXPECT_TRUE(KioskBusy(next));
+  FinishClosing(400, source);
+  EXPECT_FALSE(KioskBusy(next));
+}
+
+// Mac: KioskBrowserToolbar.swift:978-1043. The main button names the Space
+// it showed; the list opens under its button, the main button's Space ticked.
+TEST_F(SessionRestoreTest, KioskToolbarOpensThePageInASpace) {
+  RestoreForKioskActions();
+  const std::string url = "https://example.test/";
+  const auto shell = TransferSource(url);
+  controller_.OnOverlayReady(shell);
+  Page(shell, R"({"v":1,"type":"kiosk_open_in_space","space_id":"gone"})");
+  EXPECT_TRUE(host_.close_requests.empty());
+  Page(shell,
+       R"({"v":1,"type":"kiosk_open_in_space","space_id":"default-space"})");
+  EXPECT_EQ(backend_.CountCalls("open_bypass 300 " + url), 1);
+  controller_.OnShellCloseCancelled(shell);
+  Page(first_, R"({"v":1,"type":"space_select","space_id":"s2"})");
+
+  constexpr char kMenu[] = R"({"v":1,"type":"kiosk_space_menu","x":500,"y":7,)"
+                           R"("width":20,"height":24})";
+  Page(shell, kMenu);
+  const auto menu = LastOverlay(shell, R"({"kind":"menu","x":500,"y":31})");
+  ASSERT_FALSE(menu.empty());
+  EXPECT_NE(menu.find("space:w1"), std::string::npos);
+  EXPECT_EQ(menu.find("Ctrl"), std::string::npos);
+  EXPECT_TRUE(controller_.overlay().MenuOpen(shell));
+  // Dismissed: nothing happens.
+  OverlaySend(shell, OverlayId(menu), R"("type":"dismiss","reason":"escape")");
+  host_.RunTasks();
+  EXPECT_EQ(backend_.CountCalls("open_bypass "), 1);
+
+  Page(shell, kMenu);
+  const auto again = OverlayId(LastOverlay(shell, R"({"kind":"menu"})"));
+  OverlaySend(shell, again, R"("type":"choose","item":"space:default-space")");
+  EXPECT_EQ(backend_.CountCalls("open_bypass "), 1);  // From a later task.
+  host_.RunTasks();
+  EXPECT_EQ(backend_.CountCalls("open_bypass 300 " + url), 2);
+  // While the page is being asked, neither menu opens.
+  Page(shell, kMenu);
+  Page(shell, R"({"v":1,"type":"profile_menu","x":8,"y":7,)"
+              R"("width":60,"height":24})");
+  EXPECT_FALSE(controller_.overlay().MenuOpen(shell));
+}
+
+// Mac: KioskBrowserToolbar.swift:1039-1043. What was offered is checked
+// again when it is chosen.
+TEST_F(SessionRestoreTest, KioskToolbarChecksAChosenSpaceAgain) {
+  RestoreForKioskActions();
+  const auto shell = TransferSource("https://example.test/");
+  controller_.OnOverlayReady(shell);
+  const auto choose = [&](const std::function<void()>& change) {
+    Page(shell, R"({"v":1,"type":"kiosk_space_menu","x":500,"y":7,)"
+                R"("width":20,"height":24})");
+    const auto id = OverlayId(LastOverlay(shell, R"({"kind":"menu"})"));
+    OverlaySend(shell, id, R"("type":"choose","item":"space:default-space")");
+    change();
+    host_.RunTasks();
+    EXPECT_EQ(backend_.CountCalls("open_bypass "), 0);
+    EXPECT_TRUE(host_.close_requests.empty());
+    EXPECT_FALSE(KioskBusy(shell));
+  };
+  // Another profile holds the Space now.
+  const auto before = source_.spaces;
+  StoreChange spaces;
+  spaces.spaces = true;
+  choose([&] {
+    source_.spaces[0].profile_id = "Work";
+    source_.observer->OnStoreChanged(spaces);
+  });
+  source_.spaces = before;
+  source_.observer->OnStoreChanged(spaces);
+  // The same account's store was opened again.
+  choose([&] { controller_.ReplaceStore(&source_); });
+  // The window shows another tab.
+  const auto items = backend_.windows[400].items;
+  choose([&] {
+    backend_.windows[400].items = {
+        TransferTab(999, "https://other.example.test/")};
+    KioskSnapshot(400, 999);
+  });
+  backend_.windows[400].items = items;
+  // Nothing changed: the same choice opens the page.
+  KioskSnapshot(400, 700);
+  Page(shell, R"({"v":1,"type":"kiosk_space_menu","x":500,"y":7,)"
+              R"("width":20,"height":24})");
+  OverlaySend(shell, OverlayId(LastOverlay(shell, R"({"kind":"menu"})")),
+              R"("type":"choose","item":"space:default-space")");
+  host_.RunTasks();
+  EXPECT_EQ(backend_.CountCalls("open_bypass "), 1);
+}
+
+// Mac: KioskBrowserToolbar.swift:598-625: the current profile is ticked and
+// cannot be chosen; the list offers no new profile.
+TEST_F(SessionRestoreTest, KioskToolbarChangesTheProfile) {
+  RestoreForKioskActions();
+  const auto shell = TransferSource("https://example.test/");
+  controller_.OnOverlayReady(shell);
+  constexpr char kMenu[] = R"({"v":1,"type":"profile_menu","x":8,"y":7,)"
+                           R"("width":60,"height":24})";
+  controller_.OnShellFrame(shell, phi_framework::kShellFrameFullscreen, "");
+  Page(shell, kMenu);
+  EXPECT_FALSE(controller_.overlay().MenuOpen(shell));
+  controller_.OnShellFrame(shell, 0, "");
+  Page(shell, kMenu);
+  const auto menu = LastOverlay(shell, R"({"kind":"menu","x":8,"y":31})");
+  ASSERT_FALSE(menu.empty());
+  EXPECT_EQ(menu.find("new-profile"), std::string::npos);
+  OverlaySend(shell, OverlayId(menu),
+              R"("type":"choose","item":"profile:Work")");
+  host_.RunTasks();
+  ASSERT_EQ(host_.kiosk_requests.size(), 1u);
+  EXPECT_TRUE(KioskBusy(shell));
+}
+
+// Mac: CommandDispatcher.swift:442-451. A Kiosk's own keys come first, and
+// are taken even when nothing can be done; no other window has them.
+TEST_F(SessionRestoreTest, KioskToolbarKeys) {
+  RestoreForKioskActions();
+  const std::string url = "https://example.test/";
+  const auto shell = TransferSource(url);
+  controller_.OnOverlayReady(shell);
+  const auto press = [&](int64_t window, bool shift) {
+    bool handled = false;
+    controller_.OnPageKey(window, 'O', true, shift, false, &handled);
+    host_.RunTasks();
+    return handled;
+  };
+  EXPECT_TRUE(press(400, true));
+  bool asked = false;
+  for (const auto& post : host_.posts) {
+    asked |= post.shell == shell &&
+             post.json.find("open_kiosk_space_menu") != std::string::npos;
+  }
+  EXPECT_TRUE(asked);
+  Prefer(400, "default-space");
+  EXPECT_TRUE(press(400, false));
+  EXPECT_EQ(backend_.CountCalls("open_bypass 300 " + url), 1);
+  EXPECT_TRUE(press(400, false));  // The page is being asked to leave.
+  EXPECT_EQ(backend_.CountCalls("open_bypass "), 1);
+  EXPECT_FALSE(press(300, false));
 }
 
 // A failed first insertion is followed by Browser closing, even without

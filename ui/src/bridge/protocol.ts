@@ -63,6 +63,23 @@ export interface ContentFullscreenState {
   readonly active: boolean;
 }
 
+/**
+ * What a Kiosk window's toolbar offers for its page (README "Slice `kiosk`"). Only a Kiosk
+ * window's page gets it.
+ */
+export interface KioskState {
+  readonly incognito: boolean;
+  readonly fullscreen: boolean;
+  /** An action is under way: the client refuses another until it has ended. */
+  readonly busy: boolean;
+  /** Whether the client has a list to show under each menu button. */
+  readonly space_menu: boolean;
+  readonly profile_menu: boolean;
+  readonly profile?: ProfileItem;
+  /** The Space the main button opens, resolved by the client. */
+  readonly primary_space?: Pick<SpaceItem, 'id' | 'name' | 'icon'>;
+}
+
 /** The window buttons the desktop's layout can name. */
 export type CaptionButtonName = 'minimize' | 'maximize' | 'close';
 
@@ -506,6 +523,7 @@ export interface ShellState {
   readonly sidebar?: SidebarState;
   readonly placeholder?: PlaceholderState;
   readonly content_fullscreen?: ContentFullscreenState;
+  readonly kiosk?: KioskState;
   readonly tabs?: TabsState;
   readonly nav?: NavState;
   readonly pinned?: PinnedState;
@@ -542,6 +560,14 @@ export interface CopyUrlMessage {
  */
 export interface OpenDownloadsMessage {
   readonly type: 'open_downloads';
+}
+/**
+ * Client -> page, a Kiosk window's only: open the list of Spaces (Ctrl+Shift+O); the page answers
+ * with `kiosk_space_menu` carrying its button's box, or not at all while the button cannot be
+ * pressed. An event.
+ */
+export interface OpenKioskSpaceMenuMessage {
+  readonly type: 'open_kiosk_space_menu';
 }
 /**
  * Client -> page: the extensions popup opened or closed: the address row stays
@@ -687,6 +713,7 @@ export type ClientMessage =
   | FocusAddressBarMessage
   | CopyUrlMessage
   | OpenDownloadsMessage
+  | OpenKioskSpaceMenuMessage
   | AddressPanelStateMessage
   | AddressPanelClosedByPressMessage
   | IconPickerStateMessage
@@ -1208,6 +1235,26 @@ export interface ProfileMenuMessage {
   readonly height: number;
 }
 /**
+ * Page -> client: a Kiosk window's main button was clicked: open its page in the Space the button
+ * showed (Mac KioskBrowserToolbar.swift:978-986). The client checks the Space again.
+ */
+export interface KioskOpenInSpaceMessage {
+  readonly type: 'kiosk_open_in_space';
+  readonly space_id: string;
+}
+/**
+ * Page -> client: a Kiosk window's Space list button was clicked, or Ctrl+Shift+O asked for the
+ * list: the button's box. The client opens the list under it. The profile button of that toolbar
+ * sends `profile_menu`.
+ */
+export interface KioskSpaceMenuMessage {
+  readonly type: 'kiosk_space_menu';
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+/**
  * Page -> client: the sidebar footer's feedback button was pressed: the
  * client shows the feedback form (Mac SidebarViewController.swift:366-368).
  */
@@ -1525,6 +1572,8 @@ export type PageMessage =
   | DownloadsButtonMessage
   | DownloadsButtonPressMessage
   | ProfileMenuMessage
+  | KioskOpenInSpaceMessage
+  | KioskSpaceMenuMessage
   | FeedbackButtonMessage
   | ExtensionsMenuMessage
   | ExtensionsPressMessage
@@ -1603,6 +1652,35 @@ function parseWindow(value: unknown): WindowState | null {
 function parseContentFullscreen(value: unknown): ContentFullscreenState | null {
   if (!isRecord(value) || typeof value['active'] !== 'boolean') return null;
   return { active: value['active'] };
+}
+
+function parseKiosk(value: unknown): KioskState | null {
+  if (!isRecord(value)) return null;
+  const { incognito, fullscreen, busy, space_menu, profile_menu, profile, primary_space } = value;
+  if (
+    typeof incognito !== 'boolean' ||
+    typeof fullscreen !== 'boolean' ||
+    typeof busy !== 'boolean' ||
+    typeof space_menu !== 'boolean' ||
+    typeof profile_menu !== 'boolean'
+  ) {
+    return null;
+  }
+  let state: KioskState = { incognito, fullscreen, busy, space_menu, profile_menu };
+  if (profile !== undefined) {
+    const item = parseProfiles([profile])?.[0];
+    if (!item) return null;
+    state = { ...state, profile: item };
+  }
+  if (primary_space !== undefined) {
+    if (!isRecord(primary_space)) return null;
+    const { id, name, icon } = primary_space;
+    if (typeof id !== 'string' || !id || typeof name !== 'string' || typeof icon !== 'string') {
+      return null;
+    }
+    state = { ...state, primary_space: { id, name, icon } };
+  }
+  return state;
 }
 
 const CAPTION_BUTTONS: readonly string[] = ['minimize', 'maximize', 'close'];
@@ -2174,6 +2252,11 @@ function parseState(value: unknown): ShellState | null {
     if (!contentFullscreen) return null;
     state = { ...state, content_fullscreen: contentFullscreen };
   }
+  if ('kiosk' in value) {
+    const kiosk = parseKiosk(value['kiosk']);
+    if (!kiosk) return null;
+    state = { ...state, kiosk };
+  }
   if ('frame' in value) {
     const frame = parseFrame(value['frame']);
     if (!frame) return null;
@@ -2280,6 +2363,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     return typeof text === 'string' && text !== '' ? { type: 'copy_url', text } : null;
   }
   if (value['type'] === 'open_downloads') return { type: 'open_downloads' };
+  if (value['type'] === 'open_kiosk_space_menu') return { type: 'open_kiosk_space_menu' };
   if (value['type'] === 'address_panel_closed_by_press') {
     return { type: 'address_panel_closed_by_press' };
   }

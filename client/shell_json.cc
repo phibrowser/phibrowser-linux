@@ -2078,6 +2078,8 @@ bool IsUserAct(PageActionKind kind) {
     case PageActionKind::kDownloadsButton:
     case PageActionKind::kDownloadsButtonPress:
     case PageActionKind::kProfileMenu:
+    case PageActionKind::kKioskOpenInSpace:
+    case PageActionKind::kKioskSpaceMenu:
     case PageActionKind::kFeedbackButton:
     case PageActionKind::kTabRemoveFromSplit:
     case PageActionKind::kTabMove:
@@ -2262,6 +2264,10 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
       {"feedback_button", PageActionKind::kFeedbackButton, false, false, false},
       {"profile_menu", PageActionKind::kProfileMenu, false, false, false, false,
        false, true, false, false, false, true},
+      {"kiosk_open_in_space", PageActionKind::kKioskOpenInSpace, false, false,
+       false, true},
+      {"kiosk_space_menu", PageActionKind::kKioskSpaceMenu, false, false, false,
+       false, false, true, false, false, false, true},
       {"space_card", PageActionKind::kSpaceCard, false, false, false, false,
        false, true},
       {"space_card_hide", PageActionKind::kSpaceCardHide, false, false, false},
@@ -2349,6 +2355,7 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
         ((type.kind == PageActionKind::kAppMenu ||
           type.kind == PageActionKind::kSiteMenu ||
           type.kind == PageActionKind::kProfileMenu ||
+          type.kind == PageActionKind::kKioskSpaceMenu ||
           type.kind == PageActionKind::kSearchTabs ||
           type.kind == PageActionKind::kSearchTabsPress) &&
          !top.rect_valid[3]) ||
@@ -2450,6 +2457,7 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
         type.kind == PageActionKind::kAppMenu ||
         type.kind == PageActionKind::kSiteMenu ||
         type.kind == PageActionKind::kProfileMenu ||
+        type.kind == PageActionKind::kKioskSpaceMenu ||
         type.kind == PageActionKind::kSearchTabs ||
         type.kind == PageActionKind::kSearchTabsPress) {
       result.height = top.rect[3];
@@ -2710,6 +2718,27 @@ std::string TabGroupColorName(phi_framework::TabGroupColor color) {
 
 namespace {
 
+base::DictValue KioskSlice(const KioskActionsState& state) {
+  base::DictValue slice;
+  slice.Set("incognito", state.incognito);
+  slice.Set("fullscreen", state.fullscreen);
+  slice.Set("busy", state.busy);
+  slice.Set("space_menu", state.space_menu);
+  slice.Set("profile_menu", state.profile_menu);
+  if (state.profile) {
+    slice.Set("profile", base::DictValue()
+                             .Set("id", state.profile->id)
+                             .Set("name", state.profile->name));
+  }
+  if (state.primary_space) {
+    slice.Set("primary_space", base::DictValue()
+                                   .Set("id", state.primary_space->id)
+                                   .Set("name", state.primary_space->name)
+                                   .Set("icon", state.primary_space->icon));
+  }
+  return slice;
+}
+
 base::DictValue SpacesSlice(const ShellState& state) {
   base::ListValue items;
   for (const SpaceInfo& space : state.spaces) {
@@ -2867,6 +2896,9 @@ std::string MakeStateMessage(const ShellState& state, StateSlices slices) {
     body.Set("content_fullscreen",
              base::DictValue().Set("active", state.content_fullscreen));
   }
+  if (slices == StateSlices::kKioskActions) {
+    body.Set("kiosk", KioskSlice(state.kiosk));
+  }
   if ((all && state.has_tabs) || slices == StateSlices::kTabs ||
       slices == StateSlices::kTabsAndNav) {
     body.Set("tabs", TabsSlice(state.tabs, state.groups, state.splits,
@@ -3011,6 +3043,10 @@ std::string MakePointerZoneMessage(int32_t zone) {
       break;
   }
   return WriteJson(PageMessage("pointer_zone").Set("zone", name));
+}
+
+std::string MakeOpenKioskSpaceMenuMessage() {
+  return WriteJson(PageMessage("open_kiosk_space_menu"));
 }
 
 std::string MakeOpenDownloadsMessage() {

@@ -11,11 +11,17 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
+#include "chrome/browser/phinomenon/phi_framework/phi_framework_api.h"
 #include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
 #include "client/linux_shell_controller.h"
 #include "client/test/fake_overlay_port.h"
 #include "client/test/fake_shell_host.h"
+#include "client/test/fake_space_host.h"
+#include "client/test/fake_tab_backend.h"
+#include "client/test/framework_driver.h"
 #include "client/test/json_equal.h"
 #include "client/test/overlay_message.h"
 #include "gtest/gtest.h"
@@ -37,6 +43,8 @@ class OverlayDemoTest : public testing::Test {
  protected:
   OverlayDemoTest()
       : controller_(&host_, &NoResource, 10, 9), demo_(&controller_) {
+    source_.spaces = {Space("default-space")};
+    controller_.SetSpaces(&source_, &instances_);
     controller_.SetOverlayPort(&port_);
     controller_.SetExtraShortcuts(&demo_);
     controller_.OnProfileLoaded();
@@ -60,6 +68,8 @@ class OverlayDemoTest : public testing::Test {
 
   FakeShellHost host_;
   FakeOverlayPort port_;
+  FakeSpaceSource source_;
+  FakeInstanceHost instances_;
   LinuxShellController controller_;
   OverlayDemo demo_;
   ShellId shell_ = 0;
@@ -143,6 +153,33 @@ TEST_F(OverlayDemoTest, TheNoticeChordsShowNoticesThatStay) {
   Press('T');
   EXPECT_EQ(controller_.overlay().NoticeCount(shell_), 2u);
   EXPECT_FALSE(controller_.overlay().ModalOpen(shell_));
+}
+
+TEST_F(OverlayDemoTest, TheKChordOpensAKioskOfTheShownPage) {
+  std::vector<std::pair<int64_t, std::string>> opened;
+  demo_.SetOpenKiosk([&](int64_t window, const std::string& url) {
+    opened.emplace_back(window, url);
+    return true;
+  });
+  FakeTabBackend tabs;
+  controller_.SetTabBackend(&tabs);
+  EXPECT_TRUE(Press('K'));
+  EXPECT_TRUE(opened.empty());  // No Browser is presented yet.
+  FrameworkDriver framework(&controller_, &host_);
+  shell_ = framework.Create({.window = 100});
+  phi_framework::TabSnapshotView tab;
+  tab.id = phi_framework::TabId{1};
+  tab.active = true;
+  phi_framework::WindowSnapshotView view;
+  view.window = phi_framework::WindowId{100};
+  view.tabs = &tab;
+  view.tab_count = 1;
+  view.nav.url = "http://127.0.0.1/page";
+  controller_.OnWindowChanged(view, phi_framework::WindowChangeReason::kTabs);
+  EXPECT_TRUE(Press('K'));
+  EXPECT_EQ(opened, (std::vector<std::pair<int64_t, std::string>>{
+                        {100, "http://127.0.0.1/page"}}));
+  controller_.SetTabBackend(nullptr);
 }
 
 TEST_F(OverlayDemoTest, ADialogHoldsTheDemosOwnChordsToo) {

@@ -7,6 +7,7 @@ import type {
   CopyUrlMessage,
   FocusAddressBarMessage,
   OpenDownloadsMessage,
+  OpenKioskSpaceMenuMessage,
   OpenCreateFormMessage,
   OpenIconPickerMessage,
   OpenPinIconPickerMessage,
@@ -31,6 +32,7 @@ export type ClientEvent =
   | FocusAddressBarMessage
   | CopyUrlMessage
   | OpenDownloadsMessage
+  | OpenKioskSpaceMenuMessage
   | AddressPanelStateMessage
   | AddressPanelClosedByPressMessage
   | IconPickerStateMessage

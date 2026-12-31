@@ -2,17 +2,44 @@
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
 import { useEffect, useId, useRef, useState } from 'react';
-import type { NavState } from '../bridge';
+import type { MouseEvent as ReactMouseEvent } from 'react';
+import type { NavState, ProfileItem, SpaceItem } from '../bridge';
+import { boxOf } from '../app/box-of';
+import { PhiIcon } from '../app/PhiIcon';
+import { usableAnchor } from '../shared/use-extensions-button';
 import { ExtensionsButton, type ExtensionButtonActions } from '../shared/ExtensionsButton';
 import { t } from '../app/i18n';
-import { BackIcon, CheckIcon, HeaderExtensionsIcon, LinkIcon } from '../app/icons';
+import {
+  BackIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  HeaderExtensionsIcon,
+  LinkIcon,
+  ProfileCardGlyph,
+} from '../app/icons';
 import { displayAddress, displayDomain } from '../overlay/addressText';
 import { COPIED_MS } from '../overlay/downloads';
 import './kiosk-toolbar.css';
 
 type CopyURL = (url: string) => boolean | Promise<boolean>;
 
+type ShowMenu = (anchor: ReturnType<typeof boxOf>) => void;
+
+// The host resolves the primary Space and owns both menus. It supplies a
+// menu action only when a choice is available, and rechecks the choice.
+interface KioskActions {
+  readonly incognito: boolean;
+  readonly fullscreen: boolean;
+  readonly busy: boolean;
+  readonly profile?: ProfileItem;
+  readonly primarySpace?: Pick<SpaceItem, 'id' | 'name' | 'icon'>;
+  readonly onOpenInSpace?: (id: string) => void;
+  readonly onSpaceMenu?: ShowMenu;
+  readonly onProfileMenu?: ShowMenu;
+}
+
 interface KioskToolbarProps extends Partial<ExtensionButtonActions> {
+  readonly actions?: KioskActions;
   readonly nav: Pick<NavState, 'can_go_back' | 'url' | 'copy_url'>;
   readonly onBack?: () => void;
   readonly onAddress?: (prefill: string) => void;
@@ -58,9 +85,26 @@ function CopyButton({ url, onCopy }: { readonly url: string; readonly onCopy: Co
   );
 }
 
+// Mac: KioskBrowserToolbar.swift:598-619,1015-1037. The native menu opens
+// below the pressed button, which can move when the address bar changes.
+function menuButton(label: string, show: ShowMenu, beforePress?: (event: MouseEvent) => void) {
+  return {
+    'aria-label': label,
+    'aria-haspopup': 'menu' as const,
+    onMouseDown(event: ReactMouseEvent<HTMLButtonElement>) {
+      beforePress?.(event.nativeEvent);
+    },
+    onClick(event: ReactMouseEvent<HTMLButtonElement>) {
+      const anchor = boxOf(event.currentTarget.getBoundingClientRect());
+      if (usableAnchor(anchor)) show(anchor);
+    },
+  };
+}
+
 // Mac: KioskBrowserToolbar.swift:131-144,271-302. Back has no slot without history.
 export function KioskToolbar({
   nav,
+  actions,
   onBack,
   onAddress,
   addressDisabled,
@@ -70,6 +114,22 @@ export function KioskToolbar({
 }: KioskToolbarProps) {
   // Mac: KioskBrowserToolbar.swift:467-474, OmniBoxViewModel.swift:402-425.
   const descriptionId = useId();
+  const profileId = useId();
+  // An Incognito page neither moves to a Space nor changes its profile.
+  const offered = actions?.incognito ? undefined : actions;
+  const {
+    busy = false,
+    fullscreen = false,
+    profile,
+    primarySpace,
+    onProfileMenu,
+    onSpaceMenu,
+    onOpenInSpace,
+  } = offered ?? {};
+  // Mac: KioskBrowserToolbar.swift:518.
+  const profileName = profile && (profile.name || profile.id);
+  const openTitle = primarySpace ? `${t('kiosk.toolbar.openInSpace')} ${primarySpace.name}` : '';
+  const chooseSpace = t('kiosk.toolbar.spaceList.accessibilityLabel');
   const address = displayAddress(nav.url);
   const prefill = address.startsWith('phi://newtab') ? '' : address;
   const domain = displayDomain(prefill);
@@ -88,6 +148,30 @@ export function KioskToolbar({
         </button>
       )}
       <div className="kiosk-address">
+        {/* Mac: KioskBrowserToolbar.swift:517-563. */}
+        {profile &&
+          (onProfileMenu ? (
+            <button
+              type="button"
+              className="kiosk-profile"
+              disabled={busy || fullscreen}
+              aria-describedby={profileId}
+              {...menuButton(
+                t('kiosk.toolbar.profileMenu.accessibilityLabel'),
+                onProfileMenu,
+                extensionActions.beforePress,
+              )}
+            >
+              <ProfileCardGlyph />
+              <span id={profileId}>{profileName}</span>
+              <ChevronDownIcon />
+            </button>
+          ) : (
+            <span className="kiosk-profile">
+              <ProfileCardGlyph />
+              <span>{profileName}</span>
+            </span>
+          ))}
         {onAddress ? (
           <button
             type="button"
@@ -121,6 +205,38 @@ export function KioskToolbar({
           />
         )}
       </div>
+      {/* Mac: KioskBrowserToolbar.swift:859-956,978-985. */}
+      {primarySpace && (onOpenInSpace ?? onSpaceMenu) && (
+        <div className="kiosk-space">
+          {onOpenInSpace && (
+            // A press begun on one target must not reach the next, whatever its name.
+            <button
+              key={primarySpace.id}
+              type="button"
+              className="kiosk-primary"
+              disabled={busy}
+              aria-label={openTitle}
+              title={openTitle}
+              onClick={() => {
+                onOpenInSpace(primarySpace.id);
+              }}
+            >
+              <PhiIcon value={primarySpace.icon} name={primarySpace.name} />
+            </button>
+          )}
+          {onSpaceMenu && (
+            <button
+              type="button"
+              className="kiosk-space-list"
+              disabled={busy}
+              title={chooseSpace}
+              {...menuButton(chooseSpace, onSpaceMenu, extensionActions.beforePress)}
+            >
+              <ChevronDownIcon />
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

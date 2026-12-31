@@ -143,6 +143,22 @@ Client -> page events: `open_pin_icon_picker {guid}` (above), `pin_icon_picker_s
 
 Pin is the first item of a normal tab's menu (`pin`), the cell's menu is built in `client/menu_specs.cc` (`BuildPinnedMenu`). The marks live in the framework's tab data and are kept by session restore; a tab that arrives with a mark naming no record has the mark cleared and is a normal tab. Peek markers (`phi-peek...`) are not marks of ours.
 
+### Slice `kiosk`
+
+Only the page of a Kiosk window gets it, by itself, before the first `nav` and whenever it changes; it is not in the full state. It says what the toolbar offers for the window's page (Mac `KioskBrowserToolbar.swift:109-120,764-812`):
+
+| Field           | Values                       | Meaning                                                                                             |
+| --------------- | ---------------------------- | --------------------------------------------------------------------------------------------------- |
+| `incognito`     | boolean                      | an Incognito page neither moves to a Space nor changes its profile                                  |
+| `fullscreen`    | boolean                      | the window is fullscreen: its profile cannot be changed                                             |
+| `busy`          | boolean                      | an action is under way (a transfer, a profile change, a close): the client refuses another meanwhile |
+| `space_menu`    | boolean                      | the client has a list of Spaces to show                                                             |
+| `profile_menu`  | boolean                      | the client has a list of profiles to show                                                           |
+| `profile`       | `{id, name}`, optional       | the profile of the page                                                                             |
+| `primary_space` | `{id, name, icon}`, optional | the Space the main button and Ctrl+O open: preferred, else active, else default, else first         |
+
+The page answers with `kiosk_open_in_space {space_id}` (the main button: the Space it showed), `kiosk_space_menu {x, y, width, height}` and `profile_menu {x, y, width, height}` (the two menu buttons: the button's box; the client opens its own menu under it). The client checks every choice again before it acts. Ctrl+Shift+O has no box, so the client sends the event `{"v":1,"type":"open_kiosk_space_menu"}` and the page answers with `kiosk_space_menu`, or not at all while the button is absent or disabled.
+
 ### Slice `extensions`
 
 `extensions`: `{"items": [Extension, ...]}`, the extensions of the presented instance's profile (each profile has its own, and its own pins), each with its action's state on that Browser's active tab: the framework's `ListExtensionsJson` of the presented Browser (`phi_framework_api.h`), read when the window presents an instance and again at every `OnExtensionsChanged`. The framework's list loads asynchronously: the first read after start returns `[]` and kicks the load; `OnExtensionsChanged` follows when it is in and the client reads again. The framework announces a refreshed list to one Browser of the profile only (`phi_framework_impl.cc` `OnExtensionsList`), so every Phi window reads its presented instance again at any `OnExtensionsChanged` and sends the slice when it changed. Empty while the window presents nothing (a Space whose Browser has not come yet). Phi's own extensions are left out as Mac's builds leave them out (Mac `ExtensionManager.swift:311-327`: in a Canary build `fenmfiepnpdlhplemgijlimpbebebljo` only, in a Release build all four); the experiment saw none of them in the list on Linux. The order is Mac's (`:329-337`): the pinned ones by `pinned_index`, then the others by name; the page does not sort them itself (a dragged icon: `extension_move`, below).

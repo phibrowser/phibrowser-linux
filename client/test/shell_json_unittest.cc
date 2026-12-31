@@ -957,6 +957,8 @@ TEST(ShellJsonTest, SaysWhichPageActionsAreTheUsersAct) {
       PageActionKind::kDownloadsButton,
       PageActionKind::kDownloadsButtonPress,
       PageActionKind::kProfileMenu,
+      PageActionKind::kKioskOpenInSpace,
+      PageActionKind::kKioskSpaceMenu,
       PageActionKind::kFeedbackButton,
       PageActionKind::kTabRemoveFromSplit,
       PageActionKind::kTabMove,

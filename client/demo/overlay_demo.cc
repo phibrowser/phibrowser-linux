@@ -25,7 +25,7 @@ constexpr uint32_t kMods = phi_framework::kShellKeyCtrl |
                            phi_framework::kShellKeyAlt |
                            phi_framework::kShellKeyShift;
 constexpr int32_t kKeys[] = {'M', 'R', 'B', 'C', 'L', 'S', 'D',
-                             'F', 'N', 'T', 'O', 'E', 'H'};
+                             'F', 'N', 'T', 'O', 'E', 'H', 'K'};
 
 bool g_reader_extension_silent = false;
 // What the H chord adds: 13 hours a press.
@@ -281,6 +281,19 @@ void OverlayDemo::OnChord(phi_framework::ShellId shell,
         auto_archive_scan_();
       }
       return;
+    case 'K': {
+      const auto* window = controller_->FindWindow(shell);
+      if (!open_kiosk_ || !window || window->presented == 0) {
+        return;
+      }
+      // Copies: the call opens a window and can change this one.
+      const int64_t browser = window->presented;
+      const std::string url = window->state.nav.url;
+      const bool opened = open_kiosk_(browser, url);
+      std::fprintf(stderr, "[PhiDemo] kiosk %s\n",
+                   opened ? "opened" : "refused");
+      return;
+    }
     default:
       return;
   }

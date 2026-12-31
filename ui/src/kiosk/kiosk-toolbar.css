@@ -26,6 +26,10 @@
   height: 28px;
   padding-inline: 2px;
   gap: 2px;
+}
+
+.kiosk-address,
+.kiosk-space {
   border-radius: 14px;
   background: var(--field-fill, color-mix(in srgb, currentcolor 4%, transparent));
   box-shadow: inset 0 0 0 0.5px var(--line, color-mix(in srgb, currentcolor 12%, transparent));
@@ -44,7 +48,8 @@
   font: inherit;
 }
 
-.kiosk-toolbar button:not(.kiosk-location) {
+/* No weight of its own, so that a named button can set its size. */
+.kiosk-toolbar button:where(:not(.kiosk-location)) {
   display: grid;
   flex: none;
   place-items: center;
@@ -52,7 +57,7 @@
   height: 24px;
 }
 
-.kiosk-toolbar button:not(.kiosk-location):hover {
+.kiosk-toolbar button:where(:not(.kiosk-location):enabled):hover {
   background: var(--row-hover, color-mix(in srgb, currentcolor 4%, transparent));
 }
 
@@ -69,4 +74,105 @@
 
 .kiosk-location[data-placeholder='true'] {
   color: var(--muted, graytext);
+}
+
+/* Mac: KioskBrowserToolbar.swift:424-446,500-515,533-546. The address gives
+   way first; then the name is cut off. */
+.kiosk-toolbar .kiosk-profile {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  box-sizing: border-box;
+  width: auto;
+  min-width: 0;
+  max-width: 138px;
+  height: 24px;
+  padding-inline: 7px;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* Only the whole address shows the pointer. */
+.kiosk-toolbar .kiosk-profile:enabled:hover {
+  background: transparent;
+}
+
+.kiosk-profile > span {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kiosk-profile > svg {
+  flex: none;
+}
+
+/* The card fills 18 of the drawing's 32 units; the margins take the rest. */
+.kiosk-profile > .space-card-glyph {
+  width: 22.4px;
+  height: 22.4px;
+  margin-inline: -4.9px;
+}
+
+/* Mac: KioskBrowserToolbar.swift:89,405-411,815-820,888-972,1047-1060. */
+.kiosk-space {
+  display: flex;
+  flex: none;
+  max-width: 220px;
+  height: 28px;
+  overflow: hidden;
+}
+
+.kiosk-toolbar .kiosk-space > button {
+  height: 28px;
+  border-radius: 0;
+  outline-offset: -2px;
+}
+
+.kiosk-toolbar .kiosk-space > .kiosk-primary {
+  width: auto;
+  padding-inline: 10px 8px;
+}
+
+.kiosk-primary > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.kiosk-primary > .space-emoji {
+  font-size: 13px;
+  font-variant-emoji: emoji;
+  line-height: 1;
+}
+
+.kiosk-primary > .space-letter {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.kiosk-space-list > svg {
+  color: var(--muted, graytext);
+}
+
+.kiosk-primary + .kiosk-space-list {
+  position: relative;
+}
+
+.kiosk-primary + .kiosk-space-list::before {
+  position: absolute;
+  left: 0;
+  width: 1px;
+  height: 14px;
+  background: var(--line, color-mix(in srgb, currentcolor 12%, transparent));
+  content: '';
+}
+
+.kiosk-toolbar button:disabled:not(.kiosk-location) {
+  opacity: 0.4;
+}
+
+.kiosk-toolbar .kiosk-space > button:enabled:active {
+  background: color-mix(in srgb, currentcolor 10%, transparent);
 }

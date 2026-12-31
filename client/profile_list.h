@@ -21,6 +21,7 @@ struct ProfileInfo {
   std::string name;  // The framework's display name.
   bool loaded = false;
   bool IsDefault() const { return id == kDefaultProfileId; }
+  bool operator==(const ProfileInfo&) const = default;
 };
 
 // A profile with the number of Spaces bound to it (Mac
