@@ -878,7 +878,7 @@ describe('client -> page fixtures', () => {
       space_menu: true,
       profile_menu: true,
       profile: { id: 'Profile 1', name: 'Work' },
-      primary_space: { id: 's-2', name: 'Reading', icon: 'book' },
+      primary_space: { id: 's-2', name: 'Reading', icon: 'book', offer: 7 },
     };
     const read = (value: unknown) =>
       parseClientMessage(JSON.stringify({ v: 1, type: 'state', state: { kiosk: value } }));
@@ -893,6 +893,8 @@ describe('client -> page fixtures', () => {
       { ...kiosk, profile: null },
       { ...kiosk, primary_space: { ...space, id: '' } },
       { ...kiosk, primary_space: { ...space, icon: undefined } },
+      { ...kiosk, primary_space: { ...space, offer: undefined } },
+      { ...kiosk, primary_space: { ...space, offer: 1.5 } },
     ]) {
       expect(read(broken)).toBeNull();
     }
@@ -1378,7 +1380,7 @@ describe('page -> client fixtures', () => {
     nav_forward: { type: 'nav_forward' },
     nav_reload: { type: 'nav_reload' },
     nav_stop: { type: 'nav_stop' },
-    kiosk_open_in_space: { type: 'kiosk_open_in_space', space_id: 's-2' },
+    kiosk_open_in_space: { type: 'kiosk_open_in_space', offer: 7 },
     kiosk_space_menu: { type: 'kiosk_space_menu', x: 530, y: 7, width: 20, height: 24 },
     navigate: { type: 'navigate', text: 'hello world' },
     address_panel: { type: 'address_panel', text: 'phi://settings', x: 8, y: 96, width: 460 },

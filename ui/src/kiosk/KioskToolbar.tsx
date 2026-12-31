@@ -3,7 +3,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
-import type { NavState, ProfileItem, SpaceItem } from '../bridge';
+import type { KioskTarget, NavState, ProfileItem } from '../bridge';
 import { boxOf } from '../app/box-of';
 import { PhiIcon } from '../app/PhiIcon';
 import { usableAnchor } from '../shared/use-extensions-button';
@@ -32,8 +32,8 @@ interface KioskActions {
   readonly fullscreen: boolean;
   readonly busy: boolean;
   readonly profile?: ProfileItem;
-  readonly primarySpace?: Pick<SpaceItem, 'id' | 'name' | 'icon'>;
-  readonly onOpenInSpace?: (id: string) => void;
+  readonly primarySpace?: KioskTarget;
+  readonly onOpenInSpace?: (offer: number) => void;
   readonly onSpaceMenu?: ShowMenu;
   readonly onProfileMenu?: ShowMenu;
 }
@@ -209,16 +209,16 @@ export function KioskToolbar({
       {primarySpace && (onOpenInSpace ?? onSpaceMenu) && (
         <div className="kiosk-space">
           {onOpenInSpace && (
-            // A press begun on one target must not reach the next, whatever its name.
+            // A press begun on one offer must not reach the next, however alike.
             <button
-              key={primarySpace.id}
+              key={primarySpace.offer}
               type="button"
               className="kiosk-primary"
               disabled={busy}
               aria-label={openTitle}
               title={openTitle}
               onClick={() => {
-                onOpenInSpace(primarySpace.id);
+                onOpenInSpace(primarySpace.offer);
               }}
             >
               <PhiIcon value={primarySpace.icon} name={primarySpace.name} />

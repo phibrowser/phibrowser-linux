@@ -315,6 +315,7 @@ struct PageAction {
   bool meta = false;
   std::string text;      // kNavigate, kBmRename, unescaped.
   std::string space_id;  // kSpaceSelect, kSpaceMove, unescaped, not empty.
+  int32_t offer = 0;     // kKioskOpenInSpace: what the button stood for.
   // kSpaceMove: the Space `space_id` is to stand before, "" for after the last
   // one that is not an agent Space.
   std::string before_space_id;
@@ -1350,8 +1351,10 @@ struct KioskActionsState {
   bool space_menu = false;
   bool profile_menu = false;
   std::optional<ProfileInfo> profile;
-  // The Space the main button opens; its id, name and icon are sent.
+  // The Space the main button opens; its id, name and icon are sent, with
+  // the number a click on it brings back.
   std::optional<SpaceInfo> primary_space;
+  int32_t offer = 0;
 
   bool operator==(const KioskActionsState&) const = default;
 };

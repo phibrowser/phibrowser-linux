@@ -18,8 +18,11 @@
 #include <utility>
 #include <vector>
 
+#include "base/json/json_reader.h"
+#include "base/values.h"
 #include "chrome/browser/phinomenon/phi_framework/phi_framework_api.h"
 #include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
+#include "client/json_write.h"
 #include "client/key_commands.h"
 #include "client/linux_shell_controller.h"
 #include "client/overlay_port.h"
@@ -44,7 +47,14 @@ class KioskSpaceTransferPeer {
   static void Transfer(LinuxShellController& controller,
                        phi_framework::ShellId source,
                        const std::optional<std::string>& target) {
-    controller.TransferKioskPage(source, target);
+    if (target) {
+      controller.TransferKioskPage(source, *target);
+      return;
+    }
+    // The main button, as a page that was just told would press it.
+    controller.RefreshKioskActions();
+    controller.OpenOfferedSpace(source,
+                                controller.KioskOfShell(source)->offer.number);
   }
 
   // What a rule or a link will give a Kiosk when it opens one for a Space.
@@ -333,6 +343,103 @@ class SessionRestoreTest : public testing::Test {
       }
     }
     return {};
+  }
+
+  // The Space the main button of `shell` was last told to show.
+  base::DictValue MainTarget(ShellId shell) {
+    const auto slice =
+        base::JSONReader::ReadDict(KioskSlice(shell), base::JSON_PARSE_RFC);
+    const base::DictValue* target =
+        slice ? slice->FindDict("primary_space") : nullptr;
+    EXPECT_NE(target, nullptr) << shell;
+    return target ? target->Clone() : base::DictValue();
+  }
+
+  // What the page of `shell` sends for a click on the main button as it was
+  // last told of it.
+  std::string MainButton(ShellId shell) {
+    base::DictValue message;
+    message.Set("v", 1);
+    message.Set("type", "kiosk_open_in_space");
+    message.Set("offer", MainTarget(shell).FindInt("offer").value_or(0));
+    return WriteJson(message);
+  }
+
+  // Runs `act` against a main button that shows default-space, with one
+  // thing it rests on changed in between, then with nothing changed.
+  void ExpectOnlyWhatWasShown(
+      const std::function<void(ShellId, const std::function<void()>&)>& act) {
+    RestoreForKioskActions();
+    const auto shell = TransferSource("https://example.test/");
+    controller_.OnOverlayReady(shell);
+    Prefer(400, "default-space");
+    controller_.OnShellPageReady(shell);
+    const auto token = instances_.next_token;
+    const auto refuses = [&](const char* what,
+                             const std::function<void()>& change) {
+      SCOPED_TRACE(what);
+      int64_t shown = 0;
+      size_t presents = 0;
+      act(shell, [&] {
+        change();
+        shown = PresentedIn(first_);
+        presents = host_.presents.size();
+      });
+      host_.RunTasks();
+      // The main window is not taken to another Space either.
+      EXPECT_EQ(PresentedIn(first_), shown);
+      EXPECT_EQ(host_.presents.size(), presents);
+      EXPECT_EQ(instances_.next_token, token);
+      EXPECT_EQ(backend_.CountCalls("open_bypass "), 0);
+      EXPECT_EQ(backend_.CountCalls("move "), 0);
+      EXPECT_TRUE(host_.close_requests.empty());
+      EXPECT_FALSE(KioskBusy(shell));
+    };
+    const auto before = source_.spaces;
+    StoreChange spaces;
+    spaces.spaces = true;
+    refuses("the Space has another profile", [&] {
+      source_.spaces[0].profile_id = "Work";
+      source_.observer->OnStoreChanged(spaces);
+    });
+    source_.spaces = before;
+    source_.observer->OnStoreChanged(spaces);
+    refuses("the same account's store opened again",
+            [&] { controller_.ReplaceStore(&source_); });
+    // With no preferred Space the target follows the main window.
+    Prefer(400, "");
+    controller_.OnShellPageReady(shell);
+    const auto select = [&](const char* space) {
+      controller_.OnShellPageMessage(
+          first_, (R"({"v":1,"type":"space_select","space_id":")" +
+                   std::string(space) + R"("})")
+                      .c_str());
+    };
+    refuses("the main window shows another Space",
+            [&] { select("default-space"); });
+    EXPECT_TRUE(
+        HasMembers(WriteJson(MainTarget(shell)), R"({"id":"default-space"})"));
+    select("s2");
+    Prefer(400, "default-space");
+    controller_.OnShellPageReady(shell);
+    // Nothing told the toolbar of this one: the refusal does.
+    refuses("another preferred Space", [&] { Prefer(400, "s2"); });
+    EXPECT_TRUE(HasMembers(WriteJson(MainTarget(shell)), R"({"id":"s2"})"));
+    Prefer(400, "default-space");
+    controller_.OnShellPageReady(shell);
+    const auto items = backend_.windows[400].items;
+    refuses("another tab", [&] {
+      backend_.windows[400].items = {
+          TransferTab(999, "https://other.example.test/")};
+      KioskSnapshot(400, 999);
+    });
+    backend_.windows[400].items = items;
+    KioskSnapshot(400, 700);
+    host_.RunTasks();
+    act(shell, [] {});
+    host_.RunTasks();
+    EXPECT_EQ(backend_.CountCalls("open_bypass 300 https://example.test/"), 1);
+    EXPECT_EQ(host_.close_requests, std::vector<ShellId>{shell});
   }
 
   // Whether the toolbar of `shell` was last told that it waits.
@@ -2679,14 +2786,13 @@ TEST_F(SessionRestoreTest, KioskToolbarFollowsTheTargetAndTheProfile) {
                  R"({"incognito":false,"fullscreen":false,"busy":false,)"
                  R"("profile":{"id":"Default","name":"Personal"},)"
                  R"("space_menu":true,"profile_menu":true})"));
-  EXPECT_TRUE(HasMembers(KioskSlice(shell),
-                         R"({"primary_space":{"id":"s2","name":"Name s2",)"
-                         R"("icon":""}})"));
+  EXPECT_TRUE(HasMembers(WriteJson(MainTarget(shell)),
+                         R"({"id":"s2","name":"Name s2","icon":""})"));
   // The Space in front changes the target. Nothing changed: nothing sent.
   Page(first_, R"({"v":1,"type":"space_select","space_id":"default-space"})");
-  EXPECT_TRUE(HasMembers(KioskSlice(shell),
-                         R"({"primary_space":{"id":"default-space",)"
-                         R"("name":"Name default-space","icon":""}})"));
+  EXPECT_TRUE(HasMembers(
+      WriteJson(MainTarget(shell)),
+      R"({"id":"default-space","name":"Name default-space","icon":""})"));
   host_.posts.clear();
   controller_.OnShellActivated(first_);
   host_.RunTasks();
@@ -2759,10 +2865,11 @@ TEST_F(SessionRestoreTest, KioskToolbarOpensThePageInASpace) {
   const std::string url = "https://example.test/";
   const auto shell = TransferSource(url);
   controller_.OnOverlayReady(shell);
-  Page(shell, R"({"v":1,"type":"kiosk_open_in_space","space_id":"gone"})");
+  Page(shell, R"({"v":1,"type":"kiosk_open_in_space","offer":0})");
   EXPECT_TRUE(host_.close_requests.empty());
-  Page(shell,
-       R"({"v":1,"type":"kiosk_open_in_space","space_id":"default-space"})");
+  Prefer(400, "default-space");
+  controller_.OnShellPageReady(shell);
+  Page(shell, MainButton(shell));
   EXPECT_EQ(backend_.CountCalls("open_bypass 300 " + url), 1);
   controller_.OnShellCloseCancelled(shell);
   Page(first_, R"({"v":1,"type":"space_select","space_id":"s2"})");
@@ -2840,6 +2947,29 @@ TEST_F(SessionRestoreTest, KioskToolbarChecksAChosenSpaceAgain) {
   EXPECT_EQ(backend_.CountCalls("open_bypass "), 1);
 }
 
+// Mac: KioskBrowserToolbar.swift:978-985, SpaceManager.swift:696-702. A click
+// belongs to what the button showed when it was made. Linux-differs: the
+// Space's profile counts too, and the click travels as a message, so what
+// it was made for can change while it is on its way.
+TEST_F(SessionRestoreTest, KioskToolbarRefusesAnOldClick) {
+  ExpectOnlyWhatWasShown(
+      [&](ShellId shell, const std::function<void()>& change) {
+        const std::string click = MainButton(shell);
+        change();
+        controller_.OnShellPageMessage(shell, click.c_str());
+      });
+}
+
+// The same for Ctrl+O, from the key to the task that carries it out.
+TEST_F(SessionRestoreTest, KioskToolbarRefusesAnOldKey) {
+  ExpectOnlyWhatWasShown([&](ShellId, const std::function<void()>& change) {
+    bool handled = false;
+    controller_.OnPageKey(400, 'O', true, false, false, &handled);
+    EXPECT_TRUE(handled);
+    change();
+  });
+}
+
 // Mac: KioskBrowserToolbar.swift:598-625: the current profile is ticked and
 // cannot be chosen; the list offers no new profile.
 TEST_F(SessionRestoreTest, KioskToolbarChangesTheProfile) {
@@ -2884,6 +3014,7 @@ TEST_F(SessionRestoreTest, KioskToolbarKeys) {
   }
   EXPECT_TRUE(asked);
   Prefer(400, "default-space");
+  controller_.OnShellPageReady(shell);
   EXPECT_TRUE(press(400, false));
   EXPECT_EQ(backend_.CountCalls("open_bypass 300 " + url), 1);
   EXPECT_TRUE(press(400, false));  // The page is being asked to leave.

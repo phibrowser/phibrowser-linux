@@ -4896,9 +4896,41 @@ KioskActionsState LinuxShellController::ActionsOf(const Kiosk& kiosk) const {
       std::ranges::find(choice.targets, choice.primary, &SpaceInfo::id);
   if (tab_backend_ && primary != choice.targets.end()) {
     state.primary_space = *primary;
+    state.offer = kiosk.offer.number;
     state.space_menu = true;
   }
   return state;
+}
+
+LinuxShellController::KioskOffer LinuxShellController::OfferOf(
+    const Kiosk& kiosk) const {
+  KioskOffer offer;
+  offer.store = store_generation_;
+  offer.tab = kiosk.active_tab;
+  const KioskSpaceChoice choice = KioskSpaces(kiosk);
+  const auto primary =
+      std::ranges::find(choice.targets, choice.primary, &SpaceInfo::id);
+  if (primary != choice.targets.end()) {
+    offer.space = primary->id;
+    offer.profile = primary->profile_id;
+  }
+  return offer;
+}
+
+// Mac: KioskBrowserToolbar.swift:978-985, where the button holds the Space
+// itself. Here the click or the key is carried out later, when the target may
+// have changed.
+void LinuxShellController::OpenOfferedSpace(phi_framework::ShellId shell,
+                                            int32_t number) {
+  const Kiosk* kiosk = KioskOfShell(shell);
+  if (!kiosk || kiosk->offer.space.empty() || kiosk->offer.number != number ||
+      !OfferOf(*kiosk).SameTarget(kiosk->offer)) {
+    RefreshKioskActions();
+    return;
+  }
+  // A copy: the calls below may re-enter and change the offer.
+  const std::string space = kiosk->offer.space;
+  TransferKioskPage(shell, space);
 }
 
 void LinuxShellController::RefreshKioskActions() {
@@ -4912,6 +4944,11 @@ void LinuxShellController::RefreshKioskActions() {
     const auto it = kiosks_.find(id);
     if (it == kiosks_.end() || it->second.phase != Kiosk::Phase::kShown) {
       continue;
+    }
+    KioskOffer offer = OfferOf(it->second);
+    if (!offer.SameTarget(it->second.offer)) {
+      offer.number = ++last_kiosk_offer_;
+      it->second.offer = std::move(offer);
     }
     ShellState state;
     state.kiosk = ActionsOf(it->second);
@@ -5127,11 +5164,12 @@ void LinuxShellController::KioskKey(const Kiosk& kiosk,
   // change the source, so retain only identities across the callback.
   const auto birth = kiosk.birth;
   const auto generation = kiosk.key_generation;
+  const auto offer = kiosk.offer.number;
   overlay_manager_.OnShortcut(shell);
   if (input_open && key.command == Command::kFocusAddressBar) {
     return;
   }
-  PostClosure(0, [this, shell, birth, generation, key] {
+  PostClosure(0, [this, shell, birth, generation, offer, key] {
     auto* current = KioskOfShell(shell);
     if (!current || current->birth != birth ||
         current->key_generation != generation || current->closing ||
@@ -5175,7 +5213,7 @@ void LinuxShellController::KioskKey(const Kiosk& kiosk,
         }
         break;
       case Command::kKioskOpenInSpace:
-        TransferKioskPage(shell, std::nullopt);
+        OpenOfferedSpace(shell, offer);
         break;
       case Command::kKioskChooseSpace:
         // The page knows where the button is and answers with its box.
@@ -8759,7 +8797,7 @@ void LinuxShellController::OnShellPageMessage(phi_framework::ShellId shell,
             break;
           case PageActionKind::kKioskOpenInSpace:
             if (!overlay_manager_.ModalOpen(shell)) {
-              TransferKioskPage(shell, action.space_id);
+              OpenOfferedSpace(shell, action.offer);
             }
             break;
           case PageActionKind::kKioskSpaceMenu:
@@ -9220,6 +9258,7 @@ void LinuxShellController::OnWindowChanged(
       extensions_ui_.ResetKiosk(shell);
       overlay_manager_.OnSpaceSwitched(shell);
       SendKioskState(shell, StateSlices::kNav);
+      RefreshKioskActions();
       return;
     }
     // A veto needs the latest snapshot. Until then neither show nor post.

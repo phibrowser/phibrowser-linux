@@ -147,17 +147,19 @@ Pin is the first item of a normal tab's menu (`pin`), the cell's menu is built i
 
 Only the page of a Kiosk window gets it, by itself, before the first `nav` and whenever it changes; it is not in the full state. It says what the toolbar offers for the window's page (Mac `KioskBrowserToolbar.swift:109-120,764-812`):
 
-| Field           | Values                       | Meaning                                                                                             |
-| --------------- | ---------------------------- | --------------------------------------------------------------------------------------------------- |
-| `incognito`     | boolean                      | an Incognito page neither moves to a Space nor changes its profile                                  |
-| `fullscreen`    | boolean                      | the window is fullscreen: its profile cannot be changed                                             |
-| `busy`          | boolean                      | an action is under way (a transfer, a profile change, a close): the client refuses another meanwhile |
-| `space_menu`    | boolean                      | the client has a list of Spaces to show                                                             |
-| `profile_menu`  | boolean                      | the client has a list of profiles to show                                                           |
-| `profile`       | `{id, name}`, optional       | the profile of the page                                                                             |
-| `primary_space` | `{id, name, icon}`, optional | the Space the main button and Ctrl+O open: preferred, else active, else default, else first         |
+| Field           | Values                              | Meaning                                                                                              |
+| --------------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `incognito`     | boolean                             | an Incognito page neither moves to a Space nor changes its profile                                   |
+| `fullscreen`    | boolean                             | the window is fullscreen: its profile cannot be changed                                              |
+| `busy`          | boolean                             | an action is under way (a transfer, a profile change, a close): the client refuses another meanwhile |
+| `space_menu`    | boolean                             | the client has a list of Spaces to show                                                              |
+| `profile_menu`  | boolean                             | the client has a list of profiles to show                                                            |
+| `profile`       | `{id, name}`, optional              | the profile of the page                                                                              |
+| `primary_space` | `{id, name, icon, offer}`, optional | the Space the main button and Ctrl+O open: preferred, else active, else default, else first          |
 
-The page answers with `kiosk_open_in_space {space_id}` (the main button: the Space it showed), `kiosk_space_menu {x, y, width, height}` and `profile_menu {x, y, width, height}` (the two menu buttons: the button's box; the client opens its own menu under it). The client checks every choice again before it acts. Ctrl+Shift+O has no box, so the client sends the event `{"v":1,"type":"open_kiosk_space_menu"}` and the page answers with `kiosk_space_menu`, or not at all while the button is absent or disabled.
+`offer` is a number for what the main button stands for: the Space, its profile, the window's tab and the account's store as opened. Whenever the client sends the slice after one of them changed, the number is a new one, also when the button looks the same.
+
+The page answers with `kiosk_open_in_space {offer}` (the main button: the offer it showed; an old one does nothing, and the client sends the current state if the page does not have it), `kiosk_space_menu {x, y, width, height}` and `profile_menu {x, y, width, height}` (the two menu buttons: the button's box; the client opens its own menu under it). The client checks every choice again before it acts. Ctrl+Shift+O has no box, so the client sends the event `{"v":1,"type":"open_kiosk_space_menu"}` and the page answers with `kiosk_space_menu`, or not at all while the button is absent or disabled.
 
 ### Slice `extensions`
 

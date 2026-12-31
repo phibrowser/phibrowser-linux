@@ -687,9 +687,8 @@ struct LinuxShellController::KioskTransfer {
   }
 };
 
-void LinuxShellController::TransferKioskPage(
-    phi_framework::ShellId shell,
-    const std::optional<std::string>& selected) {
+void LinuxShellController::TransferKioskPage(phi_framework::ShellId shell,
+                                             const std::string& space) {
   if (!tab_backend_ || !SpacesEnabled() || gate_parked_ || !CanOpenKiosk()) {
     return;
   }
@@ -712,7 +711,6 @@ void LinuxShellController::TransferKioskPage(
   // before SelectSpace changes it.
   const auto key = FocusedNormalShell();
   const auto [targets, active, primary] = KioskSpaces(*kiosk);
-  const std::string space = selected.value_or(primary);
   RefreshKioskActions();
   const auto target = std::ranges::find(targets, space, &SpaceInfo::id);
   if (target == targets.end() || !transfer->SourceIsLive(*this)) {

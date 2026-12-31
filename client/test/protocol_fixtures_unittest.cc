@@ -986,6 +986,7 @@ TEST(ProtocolFixturesTest, ClientToPageStateKiosk) {
   space.icon = "book";
   space.color = "#112233";
   state.kiosk.primary_space = space;
+  state.kiosk.offer = 7;
   EXPECT_TRUE(JsonEq(LoadCompact("client-to-page", "state-kiosk"),
                      MakeStateMessage(state, StateSlices::kKioskActions)));
   EXPECT_EQ(MakeStateMessage(state, StateSlices::kAll).find("kiosk"),
@@ -1387,7 +1388,7 @@ TEST(ProtocolFixturesTest, MenuAndPickerFixturesAreRead) {
   // A Kiosk window's toolbar.
   action = ReadAction("kiosk_open_in_space");
   EXPECT_EQ(PageActionKind::kKioskOpenInSpace, action.kind);
-  EXPECT_EQ("s-2", action.space_id);
+  EXPECT_EQ(7, action.offer);
   action = ReadAction("kiosk_space_menu");
   EXPECT_EQ(PageActionKind::kKioskSpaceMenu, action.kind);
   EXPECT_EQ(530, action.x);
@@ -1395,7 +1396,9 @@ TEST(ProtocolFixturesTest, MenuAndPickerFixturesAreRead) {
   EXPECT_EQ(20, action.width);
   EXPECT_EQ(24, action.height);
   EXPECT_FALSE(ParsePageAction(
-      R"({"v":1,"type":"kiosk_open_in_space","space_id":""})", &action));
+      R"({"v":1,"type":"kiosk_open_in_space","space_id":"s-2"})", &action));
+  EXPECT_FALSE(ParsePageAction(
+      R"({"v":1,"type":"kiosk_open_in_space","offer":"7"})", &action));
   EXPECT_FALSE(ParsePageAction(
       R"({"v":1,"type":"kiosk_space_menu","x":1,"y":2,"width":3})", &action));
   action = ReadAction("icon_picker");

@@ -90,6 +90,9 @@ struct TopLevel {
   // "index" (the Space card's place in the strip): as "line".
   int32_t index = 0;
   bool index_valid = false;
+  // "offer" (what a Kiosk's main button stood for): as "id".
+  int32_t offer = 0;
+  bool offer_valid = false;
   // "download" (a download's id): as "id".
   int32_t download = 0;
   bool download_valid = false;
@@ -302,6 +305,11 @@ void ReadTopLevelMember(const std::string& key,
   }
   if (key == "index") {
     top->index_valid = ReadInteger(value, kMaxContentRectValue, &top->index);
+    return;
+  }
+  if (key == "offer") {
+    top->offer_valid =
+        ReadInteger(value, std::numeric_limits<int32_t>::max(), &top->offer);
     return;
   }
   if (key == "batch") {
@@ -2265,7 +2273,7 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
       {"profile_menu", PageActionKind::kProfileMenu, false, false, false, false,
        false, true, false, false, false, true},
       {"kiosk_open_in_space", PageActionKind::kKioskOpenInSpace, false, false,
-       false, true},
+       false},
       {"kiosk_space_menu", PageActionKind::kKioskSpaceMenu, false, false, false,
        false, false, true, false, false, false, true},
       {"space_card", PageActionKind::kSpaceCard, false, false, false, false,
@@ -2322,6 +2330,7 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
         (type.needs_icon && (!top.create_valid[1] || top.create[1].empty())) ||
         (type.needs_theme && (!top.create_valid[2] || top.create[2].empty())) ||
         (type.needs_width && !top.rect_valid[2]) ||
+        (type.kind == PageActionKind::kKioskOpenInSpace && !top.offer_valid) ||
         ((type.kind == PageActionKind::kDownloads ||
           type.kind == PageActionKind::kDownloadsButton ||
           type.kind == PageActionKind::kExtensionsMenu ||
@@ -2392,6 +2401,9 @@ bool ParsePageAction(std::string_view json, PageAction* action) {
     }
     if (names_group) {
       result.group = group->second;
+    }
+    if (type.kind == PageActionKind::kKioskOpenInSpace) {
+      result.offer = top.offer;
     }
     if (type.kind == PageActionKind::kSpaceMove) {
       result.before_space_id = top.strings.at("before_space_id");
@@ -2734,7 +2746,8 @@ base::DictValue KioskSlice(const KioskActionsState& state) {
     slice.Set("primary_space", base::DictValue()
                                    .Set("id", state.primary_space->id)
                                    .Set("name", state.primary_space->name)
-                                   .Set("icon", state.primary_space->icon));
+                                   .Set("icon", state.primary_space->icon)
+                                   .Set("offer", state.offer));
   }
   return slice;
 }

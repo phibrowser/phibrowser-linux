@@ -28,7 +28,7 @@ function show(onProfileMenu?: () => void) {
         fullscreen: false,
         busy: false,
         profile: { id: 'Default', name: 'Personal' },
-        primarySpace: { id: 'work', name: 'Work', icon: '' },
+        primarySpace: { id: 'work', name: 'Work', icon: '', offer: 3 },
         onOpenInSpace: vi.fn(),
         onSpaceMenu: vi.fn(),
         ...(onProfileMenu && { onProfileMenu }),

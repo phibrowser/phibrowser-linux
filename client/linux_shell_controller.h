@@ -2444,6 +2444,21 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // (footer_buttons.avatar); the next number to give.
   std::string avatar_image_;
   int next_avatar_ = 1;
+  // What a Kiosk's main button stood for when its toolbar was told: a click
+  // or Ctrl+O counts for that only. A new number for every change, so that a
+  // click still on its way is told apart when the button looks the same.
+  struct KioskOffer {
+    int32_t number = 0;
+    uint64_t store = 0;
+    int32_t tab = 0;
+    std::string space;
+    std::string profile;
+
+    bool SameTarget(const KioskOffer& other) const {
+      return store == other.store && tab == other.tab && space == other.space &&
+             profile == other.profile;
+    }
+  };
   // Mac: BrowserWindowControllersManager.swift:534-543. Kiosks own
   // separate windows, outside the Space, startup and restore models.
   struct Kiosk {
@@ -2456,6 +2471,7 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
     std::weak_ptr<KioskTransfer> transfer;
     // What the toolbar was last told; none for a page that is new.
     std::optional<KioskActionsState> told_actions;
+    KioskOffer offer = {};
     uint64_t birth = 0;
     bool claimed = false;
     std::string preferred_space_id;
@@ -2484,11 +2500,15 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
     std::function<void(int64_t)> done;
   };
   uint64_t last_kiosk_birth_ = 0;
+  int32_t last_kiosk_offer_ = 0;
   std::map<int64_t, KioskPreparation> kiosk_preparations_;
   friend class KioskSpaceTransferPeer;
   friend class OverlayDemo;  // Development library only (client/demo/).
   void TransferKioskPage(phi_framework::ShellId shell,
-                         const std::optional<std::string>& selected);
+                         const std::string& space);
+  // Carries out the main button as it was told under `number`, if that is
+  // still what it stands for. If not, the toolbar is told what does.
+  void OpenOfferedSpace(phi_framework::ShellId shell, int32_t number);
   void DeliverKioskPage(const KioskTransfer& transfer, int64_t instance);
   void FinishKioskSwitch(Kiosk& source,
                          KioskProfileReplacement::SourceClose result);
@@ -2507,6 +2527,8 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // refused until it has ended.
   bool KioskIsBusy(const Kiosk& kiosk) const;
   KioskActionsState ActionsOf(const Kiosk& kiosk) const;
+  // What the main button stands for now, with no number.
+  KioskOffer OfferOf(const Kiosk& kiosk) const;
   // Tells each shown Kiosk's toolbar what changed for it.
   void RefreshKioskActions();
   void OpenKioskSpaceMenu(const Kiosk& kiosk, const PageAction& button);

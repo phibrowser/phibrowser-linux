@@ -262,7 +262,7 @@ function toolbarActions() {
     fullscreen: false,
     busy: false,
     profile: { id: 'Default', name: 'Personal' },
-    primarySpace: { id: 'work', name: 'Work', icon: '' },
+    primarySpace: { id: 'work', name: 'Work', icon: '', offer: 3 },
     onProfileMenu: vi.fn(),
     onSpaceMenu: vi.fn(),
     onOpenInSpace: vi.fn(),
@@ -277,7 +277,7 @@ it('opens the supplied primary Space and anchors a separate native chooser at cl
   expect(primary.textContent).toBe('W');
   expect(primary.title).toBe('Open in Work');
   fireEvent.click(primary);
-  expect(actions.onOpenInSpace.mock.calls).toEqual([['work']]);
+  expect(actions.onOpenInSpace.mock.calls).toEqual([[3]]);
   expect(actions.onSpaceMenu).not.toHaveBeenCalled();
 
   const choose = screen.getByRole('button', { name: 'Choose Space' });
@@ -343,7 +343,7 @@ it('keeps the profile readable but fixed in fullscreen, where a Space can still 
   fireEvent.click(profile());
   expect(actions.onProfileMenu).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Open in Work' }));
-  expect(actions.onOpenInSpace.mock.calls).toEqual([['work']]);
+  expect(actions.onOpenInSpace.mock.calls).toEqual([[3]]);
 
   rerender(<KioskToolbar nav={page} actions={actions} />);
   expect(profile().disabled).toBe(false);
@@ -379,20 +379,21 @@ it('holds back all actions on the page while the host waits for one', () => {
   expect(actions.onSpaceMenu).toHaveBeenCalledTimes(1);
 });
 
-// Choice: Spaces may share a name, so the target is told apart by its id. A
-// press begun on the previous target must not move the page to the next one.
-it('drops a press on a target replaced by one of the same name', () => {
+// Choice: what the button stands for can change while it looks the same, so
+// it is told apart by the offer's number. A press begun on the previous one
+// must not act on the next.
+it('drops a press on an offer replaced by one that looks the same', () => {
   const actions = toolbarActions();
   const { rerender } = render(<KioskToolbar nav={page} actions={actions} />);
   const pressed = screen.getByRole('button', { name: 'Open in Work' });
   fireEvent.mouseDown(pressed);
-  const primarySpace = { ...actions.primarySpace, id: 'other-work' };
+  const primarySpace = { ...actions.primarySpace, offer: 4 };
   rerender(<KioskToolbar nav={page} actions={{ ...actions, primarySpace }} />);
   fireEvent.click(pressed);
   expect(actions.onOpenInSpace).not.toHaveBeenCalled();
 
   fireEvent.click(screen.getByRole('button', { name: 'Open in Work' }));
-  expect(actions.onOpenInSpace.mock.calls).toEqual([['other-work']]);
+  expect(actions.onOpenInSpace.mock.calls).toEqual([[4]]);
 });
 
 // Mac: KioskBrowserToolbar.swift:517-536,764-812 always names the
@@ -454,7 +455,7 @@ it('keeps the state and the actions of two windows apart', () => {
   for (const action of [first.onOpenInSpace, first.onSpaceMenu, first.onProfileMenu]) {
     expect(action).not.toHaveBeenCalled();
   }
-  expect(second.onOpenInSpace.mock.calls).toEqual([['work']]);
+  expect(second.onOpenInSpace.mock.calls).toEqual([[3]]);
   expect(second.onSpaceMenu).toHaveBeenCalledTimes(1);
   expect(second.onProfileMenu).toHaveBeenCalledTimes(1);
 

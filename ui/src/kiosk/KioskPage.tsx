@@ -94,8 +94,8 @@ export function KioskPage({ bridge, addressEnabled = true, extensionsEnabled }: 
     busy: kiosk.busy,
     ...(kiosk.profile && { profile: kiosk.profile }),
     ...(kiosk.primary_space && { primarySpace: kiosk.primary_space }),
-    onOpenInSpace(id: string) {
-      bridge.send({ type: 'kiosk_open_in_space', space_id: id });
+    onOpenInSpace(offer: number) {
+      bridge.send({ type: 'kiosk_open_in_space', offer });
     },
     ...(kiosk.space_menu && {
       onSpaceMenu(anchor: ReturnType<typeof boxOf>) {

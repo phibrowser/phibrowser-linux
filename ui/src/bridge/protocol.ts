@@ -63,6 +63,9 @@ export interface ContentFullscreenState {
   readonly active: boolean;
 }
 
+/** `offer` numbers what the main button stands for now; a click brings it back. */
+export type KioskTarget = Pick<SpaceItem, 'id' | 'name' | 'icon'> & { readonly offer: number };
+
 /**
  * What a Kiosk window's toolbar offers for its page (README "Slice `kiosk`"). Only a Kiosk
  * window's page gets it.
@@ -77,7 +80,7 @@ export interface KioskState {
   readonly profile_menu: boolean;
   readonly profile?: ProfileItem;
   /** The Space the main button opens, resolved by the client. */
-  readonly primary_space?: Pick<SpaceItem, 'id' | 'name' | 'icon'>;
+  readonly primary_space?: KioskTarget;
 }
 
 /** The window buttons the desktop's layout can name. */
@@ -1236,11 +1239,12 @@ export interface ProfileMenuMessage {
 }
 /**
  * Page -> client: a Kiosk window's main button was clicked: open its page in the Space the button
- * showed (Mac KioskBrowserToolbar.swift:978-986). The client checks the Space again.
+ * showed (Mac KioskBrowserToolbar.swift:978-986). `offer` is that `primary_space`'s; the client
+ * does nothing when it is no longer the current one.
  */
 export interface KioskOpenInSpaceMessage {
   readonly type: 'kiosk_open_in_space';
-  readonly space_id: string;
+  readonly offer: number;
 }
 /**
  * Page -> client: a Kiosk window's Space list button was clicked, or Ctrl+Shift+O asked for the
@@ -1674,11 +1678,12 @@ function parseKiosk(value: unknown): KioskState | null {
   }
   if (primary_space !== undefined) {
     if (!isRecord(primary_space)) return null;
-    const { id, name, icon } = primary_space;
+    const { id, name, icon, offer } = primary_space;
     if (typeof id !== 'string' || !id || typeof name !== 'string' || typeof icon !== 'string') {
       return null;
     }
-    state = { ...state, primary_space: { id, name, icon } };
+    if (!isCount(offer)) return null;
+    state = { ...state, primary_space: { id, name, icon, offer } };
   }
   return state;
 }

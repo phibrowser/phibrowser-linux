@@ -642,7 +642,7 @@ const kiosk = {
   space_menu: true,
   profile_menu: true,
   profile: { id: 'Default', name: 'Personal' },
-  primary_space: { id: 's-2', name: 'Reading', icon: 'book' },
+  primary_space: { id: 's-2', name: 'Reading', icon: 'book', offer: 7 },
 };
 const box = { x: 500, y: 7, width: 20, height: 24 };
 
@@ -670,7 +670,7 @@ it('hands the toolbar actions to this window and waits while one is under way', 
   fireEvent.click(a.getByRole('button', { name: 'Choose Space' }));
   fireEvent.click(a.getByRole('button', { name: 'Switch Profile' }));
   const sent = [
-    { type: 'kiosk_open_in_space', space_id: 's-2' },
+    { type: 'kiosk_open_in_space', offer: 7 },
     { type: 'kiosk_space_menu', ...box },
     { type: 'profile_menu', ...box },
   ];
