@@ -109,7 +109,7 @@ export function NavigationPane({
           <span className="nav-row-text">
             <span className="nav-row-title">{t('settings.navigations.urlRules.openButton')}</span>
             <span className="nav-row-description">
-              {t('linux.navigations.urlRules.sectionDescription')}
+              {t('settings.navigations.urlRules.sectionDescription')}
             </span>
           </span>
           <span className="nav-row-chevron" aria-hidden="true">

@@ -3291,8 +3291,8 @@ UrlRule StoredRule(const std::string& id,
 
 // The state always carries the store's rules as the editor
 // shows them (Mac Row(from:), ED:679-690: the decoded kind and text), App
-// rules and Kiosk targets locked (a Linux choice), grouped by target in
-// the strip's order, then Incognito, then any other target (Mac
+// rules locked (a Linux choice), grouped by target in the strip's order, then
+// Incognito, then Kiosk, then any other target (Mac
 // rulesInDisplayOrder, the order).
 TEST_F(SettingsWindowTest, TheStateCarriesTheUrlRulesInTheEditorsOrder) {
   actions_.spaces = {StoredSpace("default-space", "Home", "Default"),
@@ -3317,7 +3317,7 @@ TEST_F(SettingsWindowTest, TheStateCarriesTheUrlRulesInTheEditorsOrder) {
              R"({"id":"r4","kind":"domain_contains","value":"secret",)"
              R"("space_id":"space.incognito","ask":false,"locked":false},)"
              R"({"id":"r5","kind":"domain","value":"kiosk.example",)"
-             R"("space_id":"__phi_kiosk__","ask":false,"locked":true},)"
+             R"("space_id":"__phi_kiosk__","ask":false,"locked":false},)"
              R"({"id":"r2","kind":"domain","value":"gone.example",)"
              R"("space_id":"gone-space","ask":false,"locked":false}])",
              Member(post, "url_rules")))
@@ -3410,13 +3410,12 @@ TEST_F(SettingsWindowTest, ARefusedSaveIsAnsweredFailed) {
 }
 
 // A row that would point a rule at a target the editor does not offer (not
-// a stored Space and not the generic Incognito: a Space gone since the
-// pick, an agent or Incognito Space, Kiosk) fails the save; nothing is
-// written.
+// a stored Space, not the generic Incognito and not Kiosk: a Space gone since
+// the pick, an agent or Incognito Space) fails the save; nothing is written.
 TEST_F(SettingsWindowTest, ASaveToATargetNotOfferedFails) {
   actions_.spaces = {StoredSpace("default-space", "Home", "Default")};
   const ShellId shell = Up();
-  for (const char* target : {"space-2", "space.incognito.1", "__phi_kiosk__"}) {
+  for (const char* target : {"space-2", "space.incognito.1", "__phi_kiosk_"}) {
     const std::string save =
         std::string(R"({"v":1,"type":"set_url_rules","rows":[)"
                     R"({"id":"","kind":"domain","value":"x.example",)"
@@ -3429,6 +3428,33 @@ TEST_F(SettingsWindowTest, ASaveToATargetNotOfferedFails) {
         << target;
   }
   EXPECT_TRUE(actions_.calls.empty());
+}
+
+// Kiosk is a target the editor offers (Mac ruleTargetSpaces, ED:120-123): a
+// new rule and a rule moved there are written.
+TEST_F(SettingsWindowTest, ASaveToKioskIsWritten) {
+  actions_.spaces = {StoredSpace("default-space", "Home", "Default")};
+  actions_.url_rules = {StoredRule("r1", "default-space", "a.example"),
+                        StoredRule("r2", "__phi_kiosk__", "b.example")};
+  const ShellId shell = Up();
+  window_.OnPageMessage(
+      shell, R"({"v":1,"type":"set_url_rules","rows":[)"
+             R"({"id":"r1","kind":"domain","value":"a.example",)"
+             R"("space_id":"__phi_kiosk__","ask":false,)"
+             R"("touched":["ask","target"]},)"
+             R"({"id":"r2","kind":"domain","value":"b.example",)"
+             R"("space_id":"default-space","ask":false,)"
+             R"("touched":["ask","target"]},)"
+             R"({"id":"","kind":"domain","value":"c.example",)"
+             R"("space_id":"__phi_kiosk__","ask":false,"touched":[]}],)"
+             R"("removed":[]})");
+  host_.RunTasks();
+  EXPECT_EQ(actions_.calls,
+            std::vector<std::string>{"url_rules:[r1|__phi_kiosk__|a.example|-]"
+                                     "[r2|default-space|b.example|-]"
+                                     "[|__phi_kiosk__|c.example|-]"});
+  EXPECT_NE(LastPost().find(R"("url_rules_result":"saved")"), std::string::npos)
+      << LastPost();
 }
 
 // The same for a stored rule moved to such a target; one that keeps its

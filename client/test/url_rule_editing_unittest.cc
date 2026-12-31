@@ -354,11 +354,11 @@ TEST(UrlRuleEditSetTest, ATouchedRowWhoseRuleIsGoneIsWrittenWholeUnderItsId) {
 }
 
 TEST(UrlRuleEditSetTest, LockedRulesAreKeptAsTheyAre) {
-  // A Linux choice: an App rule and a Kiosk target are shown
-  // greyed; whatever the page sends of them, nothing is written or deleted.
+  // A Linux choice: an App rule is shown greyed, whatever its target;
+  // whatever the page sends of it, nothing is written or deleted.
   const std::vector<UrlRule> stored = {
       Stored("A", "work", "app:com.example"),
-      Stored("K", kKioskRuleTarget, "kiosk.example")};
+      Stored("B", kKioskRuleTarget, "app:com.other")};
   EXPECT_TRUE(IsLockedUrlRule(stored[0]));
   EXPECT_TRUE(IsLockedUrlRule(stored[1]));
   EXPECT_FALSE(IsLockedUrlRule(kStored[0]));
@@ -366,8 +366,63 @@ TEST(UrlRuleEditSetTest, LockedRulesAreKeptAsTheyAre) {
   rows[0].value = "";
   rows[1].value = "other.example";
   rows[1].value_touched = true;
+  rows[1].space_id = "work";
+  rows[1].target_touched = true;
   EXPECT_TRUE(ComputeUrlRuleEditSet(rows, {}, stored).empty());
-  EXPECT_TRUE(ComputeUrlRuleEditSet({}, {"A", "K"}, stored).empty());
+  EXPECT_TRUE(ComputeUrlRuleEditSet({}, {"A", "B"}, stored).empty());
+}
+
+// Kiosk is a target like the others (Mac ruleTargetSpaces, ED:120-123).
+TEST(UrlRuleEditSetTest, ARuleIsMadeForAndMovedToAndFromKiosk) {
+  const std::vector<UrlRule> stored = {
+      Stored("K", kKioskRuleTarget, "kiosk.example"),
+      Stored("S", "work", "space.example"),
+      Stored("A", "work", "app:com.example"),
+      Stored("G", "gone-space", "gone.example")};
+  EXPECT_FALSE(IsLockedUrlRule(stored[0]));
+  std::vector<UrlRuleRow> rows = LoadedRows(stored);
+  rows[0].space_id = "work";
+  rows[0].ask_touched = true;
+  rows[0].target_touched = true;
+  rows[1].space_id = kKioskRuleTarget;
+  rows[1].ask_touched = true;
+  rows[1].target_touched = true;
+  rows.push_back(Added(kKioskRuleTarget, "new.example"));
+  const UrlRuleEditSet edits = ComputeUrlRuleEditSet(rows, {}, stored);
+  // The App rule and the one whose Space is gone are not written.
+  ASSERT_EQ(3u, edits.upserts.size());
+  EXPECT_EQ("K", edits.upserts[0].id);
+  EXPECT_EQ("work", edits.upserts[0].space_id);
+  EXPECT_EQ("kiosk.example", edits.upserts[0].host);
+  EXPECT_EQ("S", edits.upserts[1].id);
+  EXPECT_EQ(kKioskRuleTarget, edits.upserts[1].space_id);
+  EXPECT_EQ("space.example", edits.upserts[1].host);
+  EXPECT_EQ("", edits.upserts[2].id);
+  EXPECT_EQ(kKioskRuleTarget, edits.upserts[2].space_id);
+  EXPECT_EQ("*.new.example", edits.upserts[2].host);
+  for (const UrlRuleEdit& edit : edits.upserts) {
+    EXPECT_EQ(std::nullopt, edit.sort_order) << "the store keeps the order";
+  }
+  EXPECT_TRUE(edits.deleted_ids.empty());
+}
+
+TEST(UrlRuleEditSetTest, AKioskRuleIsChangedInPlaceAndDeleted) {
+  const std::vector<UrlRule> stored = {
+      Stored("K", kKioskRuleTarget, "kiosk.example"),
+      Stored("L", kKioskRuleTarget, "left.example")};
+  std::vector<UrlRuleRow> rows = LoadedRows(stored);
+  rows[0].value = "other.example";
+  rows[0].value_touched = true;
+  rows[0].ask = true;  // "Ask every time" keeps the target (ED:928-941).
+  rows[0].ask_touched = true;
+  const UrlRuleEditSet edits = ComputeUrlRuleEditSet(rows, {}, stored);
+  ASSERT_EQ(1u, edits.upserts.size());
+  EXPECT_EQ("K", edits.upserts[0].id);
+  EXPECT_EQ(kKioskRuleTarget, edits.upserts[0].space_id);
+  EXPECT_EQ("other.example", edits.upserts[0].host);
+  EXPECT_TRUE(edits.upserts[0].ask);
+  EXPECT_EQ((std::vector<std::string>{"K"}),
+            ComputeUrlRuleEditSet({rows[1]}, {"K"}, stored).deleted_ids);
 }
 
 }  // namespace

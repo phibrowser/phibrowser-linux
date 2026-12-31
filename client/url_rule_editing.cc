@@ -172,8 +172,7 @@ DecodedRuleValue DecodeRuleValue(
 }
 
 bool IsLockedUrlRule(const UrlRule& rule) {
-  return rule.space_id == kKioskRuleTarget ||
-         DecodeRuleValue(rule.host, rule.path_prefix).kind == UrlRuleKind::kApp;
+  return DecodeRuleValue(rule.host, rule.path_prefix).kind == UrlRuleKind::kApp;
 }
 
 UrlRuleEditSet ComputeUrlRuleEditSet(

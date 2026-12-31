@@ -308,11 +308,11 @@ export interface UrlRule {
   readonly id: string;
   readonly kind: UrlRuleKind;
   readonly value: string;
-  /** A stored Space's id, "space.incognito", or a target Linux does not offer. */
+  /** A stored Space's id, "space.incognito", "__phi_kiosk__", or a Space that is gone. */
   readonly spaceId: string;
   /** "Ask every time": a hit asks for a Space; `spaceId` stays the target. */
   readonly ask: boolean;
-  /** An App rule or a Kiosk target: shown greyed, never changed here. */
+  /** An App rule: shown greyed, never changed here. */
   readonly locked: boolean;
 }
 /** The controls of a row the user touched since the editor opened (Mac RowDirty, :62-72). */

@@ -74,11 +74,10 @@ TEST(UrlRoutingTableTest, ARuleIsPushedInTheFrameworksForm) {
   EXPECT_TRUE(windows->empty());
 }
 
-TEST(UrlRoutingTableTest, OnlyRulesOfLiveUserSpacesArePushed) {
+TEST(UrlRoutingTableTest, OnlyRulesOfLiveTargetsArePushed) {
   const std::vector<UrlRule> rules = {
       Rule("r0", "s2", "kept.localhost"),
-      Rule("r2", "gone", "dead.localhost"),  // Mac :7930-7940.
-      Rule("r3", "__phi_kiosk__", "kiosk.localhost"),
+      Rule("r2", "gone", "dead.localhost"),              // Mac :7930-7940.
       Rule("r4", "space.incognito", "incog.localhost"),  // Mac :7896-7903.
       Rule("r5", "s2", "app:com.example.mail"),          // Mac :7937-7940.
       // An Incognito Space's own id is a runtime one, never a live target
@@ -87,6 +86,43 @@ TEST(UrlRoutingTableTest, OnlyRulesOfLiveUserSpacesArePushed) {
   };
   EXPECT_EQ((std::vector<std::string>{"kept.localhost", "incog.localhost"}),
             Hosts(Parse(SpaceRoutingTableJson(rules, {"s2"}, 0))));
+}
+
+// The Kiosk target needs no Space (Mac isLiveURLRuleTarget,
+// SpaceManager.swift:7966-7979). It goes in the framework's own spelling and
+// is an action: no window is listed for it. An App rule stays out whatever
+// its target.
+TEST(UrlRoutingTableTest, AKioskRuleIsPushedAndHasNoWindow) {
+  UrlRule path = Rule("r1", "__phi_kiosk__", "kiosk.localhost", 4);
+  path.path_prefix = "/in";
+  const base::DictValue table = Parse(SpaceRoutingTableJson(
+      {path, Rule("r2", "__phi_kiosk__", "app:com.example.mail")}, {}, 300));
+  const base::ListValue* rules = table.FindList("rules");
+  ASSERT_NE(nullptr, rules);
+  ASSERT_EQ(1u, rules->size());
+  const base::DictValue& rule = (*rules)[0].GetDict();
+  EXPECT_EQ("__phi_kiosk__", *rule.FindString("spaceId"));
+  EXPECT_EQ("kiosk.localhost", *rule.FindString("host"));
+  EXPECT_EQ("/in", *rule.FindString("pathPrefix"));
+  EXPECT_EQ(false, rule.FindBool("ask"));
+  EXPECT_EQ(4, rule.FindInt("sortOrder"));
+  const base::DictValue* windows = table.FindDict("spaceWindows");
+  ASSERT_NE(nullptr, windows);
+  EXPECT_EQ(nullptr, windows->Find("__phi_kiosk__"));
+}
+
+// Two rules for one address with the same sort order: the target's id
+// decides, Kiosk's among the others (Mac ruleTieBreakKey, :868-870).
+TEST(UrlRoutingTableTest, AKioskRuleHasItsPlaceInTheMacsOrder) {
+  const base::DictValue table =
+      Parse(SpaceRoutingTableJson({Rule("r1", "space.incognito", "c.localhost"),
+                                   Rule("r2", "default-space", "b.localhost"),
+                                   Rule("r3", "__phi_kiosk__", "a.localhost"),
+                                   Rule("r4", "0A1B", "0.localhost")},
+                                  {"default-space", "0A1B"}, 0));
+  EXPECT_EQ((std::vector<std::string>{"0.localhost", "a.localhost",
+                                      "b.localhost", "c.localhost"}),
+            Hosts(table));
 }
 
 // An "ask every time" rule goes with its flag (Mac :7943: the chooser
@@ -98,9 +134,12 @@ TEST(UrlRoutingTableTest, AnAskRuleIsPushedWithItsFlag) {
   incognito.ask = true;
   UrlRule dead = Rule("r3", "gone", "dead-ask.localhost");
   dead.ask = true;
+  UrlRule kiosk = Rule("r4", "__phi_kiosk__", "kiosk-ask.localhost");
+  kiosk.ask = true;
   const base::DictValue table =
-      Parse(SpaceRoutingTableJson({ask, incognito, dead}, {"s2"}, 0));
-  EXPECT_EQ((std::vector<std::string>{"ask.localhost", "incog-ask.localhost"}),
+      Parse(SpaceRoutingTableJson({ask, incognito, dead, kiosk}, {"s2"}, 0));
+  EXPECT_EQ((std::vector<std::string>{"kiosk-ask.localhost", "ask.localhost",
+                                      "incog-ask.localhost"}),
             Hosts(table));
   for (const base::Value& rule : *table.FindList("rules")) {
     EXPECT_EQ(true, rule.GetDict().FindBool("ask"));

@@ -1512,9 +1512,9 @@ bool SettingsWindow::SaveUrlRules(const std::vector<UrlRuleRow>& rows,
     return true;  // Nothing to write: the store is not called (Mac :327-328).
   }
   // A rule goes to a new target only when the editor offers it (a stored
-  // Space or the generic Incognito; Mac ruleTargetSpaces, ED:120-123, less
-  // Kiosk): the page's menu is not the guard, and the Space may have
-  // gone since the pick.
+  // Space, the generic Incognito or Kiosk; Mac ruleTargetSpaces, ED:120-123):
+  // the page's menu is not the guard, and the Space may have gone since the
+  // pick.
   for (const UrlRuleEdit& edit : edits.upserts) {
     const auto old =
         std::find_if(stored.begin(), stored.end(),
@@ -1522,7 +1522,7 @@ bool SettingsWindow::SaveUrlRules(const std::vector<UrlRuleRow>& rows,
     const bool moves = edit.id.empty() ||
                        (old != stored.end() && old->space_id != edit.space_id);
     if (moves && edit.space_id != kIncognitoRuleTarget &&
-        !HasStoredSpace(edit.space_id)) {
+        edit.space_id != kKioskRuleTarget && !HasStoredSpace(edit.space_id)) {
       return false;
     }
   }

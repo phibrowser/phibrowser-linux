@@ -283,13 +283,14 @@ TEST_F(AgentUrlRulesTest, UpdateMovesTheRuleToTheEndOfAnotherSpace) {
   EXPECT_EQ("default-space", host_.last_upserts[0].space_id);
   EXPECT_EQ(std::optional<int>(2), host_.last_upserts[0].sort_order);
 
-  for (const char* space : {"agentspace-1", "space.incognito.2", "gone"}) {
+  for (const char* space :
+       {"agentspace-1", "space.incognito.2", "__phi_kiosk__", "gone"}) {
     SCOPED_TRACE(space);
     ExpectFails(
         Run("update", std::string(R"({"id":"r2","spaceId":")") + space + "\"}"),
         kInvalid, "unknown_space");
   }
-  // A Kiosk rule (written on a Mac) stays where it is when its target is
+  // A Kiosk rule (written in the editor) stays where it is when its target is
   // not changed.
   host_.store.rules.push_back(Rule("k1", kKioskRuleTarget, "k.test"));
   ASSERT_TRUE(Run("update", R"({"id":"k1","host":"kk.test"})").ok);

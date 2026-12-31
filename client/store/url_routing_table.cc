@@ -14,6 +14,7 @@
 #include "base/json/json_writer.h"
 #include "base/values.h"
 #include "client/phi_url_rule_normalize.h"
+#include "client/url_rule_editing.h"
 #include "client/url_rule_store.h"
 
 namespace phi_client {
@@ -36,6 +37,7 @@ std::string SpaceRoutingTableJson(const std::vector<UrlRule>& rules,
   std::vector<const UrlRule*> pushed;
   for (const UrlRule& rule : rules) {
     const bool live = rule.space_id == kIncognitoRuleTarget ||
+                      rule.space_id == kKioskRuleTarget ||
                       live_spaces.count(rule.space_id) != 0;
     if (live && !store::IsSourceAppRuleHost(rule.host)) {
       pushed.push_back(&rule);

@@ -12,8 +12,7 @@
 // menu and the unavailable item), :1250-1261 ("Space -- Profile"), :928-941
 // (picking a target or "Ask every time"), :62-72 (what a control touches).
 // Linux-differs: the editor is a layer of the settings window; no App
-// kind and no Kiosk target; App and Kiosk rules greyed and kept (Linux's
-// choice). Choice: the description without "Kiosk", the failure line.
+// kind; App rules greyed and kept (Linux's choice). Choice: the failure line.
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FakeSettingsHost } from './fake-host';
@@ -97,7 +96,9 @@ describe('the Navigation pane', () => {
     const pane = screen.getByRole('tabpanel', { name: 'Navigation' });
     expect(within(pane).getByRole('heading', { name: 'URL Rules' })).toBeTruthy();
     const row = within(pane).getByRole('button', { name: /Manage URL Rules\u2026/ });
-    expect(row.textContent).toContain('Route matching domains or URLs to a Space or Incognito.');
+    expect(row.textContent).toContain(
+      'Route matching domains or URLs to a Space, Incognito, or Kiosk.',
+    );
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
@@ -152,7 +153,7 @@ describe('the editor', () => {
     }
   });
 
-  it('lists the targets: each Space with its profile, Incognito, then Ask every time', () => {
+  it('lists the targets: each Space with its profile, Incognito, Kiosk, Ask every time', () => {
     openEditor({ urlRules: [rule()] });
     const row = ruleRows()[0]!;
     expect(within(row).getByText('Open in')).toBeTruthy();
@@ -160,6 +161,8 @@ describe('the editor', () => {
       'Home \u2014 Person 1',
       'Play \u2014 Work',
       'Incognito',
+      '-',
+      'Kiosk',
       '-',
       'Ask every time',
     ]);
@@ -179,14 +182,14 @@ describe('the editor', () => {
     expect(target.selectedIndex).toBe(0);
   });
 
-  it('greys an App or Kiosk rule and offers nothing to change on it', () => {
+  it('greys an App rule, whatever its target, and offers nothing to change on it', () => {
     openEditor({
       urlRules: [
         rule({ id: 'a', kind: 'app', value: 'com.example', locked: true }),
         rule({
           id: 'k',
-          kind: 'domain',
-          value: 'kiosk.example',
+          kind: 'app',
+          value: 'com.other',
           spaceId: '__phi_kiosk__',
           locked: true,
         }),
@@ -202,6 +205,63 @@ describe('the editor', () => {
       ).toBe(true);
     }
     expect(items(kindOf(ruleRows()[0]!))).toContain('App');
+  });
+
+  it('shows a Kiosk rule as any other, moves it to a Space and deletes one', () => {
+    const kiosk = { kind: 'domain', spaceId: '__phi_kiosk__' } as const;
+    const host = openEditor({
+      urlRules: [
+        rule({ id: 'k', value: 'one.example', ...kiosk }),
+        rule({ id: 'l', value: 'two.example', ...kiosk }),
+      ],
+    });
+    const [first, second] = ruleRows();
+    const target = targetOf(first!) as HTMLSelectElement;
+    expect(first!.getAttribute('aria-disabled')).toBeNull();
+    expect(target.disabled).toBe(false);
+    expect(target.selectedOptions[0]!.textContent).toBe('Kiosk');
+    expect(items(target).filter((item) => item === 'Kiosk')).toHaveLength(1);
+    fireEvent.change(target, { target: { value: 's2' } });
+    fireEvent.click(within(second!).getByRole('button', { name: 'Remove rule' }));
+    fireEvent.click(button('Save'));
+    expect(host.urlRuleSaves).toEqual([
+      {
+        rows: [
+          {
+            id: 'k',
+            kind: 'domain',
+            value: 'one.example',
+            spaceId: 's2',
+            ask: false,
+            touched: ['ask', 'target'],
+          },
+        ],
+        removed: ['l'],
+      },
+    ]);
+  });
+
+  it('saves a rule moved to Kiosk, and one asked about that keeps Kiosk', () => {
+    const host = openEditor({
+      urlRules: [rule(), rule({ id: 'k', value: 'k.example', spaceId: '__phi_kiosk__' })],
+    });
+    fireEvent.change(targetOf(ruleRows()[0]!), { target: { value: '__phi_kiosk__' } });
+    fireEvent.change(targetOf(ruleRows()[1]!), { target: { value: '__phi_ask__' } });
+    fireEvent.click(button('Save'));
+    expect(host.urlRuleSaves[0]!.rows).toEqual([
+      expect.objectContaining({
+        id: 'r1',
+        spaceId: '__phi_kiosk__',
+        ask: false,
+        touched: ['ask', 'target'],
+      }),
+      expect.objectContaining({
+        id: 'k',
+        spaceId: '__phi_kiosk__',
+        ask: true,
+        touched: ['ask'],
+      }),
+    ]);
   });
 
   it('adds a Domain suffix row on the first target with the value field focused', () => {

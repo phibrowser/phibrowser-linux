@@ -250,7 +250,7 @@
   "settings.navigations.peek.size.smallOption": "Small",
   "settings.navigations.urlRules.sectionTitle": "URL Rules",
   "settings.navigations.urlRules.openButton": "Manage URL Rules\u2026",
-  "linux.navigations.urlRules.sectionDescription": "Route matching domains or URLs to a Space or Incognito.",
+  "settings.navigations.urlRules.sectionDescription": "Route matching domains or URLs to a Space, Incognito, or Kiosk.",
   "sidebar.urlRulesEditor.title": "URL Rules",
   "sidebar.urlRulesEditor.subtitle": "URLs matching any rule will open in the selected destination, no matter where you click or type them.",
   "sidebar.urlRulesEditor.addRuleButton": "Add Rule",

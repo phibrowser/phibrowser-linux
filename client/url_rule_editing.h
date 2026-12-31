@@ -54,12 +54,12 @@ struct DecodedRuleValue {
 DecodedRuleValue DecodeRuleValue(std::string_view host,
                                  const std::optional<std::string>& path_prefix);
 
-// The Kiosk target of a rule (Mac kioskRuleTargetId; the core's
-// kKioskRuleTargetId). Linux offers no Kiosk.
+// The Kiosk target of a rule (Mac kioskRuleTargetId; the core's and the
+// framework's kKioskRuleTargetId): a hit opens a new Kiosk window.
 inline constexpr char kKioskRuleTarget[] = "__phi_kiosk__";
 
 // A stored rule this editor shows greyed and never writes or deletes: an App
-// rule or a Kiosk target.
+// rule, whatever its target.
 bool IsLockedUrlRule(const UrlRule& rule);
 
 // The stored form of a pair as the store writes it (the core's

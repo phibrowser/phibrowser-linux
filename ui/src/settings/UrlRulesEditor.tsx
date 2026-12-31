@@ -1,7 +1,7 @@
 // Copyright 2026 Phinomenon Inc.
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
-import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import type {
   ProfileSummary,
   SettingsHost,
@@ -15,7 +15,7 @@ import { useTabTrap } from './wrap-tab';
 
 /** The generic Incognito target (Mac incognitoRuleTargetId, SpaceManager.swift:380). */
 const INCOGNITO_TARGET = 'space.incognito';
-/** The Kiosk target (Mac kioskRuleTargetId): only on a greyed rule. */
+/** The Kiosk target (Mac kioskRuleTargetId, SpaceManager.swift:468). */
 const KIOSK_TARGET = '__phi_kiosk__';
 /** The target menu's "Ask every time" (Mac askSpaceTag, SpaceURLRulesEditor.swift:56). */
 const ASK = '__phi_ask__';
@@ -64,7 +64,7 @@ interface Target {
  * What a rule may target (Mac ruleTargetSpaces, :120-123): every stored Space
  * (never an Incognito or agent Space: the state lists none) as "Space --
  * Profile" (:1250-1261: the profile's name, else its id; the Space's name
- * alone when that is empty), and the one generic Incognito. No Kiosk.
+ * alone when that is empty), the one generic Incognito and Kiosk.
  */
 function targetsOf(
   spaces: readonly SettingsSpace[],
@@ -79,6 +79,7 @@ function targetsOf(
       };
     }),
     { id: INCOGNITO_TARGET, title: t('spaces.builtIn.incognito.routingTargetName') },
+    { id: KIOSK_TARGET, title: t('sidebar.urlRulesEditor.target.kioskOption') },
   ];
 }
 
@@ -110,8 +111,8 @@ function TrashIcon() {
 /**
  * One rule (Mac RuleCellView, :1100-1135): the kind, the value with the
  * kind's placeholder and the delete button; under them, right-aligned, "Open
- * in" and the target menu (:1138-1186). A greyed rule (App or Kiosk)
- * shows what it is and offers nothing to change.
+ * in" and the target menu (:1138-1186). A greyed rule (App) shows what it is
+ * and offers nothing to change.
  */
 function RuleRow({
   row,
@@ -196,19 +197,18 @@ function RuleRow({
             );
           }}
         >
-          {!known && row.spaceId === KIOSK_TARGET && (
-            <option value={KIOSK_TARGET}>{t('sidebar.urlRulesEditor.target.kioskOption')}</option>
-          )}
-          {!known && row.spaceId !== KIOSK_TARGET && !row.ask && (
+          {!known && !row.ask && (
             // :1174-1186: kept as it is, saved back untouched.
             <option value={row.spaceId} disabled>
               {t('sidebar.urlRulesEditor.target.unavailablePlaceholder')}
             </option>
           )}
           {targets.map((target) => (
-            <option key={target.id} value={target.id}>
-              {target.title}
-            </option>
+            <Fragment key={target.id}>
+              {/* Kiosk is set off from the Spaces (:1148-1150). */}
+              {target.id === KIOSK_TARGET && <hr />}
+              <option value={target.id}>{target.title}</option>
+            </Fragment>
           ))}
           <hr />
           <option value={ASK}>{t('sidebar.urlRulesEditor.target.askEveryTimeOption')}</option>
