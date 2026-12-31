@@ -1,0 +1,19 @@
+/* Copyright 2026 Phinomenon Inc. All rights reserved.
+   Licensed under the Apache License, Version 2.0; see the LICENSE file. */
+
+.kiosk-page {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.kiosk-page > .kiosk-toolbar {
+  flex: none;
+}
+
+.kiosk-content {
+  flex: 1;
+  min-height: 0;
+}

@@ -925,6 +925,80 @@ describe('OverlayApp input panel', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 
+  it.each([true, false])('keeps result identity with current-tab-only %s', (currentTabOnly) => {
+    const { bridge, emit } = setup();
+    emit({ ...INPUT, currentTabOnly });
+    const field = screen.getByRole('textbox', { name: 'Address' });
+    fireEvent.change(field, { target: { value: 'exa' } });
+    emit({
+      type: 'omnibox_results',
+      id: 12,
+      batch: 5,
+      json: JSON.stringify({
+        input: 'exa',
+        matches: [
+          {
+            line: 7,
+            type: 'history-url',
+            contents: 'example.com',
+            url: 'https://example.com',
+            hasTabMatch: true,
+            isDefault: true,
+          },
+        ],
+      }),
+    });
+    bridge.sent.length = 0;
+    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
+    expect(bridge.sent).toEqual([
+      {
+        type: 'button',
+        button: 'submit',
+        id: 12,
+        text: 'exa',
+        line: 7,
+        batch: 5,
+        ...(!currentTabOnly && { switch_tab: true }),
+      },
+    ]);
+    expect(screen.getByRole('textbox')).toBe(field);
+    emit({ type: 'close', id: 12 });
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('keeps the list visible but drops old row actions during a new query', () => {
+    const { bridge, emit } = setup();
+    emit(INPUT);
+    const field = screen.getByRole('textbox', { name: 'Address' });
+    fireEvent.change(field, { target: { value: 'exa' } });
+    emit({
+      type: 'omnibox_results',
+      id: 12,
+      batch: 1,
+      json: JSON.stringify({
+        input: 'exa',
+        matches: [
+          {
+            line: 7,
+            contents: 'example',
+            url: 'https://example.com',
+            deletable: true,
+            isDefault: true,
+          },
+        ],
+      }),
+    });
+    const row = screen.getByRole('option');
+    fireEvent.change(field, { target: { value: 'exam' } });
+    expect(screen.getByRole('option')).toBe(row);
+    bridge.sent.length = 0;
+    fireEvent.click(row);
+    fireEvent.click(screen.getByRole('button'));
+    expect(bridge.sent).toEqual([]);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(bridge.sent).toEqual([{ type: 'button', button: 'submit', id: 12, text: 'exam' }]);
+  });
+
   it('asks for suggestions through the bridge and shows the answer', () => {
     const { bridge, emit } = setup();
     emit(INPUT);

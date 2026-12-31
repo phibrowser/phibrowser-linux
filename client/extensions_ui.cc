@@ -99,8 +99,13 @@ constexpr int64_t kToggleClickWithinMs = 1000;
 ExtensionsUi::ExtensionsUi(ShellFeatureHost& host) : host_(host) {
   // Chromium's popup and menu close before an overlay item of ours opens
   // (CloseChromiumUi says why).
-  host_.Overlay().SetModalOpeningHandler(
-      [this](phi_framework::ShellId shell) { CloseChromiumUi(shell); });
+  host_.Overlay().SetModalOpeningHandler([this](phi_framework::ShellId shell) {
+    // Dedicated windows do this before entering the overlay manager,
+    // so a synchronous tab change can invalidate an open request.
+    if (host_.HasWindow(shell)) {
+      CloseChromiumUi(shell);
+    }
+  });
 }
 
 ExtensionsUi::~ExtensionsUi() {
@@ -109,9 +114,14 @@ ExtensionsUi::~ExtensionsUi() {
                 [this](const auto& entry) { return entry.second == this; });
 }
 
+int64_t ExtensionsUi::Browser(phi_framework::ShellId shell) const {
+  const auto browser = kiosk_(shell).first;
+  return browser ? browser : host_.PresentedBrowser(shell);
+}
+
 ExtensionsUi::WindowExtensions* ExtensionsUi::Find(
     phi_framework::ShellId shell) {
-  if (!host_.HasWindow(shell)) {
+  if (!host_.HasWindow(shell) && !kiosk_(shell).first) {
     return nullptr;
   }
   return &windows_[shell];
@@ -119,7 +129,7 @@ ExtensionsUi::WindowExtensions* ExtensionsUi::Find(
 
 const ExtensionsUi::WindowExtensions* ExtensionsUi::Peek(
     phi_framework::ShellId shell) const {
-  if (!host_.HasWindow(shell)) {
+  if (!host_.HasWindow(shell) && !kiosk_(shell).first) {
     return nullptr;
   }
   const auto it = windows_.find(shell);
@@ -127,7 +137,31 @@ const ExtensionsUi::WindowExtensions* ExtensionsUi::Peek(
 }
 
 void ExtensionsUi::ForgetWindow(phi_framework::ShellId shell) {
+  if (auto it = windows_.find(shell); it != windows_.end() && it->second.menu) {
+    MenuOwners().erase(it->second.menu);
+  }
   windows_.erase(shell);
+}
+
+void ExtensionsUi::ResetKiosk(phi_framework::ShellId shell) {
+  const auto it = windows_.find(shell);
+  if (it == windows_.end()) {
+    return;
+  }
+  // The page reports only changed geometry. Keep the button across a
+  // tab change or a veto, but no entries or callbacks of the old page.
+  const auto menu = it->second.menu;
+  const auto browser = it->second.menu_browser;
+  WindowExtensions fresh;
+  fresh.button = it->second.button;
+  fresh.button_reported = it->second.button_reported;
+  it->second = std::move(fresh);
+  if (menu) {
+    MenuOwners().erase(menu);
+    if (auto* tabs = host_.Tabs()) {
+      tabs->CancelExtensionContextMenu(browser, menu);
+    }
+  }
 }
 
 bool ExtensionsUi::HasList(phi_framework::ShellId shell) const {
@@ -194,7 +228,8 @@ void ExtensionsUi::Read(phi_framework::ShellId shell) {
     return;
   }
   // A Space whose Browser has not come yet (or none at all) has none.
-  const int64_t browser = host_.PresentedBrowser(shell);
+  const auto source = kiosk_(shell);
+  const int64_t browser = Browser(shell);
   std::vector<ExtensionItem> items;
   std::vector<PinnedPlace> pinned;
   if (browser != 0) {
@@ -212,7 +247,7 @@ void ExtensionsUi::Read(phi_framework::ShellId shell) {
   // The calls may have re-entered: what was read is for the Browser that
   // is presented now, or a newer read follows (SyncTabs).
   WindowExtensions* state = Find(shell);
-  if (!state || host_.PresentedBrowser(shell) != browser) {
+  if (!state || Browser(shell) != browser || kiosk_(shell) != source) {
     return;
   }
   state->read_for = browser;
@@ -232,7 +267,9 @@ void ExtensionsUi::Read(phi_framework::ShellId shell) {
     }
     SyncSite(shell);  // The section follows at the same moments.
   }
-  host_.SendStateSlice(shell, StateSlices::kExtensions);
+  if (!source.first) {
+    host_.SendStateSlice(shell, StateSlices::kExtensions);
+  }
 }
 
 void ExtensionsUi::OpenPopup(phi_framework::ShellId shell,
@@ -248,11 +285,18 @@ void ExtensionsUi::OpenPopup(phi_framework::ShellId shell,
   }
   state->button = {anchor.x, anchor.y, anchor.width, anchor.height};
   state->pressed_button = false;
+  const auto source = kiosk_(shell);
+  if (source.first) {
+    CloseChromiumUi(shell);
+    if (kiosk_(shell) != source) {
+      return;
+    }
+  }
   // Mac reads the list each time the popover appears
   // (ExtensionList.swift:171-173).
   Sync(shell);
   state = Find(shell);
-  if (!state) {
+  if (!state || kiosk_(shell) != source) {
     return;
   }
   // Centred under the button as Mac's popover is under its anchor
@@ -260,6 +304,7 @@ void ExtensionsUi::OpenPopup(phi_framework::ShellId shell,
   // kept kEdge inside the client area; the room below is the most it may be
   // high (it scrolls inside).
   ExtensionsPanelSpec panel;
+  panel.kiosk = source.first != 0;
   panel.x = std::max(kEdge, std::min(anchor.x + anchor.width / 2 -
                                          OverlayManager::kExtensionsWidth / 2,
                                      anchor.view_width - kEdge -
@@ -303,7 +348,7 @@ void ExtensionsUi::OpenPopup(phi_framework::ShellId shell,
            [this](phi_framework::ShellId on_shell) {
              OnSiteContentBlocking(on_shell);
            }});
-  if (id != 0) {
+  if (id != 0 && !source.first) {
     // The row stays shown under an open popup (Mac
     // SidebarViewController.swift:668-672: a pointer over the popover is
     // still inside the sidebar's rectangle; here it leaves the shell page).
@@ -325,7 +370,8 @@ SiteInfo ExtensionsUi::ReadPopupSite(phi_framework::ShellId shell) {
   // section (HeaderExtensionsView.swift:305, ExtensionList.swift:87, :137);
   // the layout is read at each open and each sync, so an open popup follows a
   // layout change at its next sync.
-  if (host_.CurrentLayoutMode() == LayoutMode::kBalanced) {
+  if (kiosk_(shell).first ||
+      host_.CurrentLayoutMode() == LayoutMode::kBalanced) {
     return {};
   }
   return ReadSite(shell);
@@ -530,8 +576,12 @@ void ExtensionsUi::FlipContentBlocking(int64_t browser) {
 void ExtensionsUi::OnButtonReported(phi_framework::ShellId shell,
                                     const OverlayRect& box) {
   if (WindowExtensions* state = Find(shell)) {
+    const bool moved = kiosk_(shell).first && state->button != box;
     state->button_reported = true;
     state->button = box;
+    if (moved) {
+      host_.Overlay().CloseExtensions(shell);
+    }
   }
 }
 
@@ -571,7 +621,7 @@ void ExtensionsUi::OnButtonPress(phi_framework::ShellId shell, bool left) {
 
 void ExtensionsUi::OnPopupResult(phi_framework::ShellId shell,
                                  const OverlayResult& result) {
-  if (!Find(shell)) {
+  if (!Find(shell) || kiosk_(shell).first) {
     return;
   }
   host_.PostToShellPage(shell, MakeExtensionsPopupMessage(false));
@@ -592,14 +642,14 @@ void ExtensionsUi::OnPin(phi_framework::ShellId shell,
   // Only an extension of the list this window was given. No state changes
   // here: the new one comes with OnExtensionsChanged.
   if (PresentedItem(shell, id)) {
-    host_.Tabs()->SetExtensionPinned(host_.PresentedBrowser(shell), id, pinned);
+    host_.Tabs()->SetExtensionPinned(Browser(shell), id, pinned);
   }
 }
 
 const ExtensionItem* ExtensionsUi::PresentedItem(phi_framework::ShellId shell,
                                                  const std::string& id) {
   const WindowExtensions* state = Find(shell);
-  const int64_t browser = host_.PresentedBrowser(shell);
+  const int64_t browser = Browser(shell);
   if (!state || !host_.Tabs() || browser == 0 || state->read_for != browser) {
     return nullptr;
   }
@@ -713,7 +763,11 @@ void ExtensionsUi::OnCellPress(phi_framework::ShellId shell,
   // button, which opened it: the cell goes with the popup (Mac
   // ExtensionList.swift:234-262). Copied before the close, which re-enters.
   const OverlayRect button = Find(shell)->button;
+  const auto source = kiosk_(shell);
   host_.Overlay().CloseExtensions(shell);
+  if (source.first && (kiosk_(shell) != source || !PresentedItem(shell, id))) {
+    return;
+  }
   Trigger(shell, id, button);
 }
 
@@ -732,7 +786,7 @@ void ExtensionsUi::Trigger(phi_framework::ShellId shell,
                            const std::string& id,
                            const OverlayRect& anchor) {
   WindowExtensions* state = Find(shell);
-  const int64_t browser = host_.PresentedBrowser(shell);
+  const int64_t browser = Browser(shell);
   if (!state || browser == 0) {
     return;
   }
@@ -747,14 +801,16 @@ void ExtensionsUi::ShowMenu(phi_framework::ShellId shell,
                             int32_t x,
                             int32_t y) {
   TabBackend* tabs = host_.Tabs();
-  const int64_t browser = host_.PresentedBrowser(shell);
+  const auto source = kiosk_(shell);
+  const int64_t browser = Browser(shell);
   if (!Find(shell) || browser == 0 || !tabs) {
     return;
   }
   // Chromium's popup closes before the menu opens; the call may re-enter.
   tabs->CloseExtensionPopup(browser);
   WindowExtensions* state = Find(shell);
-  if (!state || host_.PresentedBrowser(shell) != browser) {
+  if (!state || Browser(shell) != browser || kiosk_(shell) != source ||
+      (source.first && !PresentedItem(shell, id))) {
     return;
   }
   // One request per menu; the framework replaces this window's older menu
@@ -765,6 +821,10 @@ void ExtensionsUi::ShowMenu(phi_framework::ShellId shell,
   state->menu_browser = browser;
   if (menu_changed_handler_) {
     menu_changed_handler_(shell);
+  }
+  if (source.first && kiosk_(shell) != source) {
+    OnMenuClosed(request);
+    return;
   }
   host_.ShowExtensionContextMenu(shell, browser, id, x, y, request);
 }
@@ -833,7 +893,7 @@ void ExtensionsUi::CloseChromiumUi(phi_framework::ShellId shell) {
   // switch (phi_shell_window.cc:4621-4623, :6860-6874; phi_browser_host.cc:
   // 687, :768); X11 puts the popup above the shell's overlay. Copied first:
   // the calls may re-enter.
-  const int64_t browser = host_.PresentedBrowser(shell);
+  const int64_t browser = Browser(shell);
   const uint64_t menu = state->menu;
   const int64_t menu_browser = state->menu_browser;
   if (browser != 0) {

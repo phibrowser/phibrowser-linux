@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -39,7 +40,14 @@ std::string MakeOverlayOpenNotice(uint32_t id,
                                   int y);
 // {"v":1,"type":"omnibox_results","id":..,"json":".."}: the framework's
 // result set (OnOmniboxResults) as the string it came as; the page reads it.
-std::string MakeOverlayOmniboxResults(uint32_t id, const std::string& json);
+std::string MakeOverlayOmniboxResults(uint32_t id,
+                                      const std::string& json,
+                                      int batch = 0);
+std::string OmniboxRows(std::string_view json,
+                        bool current_tab_only,
+                        const std::string& input,
+                        std::map<int, bool>* lines,
+                        std::vector<std::string>* engines);
 // How many items the top level array `json` has; 0 for any text that is not
 // a JSON array (an object, a string, a cut or unbalanced text).
 size_t CountJsonArrayItems(std::string_view json);

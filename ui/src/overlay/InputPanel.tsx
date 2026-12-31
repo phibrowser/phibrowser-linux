@@ -34,9 +34,10 @@ import {
  * `switchTab` to switch to the tab that has its page open), or a keyword
  * search (`keyword`; `site`: open the engine's site, an engine row was picked).
  */
-export type Pick =
+export type Pick = { readonly batch?: number } & (
   | { readonly line: number; readonly switchTab: boolean }
-  | { readonly keyword: string; readonly site?: boolean };
+  | { readonly keyword: string; readonly site?: boolean }
+);
 
 /** Mac OmniBoxViewController.swift:89: the input row is 57 high. */
 const INPUT_ROW_HEIGHT = 57;
@@ -70,6 +71,9 @@ export function InputPanel({ panel, origin, bridge, onSubmit, onDismiss }: Input
   const typed = useRef(panel.text);
   const selected = useRef(panel.text.length);
   const querying = useRef(false);
+  // Batches increase for the lifetime of this panel, including a repeat
+  // query for the same text. A delayed delivery cannot roll it back.
+  const lastBatch = useRef(0);
   // The completion appended to the typed text and selected: where it is in
   // the field, null for none. A completion is not typed: `typed` is without it.
   const completion = useRef<{ start: number; end: number } | null>(null);
@@ -90,9 +94,22 @@ export function InputPanel({ panel, origin, bridge, onSubmit, onDismiss }: Input
         if (message.type !== 'omnibox_results' || message.id !== panel.id) return;
         const read = readResults(message.json);
         if (!read) return;
-        setList((current) => applyResults(current, read.input, read.rows));
+        const batch = message.batch;
+        if (batch !== undefined) {
+          if (batch <= lastBatch.current) return;
+          lastBatch.current = batch;
+        } else if (lastBatch.current > 0) {
+          return;
+        }
+        const rows = panel.currentTabOnly
+          ? read.rows.map((row) => ({ ...row, hasTabMatch: false }))
+          : read.rows;
+        setList((current) => {
+          const next = applyResults(current, read.input, rows);
+          return batch !== undefined && current.query === read.input ? { ...next, batch } : next;
+        });
       }),
-    [bridge, panel.id],
+    [bridge, panel.id, panel.currentTabOnly],
   );
 
   // What the field shows for the list: the arrowed pick's text, or the typed
@@ -147,12 +164,13 @@ export function InputPanel({ panel, origin, bridge, onSubmit, onDismiss }: Input
       if (value.trim() !== '') onSubmit(value, { keyword: engine.keyword });
       return;
     }
+    const identity = list.batch === undefined ? {} : { batch: list.batch };
     if (row?.engineSelect && list.answered === queryFor(typed.current)) {
-      onSubmit(typed.current.trim(), { keyword: row.keyword, site: true });
+      onSubmit(typed.current.trim(), { keyword: row.keyword, site: true, ...identity });
       return;
     }
     if (row !== undefined && list.answered !== null && list.answered === queryFor(typed.current)) {
-      onSubmit(value, { line: row.line, switchTab: ctrl && row.hasTabMatch });
+      onSubmit(value, { line: row.line, switchTab: ctrl && row.hasTabMatch, ...identity });
     } else {
       onSubmit(value);
     }
@@ -240,7 +258,7 @@ export function InputPanel({ panel, origin, bridge, onSubmit, onDismiss }: Input
     } else if (['ArrowRight', 'ArrowLeft', 'End', 'Home'].includes(event.key)) {
       accept();
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      if (list.rows.length === 0) return;
+      if (list.rows.length === 0 || (list.batch !== undefined && list.answered === null)) return;
       event.preventDefault();
       setList(event.key === 'ArrowDown' ? selectNext(list) : selectPrevious(list));
     } else if (
@@ -343,14 +361,31 @@ export function InputPanel({ panel, origin, bridge, onSubmit, onDismiss }: Input
           >
             {list.rows.map((row, index) => (
               <SuggestionRow
-                key={row.line}
+                key={
+                  list.batch === undefined ? row.line : `${String(list.batch)}:${String(row.line)}`
+                }
                 row={row}
                 picked={index === list.selected}
                 onOpen={(ctrl) => {
+                  if (
+                    list.batch !== undefined &&
+                    (composing.current || list.answered !== queryFor(typed.current))
+                  )
+                    return;
                   submit(row.fill === '' ? typed.current : row.fill, ctrl, index);
                 }}
                 onDelete={() => {
-                  bridge.send({ type: 'omnibox_delete', id: panel.id, line: row.line });
+                  if (
+                    list.batch !== undefined &&
+                    (composing.current || list.answered !== queryFor(typed.current))
+                  )
+                    return;
+                  bridge.send({
+                    type: 'omnibox_delete',
+                    id: panel.id,
+                    line: row.line,
+                    ...(list.batch !== undefined && { batch: list.batch }),
+                  });
                 }}
               />
             ))}

@@ -1,0 +1,72 @@
+/* Copyright 2026 Phinomenon Inc. All rights reserved.
+   Licensed under the Apache License, Version 2.0; see the LICENSE file. */
+
+/* Mac: KioskBrowserToolbar.swift:10-16,79-92,352-366,405-446,634-660.
+   The system frame needs no space for caption buttons here. */
+.kiosk-toolbar {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 38px;
+  padding-inline: 12px;
+  gap: 8px;
+  color-scheme: light dark;
+  color: var(--fg, canvastext);
+  background: var(--bg, canvas);
+  font:
+    13px system-ui,
+    sans-serif;
+}
+
+.kiosk-address {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  height: 28px;
+  padding-inline: 2px;
+  gap: 2px;
+  border-radius: 14px;
+  background: var(--field-fill, color-mix(in srgb, currentcolor 4%, transparent));
+  box-shadow: inset 0 0 0 0.5px var(--line, color-mix(in srgb, currentcolor 12%, transparent));
+}
+
+.kiosk-address:has(.kiosk-location:enabled):hover {
+  background: var(--field-hover, color-mix(in srgb, currentcolor 8%, transparent));
+}
+
+.kiosk-toolbar button {
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+}
+
+.kiosk-toolbar button:not(.kiosk-location) {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+}
+
+.kiosk-toolbar button:not(.kiosk-location):hover {
+  background: var(--row-hover, color-mix(in srgb, currentcolor 4%, transparent));
+}
+
+.kiosk-toolbar .kiosk-location {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding-inline: 6px;
+  line-height: 28px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kiosk-location[data-placeholder='true'] {
+  color: var(--muted, graytext);
+}

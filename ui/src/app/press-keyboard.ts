@@ -1,7 +1,7 @@
 // Copyright 2026 Phinomenon Inc.
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
-import type { ClientStore } from '../bridge';
+import type { Bridge } from '../bridge';
 
 /**
  * When the shell page's document last got the keyboard (the window's focus
@@ -33,7 +33,7 @@ export function tookKeyboard(press: Pick<MouseEvent, 'timeStamp'>): boolean {
  * gives the keyboard back to the web page when it closes (shell ABI rule 31).
  */
 export function keepPageKeyboard(
-  client: ClientStore,
+  client: Pick<Bridge, 'send'>,
   event: Pick<MouseEvent, 'button' | 'timeStamp'>,
   { left = false }: { readonly left?: boolean } = {},
 ): void {

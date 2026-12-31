@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { SIDEBAR_MIN_WIDTH, type ClientStore, type ShellState } from '../bridge';
 import { swallowContextMenu } from '../context-menu';
+import { useContentRect } from '../shared/use-content-rect';
 import { t } from './i18n';
 import { newDraft, type CreateDraft } from './create-draft';
 import { usePanelPressKeyboard } from './panel-keyboard';
@@ -39,52 +40,6 @@ interface AppProps {
 
 /** Until the client has told the width (Mac keeps a user default and no fixed one). */
 const DEFAULT_SIDEBAR_WIDTH = 240;
-
-/**
- * Tells the client where the web content goes. Read in the callback that
- * sees the change: a ResizeObserver callback runs after layout and before
- * paint, in the frame that moved the area, so the framework moves the Browser
- * with the page (the phi-linux-ui skill, "Frame-synced work").
- */
-function useContentRect(
-  client: ClientStore,
-  content: React.RefObject<HTMLElement | null>,
-  webHeader: boolean,
-): void {
-  const reportNow = useRef<(() => void) | null>(null);
-  useEffect(() => {
-    const element = content.current;
-    if (!element) return;
-    let last = '';
-    const report = () => {
-      const box = element.getBoundingClientRect();
-      const x = Math.round(box.left);
-      const y = Math.round(box.top);
-      const width = Math.round(box.width);
-      const height = Math.round(box.height);
-      const key = `${String(x)},${String(y)},${String(width)},${String(height)}`;
-      if (width <= 0 || height <= 0 || key === last) return;
-      last = key;
-      client.send({ type: 'content_rect', x, y, width, height });
-    };
-    reportNow.current = report;
-    report();
-    const observer = new ResizeObserver(report);
-    observer.observe(element);
-    window.addEventListener('resize', report);
-    return () => {
-      reportNow.current = null;
-      observer.disconnect();
-      window.removeEventListener('resize', report);
-    };
-  }, [client, content]);
-  // The web header moves the area's top: told in the
-  // commit that adds or removes it, before paint, not only when its size
-  // happens to change.
-  useLayoutEffect(() => {
-    reportNow.current?.();
-  }, [webHeader]);
-}
 
 /**
  * Tells the client the corner island's colours, once for
@@ -216,7 +171,6 @@ function subscribeResize(notify: () => void): () => void {
 
 export function App({ client }: AppProps) {
   const root = useRef<HTMLDivElement>(null);
-  const content = useRef<HTMLElement>(null);
   const state = useSyncExternalStore(client.subscribe, client.getState);
   const minWidth = state.sidebar?.min_width ?? SIDEBAR_MIN_WIDTH;
   // The client's width is the stored one; the sidebar shows what the window leaves after
@@ -366,7 +320,7 @@ export function App({ client }: AppProps) {
   const webHeaderRef = useRef<HTMLDivElement>(null);
   // The sidebar footer's downloads button: Ctrl+J's popup hangs from it, else from "...".
   const footerDownloads = useRef<HTMLButtonElement>(null);
-  useContentRect(client, content, webHeader);
+  const content = useContentRect(client, webHeader);
   usePanelPressKeyboard(client);
   useOverviewEscape(client);
   useCopyUrl(client);

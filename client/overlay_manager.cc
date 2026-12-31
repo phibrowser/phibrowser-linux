@@ -291,7 +291,8 @@ OverlayRect OverlayManager::ExtensionsRect(const ExtensionsPanelSpec& panel) {
   const int grid =
       rows > 0 ? rows * kExtensionsCellHeight + (rows - 1) * kExtensionsCellGap
                : kExtensionsEmptyHeight;
-  int height = kExtensionsChromeHeight + grid;
+  // Without settings, only the padding, one title and a gap surround the grid.
+  int height = (panel.kiosk ? 24 + 20 + 8 : kExtensionsChromeHeight) + grid;
   if (!panel.site.empty()) {
     height += kExtensionsSiteHeight;
     if (!panel.certificate.empty()) {
@@ -695,6 +696,9 @@ bool OverlayManager::PostExtensionsSite(phi_framework::ShellId shell,
     return false;
   }
   Modal& modal = it->second.modal;
+  if (modal.extensions.kiosk) {
+    return false;
+  }
   modal.extensions.site = site;
   modal.extensions.certificate = certificate;
   modal.extensions.content_blocking = content_blocking;
@@ -1370,15 +1374,16 @@ void OverlayManager::OnOverlayReady(phi_framework::ShellId shell) {
 }
 
 bool OverlayManager::PostOmniboxResults(phi_framework::ShellId shell,
-                                        const std::string& json) {
+                                        const std::string& json,
+                                        int batch) {
   const auto it = shells_.find(shell);
   if (it == shells_.end() || !it->second.has_modal ||
       it->second.modal.kind != Modal::Kind::kInput ||
       it->second.presented_modal != it->second.modal.id) {
     return false;
   }
-  return port_->Post(shell,
-                     MakeOverlayOmniboxResults(it->second.modal.id, json));
+  return port_->Post(
+      shell, MakeOverlayOmniboxResults(it->second.modal.id, json, batch));
 }
 
 void OverlayManager::OnOverlayMessage(phi_framework::ShellId shell,
@@ -1593,7 +1598,8 @@ void OverlayManager::OnOverlayMessage(phi_framework::ShellId shell,
           }
         } else if (downloads || extensions) {
           // The popup's one way on: the downloads footer, Manage Extensions.
-          if (message.name == (downloads ? "page" : "manage")) {
+          if ((downloads || !state.modal.extensions.kiosk) &&
+              message.name == (downloads ? "page" : "manage")) {
             OverlayResult result;
             result.kind = OverlayResult::Kind::kButton;
             result.id = message.name;
@@ -1605,7 +1611,14 @@ void OverlayManager::OnOverlayMessage(phi_framework::ShellId shell,
             result.kind = OverlayResult::Kind::kButton;
             result.id = message.name;
             result.text = message.text;
+            const auto& accept = state.modal.input.accept;
+            if (accept && (message.invalid_line ||
+                           !accept(message.line, message.batch, message.keyword,
+                                   message.site))) {
+              break;
+            }
             result.line = message.line;
+            result.batch = message.batch;
             result.switch_tab = message.switch_tab;
             result.keyword = message.keyword;
             result.site = message.site;
@@ -1694,6 +1707,7 @@ void OverlayManager::OnOverlayMessage(phi_framework::ShellId shell,
           request.text = message.text;
           request.prevent_inline = message.prevent_inline;
           request.line = message.line;
+          request.batch = message.batch;
           // A copy (ADR 0001): the handler may close or replace its own
           // item, which destroys the stored channel.
           const OmniboxHandler handler = state.modal.input_channel.on_request;
@@ -1750,7 +1764,8 @@ void OverlayManager::OnOverlayMessage(phi_framework::ShellId shell,
         break;
       case OverlayPageMessage::Type::kSiteSettings:
         // The popup's business; it stays open until the handler closes it.
-        if (extensions && state.modal.extensions_channel.on_site_settings) {
+        if (extensions && !state.modal.extensions.kiosk &&
+            state.modal.extensions_channel.on_site_settings) {
           // A copy (ADR 0001): the handler opens a menu over the popup.
           const SiteSettingsHandler handler =
               state.modal.extensions_channel.on_site_settings;
@@ -1759,7 +1774,8 @@ void OverlayManager::OnOverlayMessage(phi_framework::ShellId shell,
         break;
       case OverlayPageMessage::Type::kSiteCertificate:
         // The popup's business; it stays open until the handler closes it.
-        if (extensions && state.modal.extensions_channel.on_site_certificate) {
+        if (extensions && !state.modal.extensions.kiosk &&
+            state.modal.extensions_channel.on_site_certificate) {
           // A copy (ADR 0001): the handler closes the popup.
           const SiteCertificateHandler handler =
               state.modal.extensions_channel.on_site_certificate;
@@ -1768,7 +1784,7 @@ void OverlayManager::OnOverlayMessage(phi_framework::ShellId shell,
         break;
       case OverlayPageMessage::Type::kSiteContentBlocking:
         // The popup's business; it stays open.
-        if (extensions &&
+        if (extensions && !state.modal.extensions.kiosk &&
             state.modal.extensions_channel.on_site_content_blocking) {
           // A copy (ADR 0001): the handler calls out.
           const SiteContentBlockingHandler handler =

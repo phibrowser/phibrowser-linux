@@ -2441,6 +2441,7 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // Mac: BrowserWindowControllersManager.swift:534-543. Kiosks own
   // separate windows, outside the Space, startup and restore models.
   struct Kiosk {
+    int64_t browser;
     std::string profile;
     bool off_the_record;
     phi_framework::ShellId shell = 0;
@@ -2450,6 +2451,11 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
     bool claimed = false;
     std::shared_ptr<KioskProfileReplacement> replacement =
         std::make_shared<KioskProfileReplacement>();
+    NavState nav = {};
+    int32_t active_tab = 0;
+    uint64_t key_generation = 0;
+    bool content_fullscreen = false;
+    uint64_t layout_version = 0;
     bool fullscreen = false;
     bool closing = false;
   };
@@ -2468,6 +2474,13 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   std::map<int64_t, KioskPreparation> kiosk_preparations_;
   bool CanOpenKiosk() const;
   Kiosk* KioskOfShell(phi_framework::ShellId shell);
+  void SendKioskState(phi_framework::ShellId shell, StateSlices slice);
+  void KioskKey(const Kiosk& kiosk,
+                int32_t vk,
+                uint32_t modifiers,
+                bool* handled);
+  void NavigateKiosk(const Kiosk& kiosk, PageActionKind action);
+  void OpenKioskInput(Kiosk& kiosk, bool empty);
   // The live windows, by shell id.
   std::map<phi_framework::ShellId, std::unique_ptr<Window>> windows_;
   // Windows whose shell died, already emptied by ForgetWindow. A host call

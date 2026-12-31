@@ -176,6 +176,10 @@ struct InputPanelSpec {
   int width = 0;
   // Space chooses a keyword-search engine too (Chromium's setting).
   bool keyword_space = false;
+  bool current_tab_only = false;
+  // Check a pick before ending the panel. Stale clicks leave its newer
+  // results and query intact.
+  std::function<bool(int, int, const std::string&, bool)> accept;
 };
 
 // What the input panel's page asks of the client while it is open:
@@ -189,6 +193,7 @@ struct OmniboxRequest {
   bool prevent_inline = false;
   // kDelete: the row (the framework's line number).
   int line = -1;
+  int batch = 0;
 };
 
 // The downloads popup: a modal item like a menu whose top left
@@ -215,6 +220,7 @@ struct DownloadsPanelSpec {
 // ExtensionItemsJson's (shell_json.h). "Manage Extensions" answers kButton
 // with id "manage"; a pin toggle goes to the pin handler and the popup stays.
 struct ExtensionsPanelSpec {
+  bool kiosk = false;
   int x = 0;
   int y = 0;
   std::string items_json = "[]";
@@ -528,6 +534,7 @@ struct OverlayResult {
   // text is submitted); `switch_tab` asks to switch to the tab that has the
   // row's page open.
   int line = -1;
+  int batch = 0;
   bool switch_tab = false;
   // An input panel's submit with an engine chip: the engine's keyword (the
   // search terms are `text`); with `site` the picked row names the engine and

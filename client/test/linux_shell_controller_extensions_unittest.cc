@@ -711,7 +711,192 @@ class ExtensionPressTest : public ExtensionsPopupTest {
     return std::to_string(shell) + ":" + std::to_string(window) + ":" + id +
            ":" + rect;
   }
+  ShellId ExtensionKiosk(int64_t browser, const char* profile = "Default") {
+    auto shell = framework_.Create({.window = browser,
+                                    .kind = phi_framework::WindowKind::kKiosk,
+                                    .profile = profile});
+    EXPECT_NE(shell, 0);
+    Rebind(browser, 700);
+    controller_.OnOverlayReady(shell);
+    controller_.OnShellPageReady(shell);
+    return shell;
+  }
+
+  void Rebind(int64_t browser, int tab_id) {
+    phi_framework::TabSnapshotView tab;
+    tab.id = phi_framework::TabId{tab_id};
+    tab.active = true;
+    tab.url = "http://127.0.0.1/same";
+    phi_framework::WindowSnapshotView view;
+    view.window = phi_framework::WindowId{browser};
+    view.tabs = &tab;
+    view.tab_count = 1;
+    view.nav.url = tab.url;
+    controller_.OnWindowChanged(view, phi_framework::WindowChangeReason::kTabs);
+  }
 };
+
+// Mac: KioskBrowserToolbar.swift:636-641 and HeaderExtensionsView.swift:
+// 301-309. Even an empty list has neither settings nor management.
+TEST_F(ExtensionPressTest, KioskEmptyMenuForbidsSettingsAndManagement) {
+  Start();
+  const auto shell = ExtensionKiosk(400);
+  ClickButton(shell);
+  ASSERT_TRUE(IsOpen(shell));
+  const auto open = LastOpen(shell);
+  EXPECT_TRUE(OverlayHas(open, R"({"kiosk":true,"json":"[]"})"));
+  EXPECT_FALSE(OverlayMessage(open).contains("site"));
+  backend_.calls.clear();
+  Overlay(shell, "site_settings", R"(,"x":15,"y":20)");
+  Overlay(shell, "site_certificate", "");
+  Overlay(shell, "site_content_blocking", "");
+  Overlay(shell, "button", R"(,"button":"manage")");
+  EXPECT_TRUE(IsOpen(shell));
+  EXPECT_TRUE(backend_.calls.empty());
+  EXPECT_FALSE(controller_.overlay().PostExtensionsSite(shell, "secure"));
+}
+
+// Choice: the reported anchor and cached list belong to the source
+// Browser, including when both pages have the same address.
+TEST_F(ExtensionPressTest, KioskButtonAndRowsBelongToOneBrowser) {
+  Start();
+  backend_.extensions_json[400] = List({Row(kA, "Left", false, -1)});
+  backend_.extensions_json[401] = List({Row(kB, "Right", false, -1)});
+  const auto left = ExtensionKiosk(400);
+  const auto right = ExtensionKiosk(401);
+  ButtonAt(left, 480, 7);
+  ButtonAt(right, 410, 8);
+  EXPECT_EQ(ButtonRect(left, 400), "480,7,24x24");
+  EXPECT_EQ(ButtonRect(right, 401), "410,8,24x24");
+  EXPECT_EQ(ButtonRect(right, 400), "none");
+  ClickButton(left, 480, 7, 560, 650);
+  ClickButton(right, 410, 8, 560, 650);
+  ASSERT_TRUE(IsOpen(left));
+  ASSERT_TRUE(IsOpen(right));
+  EXPECT_NE(LastOpen(left).find("Left"), std::string::npos);
+  EXPECT_EQ(LastOpen(right).find("Left"), std::string::npos);
+  EXPECT_NE(LastOpen(right).find("Right"), std::string::npos);
+  backend_.calls.clear();
+  Pin(left, kB, true);
+  Pin(left, kA, true);
+  EXPECT_EQ(backend_.calls,
+            std::vector<std::string>{std::string("pin_extension 400 ") + kA +
+                                     " true"});
+  CellClick(right, kA, 12, 15);
+  CellClick(left, kA, 12, 15);
+  EXPECT_EQ(host_.extension_triggers,
+            std::vector<std::string>{Trigger(left, 400, kA, "480,7,24x24")});
+  EXPECT_FALSE(IsOpen(left));
+  EXPECT_TRUE(IsOpen(right));
+  OutsidePress(right, 411, 9);
+  ButtonPress(right);
+  ClickButton(right, 410, 8, 560, 650);
+  EXPECT_FALSE(IsOpen(right));
+}
+
+// Choice: layout changes and a different active tab retire old cells.
+TEST_F(ExtensionPressTest, KioskExtensionReflowAndReplacement) {
+  Start();
+  backend_.extensions_json[400] = List({Row(kA, "Left", false, -1)});
+  const auto shell = ExtensionKiosk(400);
+  ButtonAt(shell);
+  ClickButton(shell);
+  ASSERT_TRUE(IsOpen(shell));
+  ButtonAt(shell, 460, 6);
+  EXPECT_FALSE(IsOpen(shell));
+  CellClick(shell, kA, 50, 50);
+  EXPECT_TRUE(host_.extension_triggers.empty());
+  ClickButton(shell, 460, 6);
+  const auto id = OpenId(shell);
+  Rebind(400, 701);
+  EXPECT_FALSE(IsOpen(shell));
+  EXPECT_EQ(ButtonRect(shell, 400), "460,6,24x24");
+  ClickButton(shell, 460, 6);
+  EXPECT_NE(OpenId(shell), id);
+  controller_.OnOverlayMessage(
+      shell, (R"({"v":1,"type":"extension_action","id":)" + std::to_string(id) +
+              R"(,"x":1,"y":2,"extension":")" + kA + R"("})")
+                 .c_str());
+  EXPECT_TRUE(host_.extension_triggers.empty());
+}
+
+// Choice: an old context menu completion cannot claim the next shell.
+TEST_F(ExtensionPressTest, KioskExtensionMenuCompletionAfterClose) {
+  Start();
+  host_.close_menus_at_once = false;
+  backend_.extensions_json[400] = List({Row(kA, "Left", false, -1)});
+  auto shell = ExtensionKiosk(400);
+  ClickButton(shell);
+  CellRightPress(shell, kA, 10, 12);
+  ASSERT_EQ(host_.menu_requests.size(), 1u);
+  EXPECT_EQ(host_.extension_menus,
+            std::vector<std::string>{Trigger(shell, 400, kA, "10,12")});
+  auto request = host_.menu_requests[0];
+  controller_.OnShellCloseRequested(shell);
+  EXPECT_EQ(backend_.CountClosing("cancel_extension_menu 400 " +
+                                  std::to_string(request.id)),
+            1);
+  host_.Destroy(shell);
+  controller_.OnShellClosed(shell);
+  backend_.extensions_json[401] = List({Row(kB, "New profile", false, -1)});
+  auto other = ExtensionKiosk(401, "Work");
+  ClickButton(other);
+  EXPECT_NE(LastOpen(other).find("New profile"), std::string::npos);
+  EXPECT_EQ(LastOpen(other).find("Left"), std::string::npos);
+  request.closed(request.id);
+  host_.RunTasks();
+  EXPECT_TRUE(IsOpen(other));
+  EXPECT_TRUE(host_.extension_triggers.empty());
+  EXPECT_EQ(host_.dead_id_calls, 0);
+}
+
+// The refresh identifies the requester. Each Browser reads its own
+// list. Synchronous replacement invalidates a pending open.
+TEST_F(ExtensionPressTest, KioskRefreshAndReentrantReplacement) {
+  Start();
+  const auto shell = ExtensionKiosk(400);
+  const auto other = ExtensionKiosk(401);
+  ClickButton(shell);
+  ClickButton(other);
+  ASSERT_TRUE(IsOpen(shell));
+  ASSERT_TRUE(IsOpen(other));
+  backend_.extensions_json[400] = List({Row(kA, "Updated", false, -1)});
+  backend_.extensions_json[401] = List({Row(kB, "Different", false, -1)});
+  controller_.OnExtensionsChanged(100);
+  EXPECT_FALSE(LastOverlay(shell, "Updated").empty());
+  EXPECT_TRUE(LastOverlay(shell, "Different").empty());
+  EXPECT_FALSE(LastOverlay(other, "Different").empty());
+  OutsidePress(shell, 0, 0);
+  backend_.on_call = [&](const std::string& call) {
+    if (call == "extensions 400") {
+      Rebind(400, 710);
+    }
+  };
+  ClickButton(shell);
+  backend_.on_call = nullptr;
+  EXPECT_FALSE(IsOpen(shell));
+  EXPECT_TRUE(IsOpen(other));
+}
+
+// Choice: close-popup and the next menu are two distinct host calls.
+// The first may replace the active page or close its window.
+TEST_F(ExtensionPressTest, KioskMenuRechecksBeforeOpening) {
+  Start();
+  backend_.extensions_json[400] = List({Row(kA, "Left", false, -1)});
+  const auto shell = ExtensionKiosk(400);
+  ClickButton(shell);
+  ASSERT_TRUE(IsOpen(shell));
+  backend_.on_closing = [&](const std::string& call) {
+    if (call == "close_extension_popup 400") {
+      Rebind(400, 703);
+    }
+  };
+  CellRightPress(shell, kA, 10, 12);
+  backend_.on_closing = nullptr;
+  EXPECT_TRUE(host_.extension_menus.empty());
+  EXPECT_FALSE(IsOpen(shell));
+  EXPECT_TRUE(host_.extension_triggers.empty());
+}
 
 // Mac: SideAddressBar.swift:636-640 and PinnedTabViewController.swift:1118-
 // 1122: the action runs with the clicked icon's rectangle as the anchor.

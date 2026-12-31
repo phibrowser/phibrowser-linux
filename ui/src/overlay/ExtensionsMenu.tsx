@@ -126,7 +126,8 @@ interface ExtensionsMenuProps {
 /**
  * The extensions popup (Mac ExtensionList.swift:85-170):
  * every extension of the current Space's profile in four columns with a pin
- * toggle each, and Manage Extensions. As the downloads popup, the client
+ * toggle each. Kiosk omits Manage Extensions and the Website section.
+ * As for the downloads popup, the client
  * places it and shows the overlay in its box only. A pin toggle changes
  * nothing here: the new list comes from the client when the framework reports
  * the change. The "Website" section (Mac ExtensionList.swift:136-165) is
@@ -161,13 +162,13 @@ export function ExtensionsMenu({
         if (message.type === 'extensions_list' && message.id === panel.id) {
           setItems(parseExtensionItems(message.json));
         }
-        if (message.type === 'extensions_site' && message.id === panel.id) {
+        if (!panel.kiosk && message.type === 'extensions_site' && message.id === panel.id) {
           setSite(message.site);
           setCertificate(message.certificate);
           setContentBlocking(message.contentBlocking);
         }
       }),
-    [bridge, panel.id],
+    [bridge, panel.id, panel.kiosk],
   );
 
   // The keyboard, once, before the first paint.
@@ -230,14 +231,17 @@ export function ExtensionsMenu({
           ))}
         </div>
       )}
-      <div className="extensions-settings">
-        <div className="extensions-title">{t('extensions.popover.settingsSectionTitle')}</div>
-        <button type="button" className="extensions-manage" onClick={onManage}>
-          <span>{t('extensions.list.manageExtensionsButton')}</span>
-          <ChevronRightIcon />
-        </button>
-      </div>
-      {siteStatusText(site) !== '' && (
+      {/* Mac: KioskBrowserToolbar.swift:636-641, HeaderExtensionsView.swift:301-309. */}
+      {!panel.kiosk && (
+        <div className="extensions-settings">
+          <div className="extensions-title">{t('extensions.popover.settingsSectionTitle')}</div>
+          <button type="button" className="extensions-manage" onClick={onManage}>
+            <span>{t('extensions.list.manageExtensionsButton')}</span>
+            <ChevronRightIcon />
+          </button>
+        </div>
+      )}
+      {!panel.kiosk && siteStatusText(site) !== '' && (
         <div className="extensions-site">
           <div className="extensions-title">{t('extensions.popover.siteSecuritySectionTitle')}</div>
           <div className="extensions-site-status" data-secure={site === 'secure'}>

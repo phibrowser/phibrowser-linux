@@ -5,7 +5,10 @@
 #define CLIENT_ADDRESS_PANEL_UI_H_
 
 #include <cstdint>
+#include <functional>
 #include <map>
+#include <memory>
+#include <optional>
 #include <string>
 
 #include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
@@ -41,6 +44,18 @@ class AddressPanelUi {
  public:
   // `host` outlives the module.
   explicit AddressPanelUi(ShellFeatureHost& host);
+  // A shell outside the Space model can only navigate its current page.
+  // The controller owns the page identity and restores its focus after hide.
+  struct CurrentPage {
+    int64_t browser;
+    std::function<bool()> live;
+    std::function<void()> refocus;
+  };
+  static std::string KioskPrefill(const std::string& url);
+  void OpenCurrentPage(phi_framework::ShellId shell,
+                       const PageAction& request,
+                       CurrentPage page);
+  void CancelInput(phi_framework::ShellId shell);
   AddressPanelUi(const AddressPanelUi&) = delete;
   AddressPanelUi& operator=(const AddressPanelUi&) = delete;
 
@@ -91,12 +106,9 @@ class AddressPanelUi {
   void ForgetWindow(phi_framework::ShellId shell);
 
  private:
+  struct Input;
   struct WindowPanel {
-    // The suggestion query: the Browser it runs in (0: none runs)
-    // and the last result set handed to the panel (the framework says each
-    // set twice).
-    int64_t query_browser = 0;
-    std::string last_results;
+    std::shared_ptr<Input> input;
     // The new-tab panel is due over an emptied window whose content area the
     // page has not reported yet; it opens with the first content_rect.
     bool new_tab_panel_owed = false;
@@ -121,15 +133,19 @@ class AddressPanelUi {
   // The state of the live window `shell`, made on first need; null when the
   // host has no such window. Never kept across a call out.
   WindowPanel* Find(phi_framework::ShellId shell);
+  static void Center(InputPanelSpec& panel, OverlayRect area);
+  bool Owns(phi_framework::ShellId shell,
+            const std::shared_ptr<Input>& input) const;
   // `new_tab`: opened for a new tab: what is submitted opens in a new tab,
   // whatever the active tab is.
   void OpenPanel(phi_framework::ShellId shell,
                  const PageAction& request,
-                 bool new_tab);
+                 bool new_tab,
+                 std::optional<CurrentPage> page = std::nullopt);
   // `peek`: the Peek shown over `browser` when the panel opened (0: none),
   // which a submission navigates.
   void OnResult(phi_framework::ShellId shell,
-                int64_t browser,
+                const std::shared_ptr<Input>& input,
                 int64_t peek,
                 const OverlayResult& result,
                 bool new_tab,
@@ -164,7 +180,7 @@ class AddressPanelUi {
                     bool picked,
                     const std::string& text);
   // Ends the window's running suggestion query, if any.
-  void StopQuery(phi_framework::ShellId shell);
+  void StopQuery(Input& input);
   static void RunFocusTask(void* context);
   // Posts address_panel_closed_by_press to the shell page.
   static void RunClosedByPressTask(void* context);

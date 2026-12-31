@@ -52,6 +52,7 @@ function setup(
   site = '',
   certificate = '',
   contentBlocking: ContentBlockingRow = '',
+  kiosk?: boolean,
 ) {
   const bridge = new FakeOverlayBridge();
   const onSiteSettings = vi.fn();
@@ -65,6 +66,7 @@ function setup(
     <ExtensionsMenu
       panel={{
         type: 'open_extensions_panel',
+        ...(kiosk !== undefined ? { kiosk } : {}),
         id: 14,
         x: 119,
         y: 78,
@@ -105,6 +107,72 @@ function setup(
     view,
   };
 }
+
+// Mac: KioskBrowserToolbar.swift:636-641, HeaderExtensionsView.swift:301-309,
+// ExtensionList.swift:87-117,183. The extensions themselves stay available.
+describe('the kiosk extensions popup', () => {
+  it.each([0, 1])('omits the whole management section with %i extensions', (count) => {
+    const { names } = setup(many(count), '', '', '', true);
+    expect(screen.getByRole('dialog', { name: 'Extensions' })).toBeTruthy();
+    expect(screen.queryByText('Setting')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Manage Extensions' })).toBeNull();
+    expect(names()).toEqual(many(count).map((item) => item.name));
+    expect(Boolean(screen.queryByText('No extensions found'))).toBe(count === 0);
+  });
+
+  it.each([0, 1])('keeps initial and late Website details out with %i extensions', (count) => {
+    const { bridge, view } = setup(many(count), 'secure', 'valid', 'on', true);
+    const expectNoWebsite = () => {
+      expect(screen.queryByText('Website')).toBeNull();
+      expect(screen.queryByText(/^Connection is/)).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Certificate is/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Content blocking on this site' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+      expect(view.container.querySelector('.extensions-site')).toBeNull();
+    };
+    expectNoWebsite();
+    act(() => {
+      bridge.emit(siteState(14, 'insecure', 'invalid', 'off'));
+    });
+    expectNoWebsite();
+  });
+
+  // Mac: ExtensionList.swift:240-277,398-406. Updates do not change the popup's scope.
+  it('keeps extension actions, context menus and pinning across list updates', () => {
+    const { bridge, onPin, onPress, cells, pins } = setup([], '', '', '', true);
+    const item = ext(1);
+    act(() => {
+      bridge.emit({ type: 'extensions_list', id: 14, json: JSON.stringify([item]) });
+      bridge.emit(siteState(14, 'secure', 'valid', 'on'));
+    });
+    expect(screen.queryByText('Website')).toBeNull();
+    expect(screen.queryByText('Manage Extensions')).toBeNull();
+    fireEvent.click(cells()[0]!, { clientX: 1, clientY: 2 });
+    expect(fireEvent.contextMenu(cells()[0]!, { clientX: 3, clientY: 4 })).toBe(false);
+    fireEvent.click(pins()[0]!);
+    expect(onPress.mock.calls).toEqual([
+      [item.id, 90, 58, true],
+      [item.id, 92, 60, false],
+    ]);
+    expect(onPin.mock.calls).toEqual([[item.id, true]]);
+  });
+
+  // Choice: explicit false has the same meaning as an ordinary popup without the flag.
+  it('keeps ordinary management and late Website actions when kiosk is false', () => {
+    const popup = setup([], '', '', '', false);
+    fireEvent.click(screen.getByRole('button', { name: 'Manage Extensions' }));
+    act(() => {
+      popup.bridge.emit(siteState(14, 'secure', 'valid', 'on'));
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Certificate is valid' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Content blocking on this site' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(popup.onManage).toHaveBeenCalledOnce();
+    expect(popup.onSiteCertificate).toHaveBeenCalledOnce();
+    expect(popup.onSiteContentBlocking).toHaveBeenCalledOnce();
+    expect(popup.onSiteSettings).toHaveBeenCalledOnce();
+  });
+});
 
 describe('the extensions popup', () => {
   // Mac ExtensionList.swift:91-96, :117-133.

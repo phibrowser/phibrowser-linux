@@ -584,6 +584,32 @@ describe('client -> overlay fixtures', () => {
     expect(parseExtensionItems('nonsense')).toEqual([]);
   });
 
+  // Choice: only opening an extensions panel sets its scope. Old messages stay unchanged.
+  it('reads an optional boolean kiosk flag only when opening the extensions popup', () => {
+    const raw = TO_OVERLAY.get('open-extensions-site')!;
+    const open = JSON.parse(raw) as Record<string, unknown>;
+    const ordinary = parseOverlayClientMessage(raw);
+    expect(ordinary).not.toHaveProperty('kiosk');
+    for (const kiosk of [true, false]) {
+      expect(parseOverlayClientMessage(JSON.stringify({ ...open, kiosk }))).toEqual({
+        ...ordinary,
+        kiosk,
+      });
+    }
+    const update = TO_OVERLAY.get('extensions-site')!;
+    const site = JSON.parse(update) as Record<string, unknown>;
+    expect(parseOverlayClientMessage(JSON.stringify({ ...site, kiosk: true }))).toEqual(
+      parseOverlayClientMessage(update),
+    );
+  });
+
+  it('rejects a malformed extensions scope instead of showing the ordinary menu', () => {
+    const open = JSON.parse(TO_OVERLAY.get('open-extensions')!) as Record<string, unknown>;
+    for (const kiosk of [null, 0, 1, 'true', 'false', [], {}]) {
+      expect(parseOverlayClientMessage(JSON.stringify({ ...open, kiosk }))).toBeNull();
+    }
+  });
+
   it('reads the downloads toasts, the rows as a string', () => {
     const open = parseOverlayClientMessage(TO_OVERLAY.get('open-toasts')!);
     expect(open).toMatchObject({ type: 'open_toasts', id: 21, x: 664, y: 520 });
@@ -808,6 +834,16 @@ describe('client -> overlay fixtures', () => {
     }
   });
 
+  it('keeps the optional Kiosk result batch and rejects invalid batches', () => {
+    const set = { v: 1, type: 'omnibox_results', id: 12, json: '{}' };
+    expect(parseOverlayClientMessage(JSON.stringify({ ...set, batch: 3 }))).toMatchObject({
+      batch: 3,
+    });
+    for (const batch of [0, -1, 0.25, '1']) {
+      expect(parseOverlayClientMessage(JSON.stringify({ ...set, batch }))).toBeNull();
+    }
+  });
+
   it('reads a result set as the string it came as', () => {
     const message = parseOverlayClientMessage(TO_OVERLAY.get('omnibox-results')!);
     expect(message).toMatchObject({ type: 'omnibox_results', id: 12 });
@@ -974,6 +1010,14 @@ describe('client -> overlay fixtures', () => {
       width: 460,
       keywordSpace: true,
     });
+  });
+
+  it('reads the current-tab capability independently of results', () => {
+    const input = JSON.parse(TO_OVERLAY.get('open-input')!) as Record<string, unknown>;
+    expect(
+      parseOverlayClientMessage(JSON.stringify({ ...input, current_tab_only: true })),
+    ).toMatchObject({ currentTabOnly: true });
+    expect(parseOverlayClientMessage(JSON.stringify({ ...input, current_tab_only: 1 }))).toBeNull();
   });
 
   it('reads an input panel without keyword_space as one where Space does not choose an engine', () => {

@@ -441,6 +441,46 @@ TEST_F(AddressPanelUiTest, OverAnOverviewAPickedRowOpensTheGroupsFirstTab) {
   EXPECT_EQ(host_.group_calls[1], "first_in_group " + B(kBrowser) + " g1 55");
 }
 
+// A malformed batch is distinguishable from an old panel with no batch.
+TEST_F(AddressPanelUiTest, OnlyAnOmittedBatchCanBeALegacyPick) {
+  OpenUnderTheBar();
+  Query("goo");
+  panel_.OnOmniboxResults(
+      kBrowser,
+      R"({"input":"goo","matches":[{"line":7,"url":"https://one.test/","deletable":true}]})");
+  host_.tabs.calls.clear();
+  host_.Overlay().OnOverlayMessage(
+      kShell,
+      R"({"v":1,"type":"omnibox_delete","id":1,"line":7,"batch":"wrong"})");
+  Answer(R"(,"text":"goo","line":7,"batch":0)");
+  EXPECT_TRUE(host_.tabs.calls.empty());
+  ASSERT_TRUE(host_.Overlay().InputPanelOpen(kShell));
+  Pick(7);
+  EXPECT_EQ(host_.tabs.CountCalls("omnibox_open " + B(kBrowser) + " 7 current"),
+            1);
+}
+
+// Clearing the overview may replace the Browser's live line before it
+// can be opened. The old pick must never become a new tab or typed text.
+TEST_F(AddressPanelUiTest, ReplacedLineWhileClosingOverviewIsDropped) {
+  host_.overview_groups[kShell] = "g1";
+  OpenUnderTheBar();
+  Query("goo");
+  panel_.OnOmniboxResults(
+      kBrowser,
+      R"({"input":"goo","matches":[{"line":7,"url":"https://one.test/"}]})");
+  host_.on_close_overview = [this] {
+    panel_.OnOmniboxResults(
+        kBrowser,
+        R"({"input":"goo","matches":[{"line":7,"url":"https://two.test/"}]})");
+  };
+  host_.tabs.calls.clear();
+  Answer(R"(,"text":"goo","line":7,"batch":1)");
+  ASSERT_EQ(host_.group_calls.size(), 1u);
+  EXPECT_EQ(host_.tabs.calls,
+            std::vector<std::string>{"omnibox_stop " + B(kBrowser)});
+}
+
 // An incognito window (or an Incognito Space): Chromium opens some of its own
 // pages only in a window of the original profile. A new tab asked for with
 // such an address, in any of its usual spellings, is opened at that address,

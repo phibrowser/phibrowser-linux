@@ -44,6 +44,11 @@ class ExtensionsUi {
   // `host` and its overlay outlive the module. It registers for the
   // overlay's modal-opening notice for as long as it lives.
   explicit ExtensionsUi(ShellFeatureHost& host);
+  // Only this module sees the dedicated shell. The second value changes
+  // on tab replacement, blur, reload or close.
+  using KioskSource = std::pair<int64_t, uint64_t>;
+  using KioskLookup = std::function<KioskSource(phi_framework::ShellId)>;
+  void SetKioskLookup(KioskLookup lookup) { kiosk_ = std::move(lookup); }
   // Forgets the context menus it asked for: their completions find nothing.
   ~ExtensionsUi();
   ExtensionsUi(const ExtensionsUi&) = delete;
@@ -167,6 +172,7 @@ class ExtensionsUi {
 
   // The window is gone: its state goes with it.
   void ForgetWindow(phi_framework::ShellId shell);
+  void ResetKiosk(phi_framework::ShellId shell);
 
  private:
   // Extension ids, the times in SteadyNowMs().
@@ -271,6 +277,8 @@ class ExtensionsUi {
   void ForgetMenu(uint64_t request);
 
   ShellFeatureHost& host_;
+  KioskLookup kiosk_ = [](phi_framework::ShellId) { return KioskSource{}; };
+  int64_t Browser(phi_framework::ShellId shell) const;
   std::map<phi_framework::ShellId, WindowExtensions> windows_;
   MenuChangedHandler menu_changed_handler_;
   // Sync is running; the shells to read again after it.

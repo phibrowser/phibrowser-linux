@@ -458,7 +458,9 @@ export function OverlayApp({ bridge }: OverlayAppProps) {
             origin={origin}
             bridge={bridge}
             onSubmit={(text, pick) => {
-              setModal(null);
+              // A rejected stale pick leaves the current results open. Wait
+              // for the host's close before removing a numbered selection.
+              if (pick?.batch === undefined) setModal(null);
               bridge.send(
                 pick
                   ? {
@@ -466,6 +468,7 @@ export function OverlayApp({ bridge }: OverlayAppProps) {
                       id: modal.id,
                       button: 'submit',
                       text,
+                      ...(pick.batch !== undefined && { batch: pick.batch }),
                       ...('line' in pick
                         ? { line: pick.line, ...(pick.switchTab ? { switch_tab: true } : {}) }
                         : { keyword: pick.keyword, ...(pick.site ? { site: true } : {}) }),

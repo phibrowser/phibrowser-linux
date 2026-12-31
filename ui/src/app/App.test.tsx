@@ -501,6 +501,15 @@ describe('content rectangle', () => {
     ]);
   });
 
+  it('ignores an already queued observation after the content area is gone', () => {
+    const { rects, unmount } = setup();
+    const pending = [...observers];
+    unmount();
+    contentBox = { left: 6, top: 7, width: 800, height: 700 };
+    for (const report of pending) report();
+    expect(rects()).toEqual([{ type: 'content_rect', x: 260, y: 0, width: 1020, height: 800 }]);
+  });
+
   it('is reported when the window resizes', () => {
     const { rects } = setup();
     contentBox = { left: 260, top: 0, width: 900, height: 600 };

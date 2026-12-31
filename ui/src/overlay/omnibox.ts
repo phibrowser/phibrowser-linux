@@ -162,6 +162,7 @@ export function readResults(json: string): ResultSet | null {
 
 /** What the panel keeps of the list. */
 export interface ListState {
+  readonly batch?: number;
   /** The text of the latest query; null while there is none (blank text). */
   readonly query: string | null;
   /** The input the rows answered; null before any set. A pick is only used while it equals the query. */
@@ -179,6 +180,10 @@ export function initialList(): ListState {
 
 /** A query for `query` begins: the old rows stay until the new ones arrive. */
 export function startQuery(state: ListState, query: string): ListState {
+  // Keep the list height while the next answer is pending. Even a new
+  // query for the same text retires the previously numbered pick.
+  if (state.batch !== undefined)
+    return { ...state, query, answered: null, selected: -1, manual: false };
   return { ...state, query, manual: false };
 }
 

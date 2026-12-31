@@ -461,6 +461,8 @@ struct OverlayPageMessage {
   // A suggestion row: kOmniboxDelete's, or the one a "submit" button opens
   // (-1: none, the text is submitted).
   int32_t line = -1;
+  int32_t batch = 0;
+  bool invalid_line = false;
   // A "submit" on a row whose page is open in a tab: switch to that tab.
   bool switch_tab = false;
   // A "submit" with an engine chip (`keyword`, the search terms in `text`), or

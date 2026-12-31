@@ -110,7 +110,8 @@ class OverlayManager {
   // Hands the open input panel one result set of the framework (the JSON as
   // it came). False when the panel is not open and shown.
   bool PostOmniboxResults(phi_framework::ShellId shell,
-                          const std::string& json);
+                          const std::string& json,
+                          int batch = 0);
 
   // A row's action the open popup's page asks for (`download` is the row's
   // id); the popup stays open.

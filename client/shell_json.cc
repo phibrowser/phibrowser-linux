@@ -79,6 +79,8 @@ struct TopLevel {
   // "line" (a suggestion row): valid when its last occurrence was a plain
   // non-negative integer within range.
   int32_t line = 0;
+  bool line_present = false;
+  int32_t batch = 0;
   bool line_valid = false;
   // "left", "duration_ms" (the cover of the web content): as "line".
   int32_t cover_left = 0;
@@ -302,7 +304,16 @@ void ReadTopLevelMember(const std::string& key,
     top->index_valid = ReadInteger(value, kMaxContentRectValue, &top->index);
     return;
   }
+  if (key == "batch") {
+    // Zero is reserved for older messages with no batch member.
+    if (!ReadInteger(value, std::numeric_limits<int32_t>::max(), &top->batch) ||
+        top->batch == 0) {
+      top->batch = -1;
+    }
+    return;
+  }
   if (key == "line") {
+    top->line_present = true;
     top->line_valid = ReadInteger(value, kMaxContentRectValue, &top->line);
     return;
   }
@@ -630,6 +641,8 @@ bool ParseOverlayPageMessage(std::string_view json,
     result.id = top.id;
     result.name = name;
     result.line = top.line_valid ? top.line : -1;
+    result.invalid_line = top.line_present && !top.line_valid;
+    result.batch = top.batch;
     const auto flag = [&top](const char* key) {
       const auto found = top.bools.find(key);
       return found != top.bools.end() && found->second;

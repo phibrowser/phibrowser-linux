@@ -10,6 +10,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -21,6 +23,7 @@
 #include "client/i18n.h"
 #include "client/omnibox_match.h"
 #include "client/overlay_content.h"
+#include "client/overlay_json.h"
 #include "client/overlay_manager.h"
 #include "client/overlay_port.h"
 #include "client/pinned_tabs.h"
@@ -205,62 +208,164 @@ void AddressPanelUi::FocusAddressBar(phi_framework::ShellId shell,
   host_.PostToShellPage(shell, MakeFocusAddressBarMessage());
 }
 
+void AddressPanelUi::Center(InputPanelSpec& panel, OverlayRect area) {
+  // Ctrl+L: centred across the page area. Vertically the top edge is where
+  // a panel at its full height would be centred, so an empty panel sits
+  // above the middle and grows downward; in an area lower than that, the
+  // top edge is the area's top (Mac :779-781).
+  const int available = area.width > 0 ? area.width : kPanelWidth;
+  panel.width =
+      std::min(kPanelWidth, std::max(1, available - 2 * kPanelMargin));
+  panel.x = area.x + (available - panel.width) / 2;
+  const int full_height =
+      std::min(OverlayManager::kMaxInputHeight, area.height);
+  panel.y =
+      area.height > 0 ? area.y + (area.height - full_height) / 2 : kPanelMargin;
+}
+
+// Same presentation as overlay/addressText.ts and KioskToolbar.
+std::string AddressPanelUi::KioskPrefill(const std::string& url) {
+  const auto lower = LowerAscii(url);
+  if (lower == "about:blank" || lower == "chrome://newtab" ||
+      lower.starts_with("chrome://newtab/") ||
+      lower == "chrome://new-tab-page" ||
+      lower.starts_with("chrome://new-tab-page/") ||
+      lower.starts_with("phi://newtab")) {
+    return {};
+  }
+  return lower.starts_with("chrome://") ? "phi://" + url.substr(9) : url;
+}
+
+// One panel owns one Browser query. A synchronous callback may replace
+// the panel or the result set before the initiating call returns.
+struct AddressPanelUi::Input {
+  int64_t browser = 0;
+  std::optional<CurrentPage> page;
+  bool querying = false;
+  std::string text;
+  std::string last_results;
+  int sequence = 0;
+  int published = 0;
+  std::map<int, bool> lines;
+  std::vector<std::string> engines;
+
+  void Retire() {
+    published = 0;
+    last_results.clear();
+    lines.clear();
+    engines.clear();
+  }
+
+  bool Accept(int line,
+              int batch,
+              const std::string& keyword,
+              bool site) const {
+    if (line < 0 && !site) {
+      return batch == 0;
+    }
+    // Older ordinary panels can send unnumbered picks. Keep their
+    // engine-site shortcut and check any known rows against the live set.
+    const bool legacy = !page && batch == 0;
+    if (legacy && sequence == 0 && last_results.empty()) {
+      return line < 0 ? site && !keyword.empty()
+                      : querying && !site && keyword.empty();
+    }
+    if (!querying || published <= 0 || (!legacy && published != batch)) {
+      return false;
+    }
+    if (line >= 0) {
+      return !site && keyword.empty() && lines.contains(line);
+    }
+    return std::ranges::find(engines, keyword) != engines.end();
+  }
+};
+
+bool AddressPanelUi::Owns(phi_framework::ShellId shell,
+                          const std::shared_ptr<Input>& input) const {
+  const auto it = windows_.find(shell);
+  if (!input || it == windows_.end() || it->second.input != input) {
+    return false;
+  }
+  const auto& page = input->page;
+  return page.has_value() ? page->live() : host_.HasWindow(shell);
+}
+
+void AddressPanelUi::OpenCurrentPage(phi_framework::ShellId shell,
+                                     const PageAction& request,
+                                     CurrentPage page) {
+  OpenPanel(shell, request, false, std::move(page));
+}
+
 void AddressPanelUi::OpenPanel(phi_framework::ShellId shell,
                                const PageAction& request,
-                               bool new_tab) {
-  const int64_t presented = host_.PresentedBrowser(shell);
+                               bool new_tab,
+                               std::optional<CurrentPage> page) {
+  const int64_t presented =
+      page ? page->browser : host_.PresentedBrowser(shell);
   TabBackend* tabs = host_.Tabs();
   if (presented == 0 || !tabs) {
     return;
   }
   InputPanelSpec panel;
   // Over a group's overview no tab is the panel's subject (:425-433).
-  const bool over_overview = !host_.OverviewGroup(shell).empty();
+  const bool over_overview = !page && !host_.OverviewGroup(shell).empty();
   panel.text = over_overview ? std::string() : request.text;
   panel.placeholder = i18n::T("sidebar.addressBar.placeholder");
+  panel.current_tab_only = page.has_value();
   panel.keyword_space = tabs->KeywordSpaceShortcutEnabled(presented);
+  if (page && (!page->live() || host_.Overlay().ModalOpen(shell))) {
+    return;
+  }
   if (request.width > 0) {
     // A click on the bar: under it, as wide as it (Mac :484-519).
     panel.x = request.x;
     panel.y = request.y;
     panel.width = request.width;
   } else {
-    // Ctrl+L: centred across the page area. Vertically the top edge is where
-    // a panel at its full height would be centred, so an empty panel sits
-    // above the middle and grows downward; in an area lower than that, the
-    // top edge is the area's top (Mac :779-781).
-    const OverlayRect area = host_.Overlay().ContentArea(shell);
-    const int available = area.width > 0 ? area.width : kPanelWidth;
-    panel.width =
-        std::min(kPanelWidth, std::max(1, available - 2 * kPanelMargin));
-    panel.x = area.x + (available - panel.width) / 2;
-    const int full_height =
-        std::min(OverlayManager::kMaxInputHeight, area.height);
-    panel.y = area.height > 0 ? area.y + (area.height - full_height) / 2
-                              : kPanelMargin;
+    Center(panel, host_.Overlay().ContentArea(shell));
   }
-  // Asked after the call above, which may have called the client back: 0
-  // when the window went inside it, and the panel is still asked for then,
-  // as before the module (which read the gone window's record, presented
-  // cleared to 0).
-  const int64_t browser = host_.PresentedBrowser(shell);
+  const int64_t browser = page ? presented : host_.PresentedBrowser(shell);
+  if (browser != presented) {
+    return;
+  }
   // The page in front of the user is the subject: a Peek shown over the
   // presented Browser (Mac SpaceSessionController+Actions.swift:195-207,
   // OmniBoxViewModel.swift:52-61, pageCommandTarget); never for a new tab or
   // over an overview. The page sent its address as the text (the nav slice
   // carries the Peek's).
   const int64_t peek =
-      new_tab || over_overview || browser == 0 ? 0 : host_.ShownPeek(shell);
+      page || new_tab || over_overview ? 0 : host_.ShownPeek(shell);
+  const auto input = std::make_shared<Input>();
+  input->browser = browser;
+  input->page = std::move(page);
+  panel.accept = [this, shell, input](int line, int batch,
+                                      const std::string& keyword, bool site) {
+    return Owns(shell, input) && input->Accept(line, batch, keyword, site);
+  };
+  const auto previous = std::exchange(windows_[shell].input, input);
   const uint32_t id = host_.Overlay().OpenInputPanel(
       shell, std::move(panel),
-      [this, shell, browser, peek, new_tab,
+      [this, shell, input, peek, new_tab,
        over_overview](const OverlayResult& result) {
-        OnResult(shell, browser, peek, result, new_tab, over_overview);
+        OnResult(shell, input, peek, result, new_tab, over_overview);
       },
-      {[this](phi_framework::ShellId on_shell, const OmniboxRequest& request) {
-        OnOmniboxRequest(on_shell, request);
+      {[this, input](phi_framework::ShellId on_shell,
+                     const OmniboxRequest& request) {
+        if (Owns(on_shell, input)) {
+          OnOmniboxRequest(on_shell, request);
+        }
       }});
-  if (id != 0) {
+  if (!Owns(shell, input)) {
+    return;
+  }
+  if (!id) {
+    windows_[shell].input = previous;
+    return;
+  }
+  if (previous && !input->querying) {
+    StopQuery(*previous);
+  }
+  if (!input->page && Owns(shell, input)) {
     // Kept after the open: a panel it replaced heard of its end inside it.
     if (WindowPanel* state = Find(shell)) {
       state->peek = peek;
@@ -271,26 +376,31 @@ void AddressPanelUi::OpenPanel(phi_framework::ShellId shell,
 }
 
 void AddressPanelUi::OnResult(phi_framework::ShellId shell,
-                              int64_t browser,
+                              const std::shared_ptr<Input>& input,
                               int64_t peek,
                               const OverlayResult& result,
                               bool new_tab,
                               bool over_overview) {
-  if (!host_.HasWindow(shell)) {
+  if (!Owns(shell, input)) {
     return;
   }
+  const int64_t browser = input->browser;
+  const bool current_only = input->page.has_value();
+  const auto presented_now = [&] {
+    return current_only ? browser : host_.PresentedBrowser(shell);
+  };
   // The panel is closed: its Peek no longer closes it.
-  if (WindowPanel* state = Find(shell)) {
-    state->peek = 0;
-    state->panel = 0;
-  }
-  const bool submitted = result.kind == OverlayResult::Kind::kButton;
+  windows_[shell].peek = 0;
+  windows_[shell].panel = 0;
+  const bool submitted =
+      result.kind == OverlayResult::Kind::kButton &&
+      input->Accept(result.line, result.batch, result.keyword, result.site);
   // An engine chip: what is typed is search terms, which the engine turns
   // into its search URL (Mac handleEnterPressed, :484-495); a picked engine
   // row opens the engine's site (:582-598). The text path takes it from here.
   std::string text = result.text;
   if (submitted && !result.keyword.empty() && result.line < 0 && host_.Tabs() &&
-      host_.PresentedBrowser(shell) == browser) {
+      presented_now() == browser) {
     text.clear();
     if (!TrimSpaces(result.text).empty()) {
       text = host_.Tabs()->KeywordSearchUrl(browser, result.keyword,
@@ -300,12 +410,14 @@ void AddressPanelUi::OnResult(phi_framework::ShellId shell,
       }
     }
   }
-  // Asked again: the engine's call may have called the client back.
-  const int64_t presented = host_.PresentedBrowser(shell);
-  const WindowPanel* state = Find(shell);
-  const int64_t query_browser = state ? state->query_browser : 0;
-  const bool picked = submitted && result.line >= 0 && query_browser == browser;
-  const std::string group = host_.OverviewGroup(shell);
+  // The engine lookup can close the source or replace this panel.
+  if (!Owns(shell, input)) {
+    return;
+  }
+  const int64_t presented = presented_now();
+  const bool picked = submitted && result.line >= 0;
+  const std::string group =
+      current_only ? std::string() : host_.OverviewGroup(shell);
   if (submitted && peek != 0 && !(picked && result.switch_tab)) {
     // Over a Peek (Ctrl on a row whose page is open keeps the path below:
     // it switches to that tab).
@@ -323,7 +435,8 @@ void AddressPanelUi::OnResult(phi_framework::ShellId shell,
     // a new foreground one from a bound tab. Before the query stops:
     // the framework opens a line of the live result set.
     const OmniboxDisposition disposition =
-        result.switch_tab ? OmniboxDisposition::kSwitchToTab
+        current_only        ? OmniboxDisposition::kCurrentTab
+        : result.switch_tab ? OmniboxDisposition::kSwitchToTab
         : new_tab || ActiveTabIsBound(host_.RawTabs(shell))
             ? OmniboxDisposition::kNewForegroundTab
             : OmniboxDisposition::kCurrentTab;
@@ -334,14 +447,15 @@ void AddressPanelUi::OnResult(phi_framework::ShellId shell,
             ? host_.RawTabs(shell)
             : std::vector<TabItem>();
     bool still_there = true;
-    if (disposition == OmniboxDisposition::kCurrentTab) {
+    if (!current_only && disposition == OmniboxDisposition::kCurrentTab) {
       // Reader View rule 11 (Mac OmniBoxViewModel.swift:657): the row
       // replaces the origin's page; its reader closes first. Asked again
       // after it: the close may have called back.
       host_.CloseReaderForAddressBarNavigation(shell);
       still_there = host_.Tabs() && host_.PresentedBrowser(shell) == browser;
     }
-    if (still_there &&
+    if (still_there && Owns(shell, input) &&
+        input->Accept(result.line, result.batch, result.keyword, result.site) &&
         host_.Tabs()->OpenOmniboxMatch(browser, result.line, disposition) &&
         disposition == OmniboxDisposition::kNewForegroundTab) {
       host_.PlaceUserNewTabSince(browser, before);
@@ -353,7 +467,8 @@ void AddressPanelUi::OnResult(phi_framework::ShellId shell,
       // A panel opened for a new tab (Mac OmniBoxViewModel.swift:702-735:
       // an omnibox opened outside the address bar submits into a new tab)
       // takes the same path.
-      if (new_tab || ActiveTabIsBound(host_.RawTabs(shell))) {
+      if (!current_only &&
+          (new_tab || ActiveTabIsBound(host_.RawTabs(shell)))) {
         // As Mac (addressBarNavigationOpensNewTab, BrowserState.swift:
         // 4223-4228, openURL :719-735): the bound tab stays; the text opens
         // in a new foreground tab of this Space, where Ctrl+T's goes
@@ -371,18 +486,28 @@ void AddressPanelUi::OnResult(phi_framework::ShellId shell,
         // navigateCurrentTab): the typed address replaces the origin's
         // page; its reader closes first. Asked again after it: the close
         // may have called back.
-        host_.CloseReaderForAddressBarNavigation(shell);
-        if (host_.Tabs() && host_.PresentedBrowser(shell) == browser) {
+        if (!current_only) {
+          host_.CloseReaderForAddressBarNavigation(shell);
+        }
+        if (Owns(shell, input) && host_.Tabs() && presented_now() == browser) {
           host_.Tabs()->Navigate(browser, ForFramework(text));
         }
       }
     }
   }
-  // The calls above may have called the client back.
-  if (!host_.HasWindow(shell)) {
+  // A nested open owns its own query, even on the same Browser.
+  if (!Owns(shell, input)) {
     return;
   }
-  StopQuery(shell);
+  StopQuery(*input);
+  if (!Owns(shell, input)) {
+    return;
+  }
+  windows_[shell].input.reset();
+  if (const auto& page = input->page; page.has_value()) {
+    page->refocus();
+    return;
+  }
   // The shell page's bar learns it is closed: a press on the bar that closed
   // the panel is then not a request to open it again (Mac: the bar toggles
   // an open panel closed, SpaceSessionController+Actions.swift:227-230).
@@ -455,8 +580,9 @@ void AddressPanelUi::NavigatePeek(phi_framework::ShellId shell,
     // showed; a row with no url is the typed text.
     const WindowPanel* state = Find(shell);
     const std::optional<std::string> url =
-        state ? OmniboxMatchUrl(state->last_results, result.line)
-              : std::nullopt;
+        state && state->input
+            ? OmniboxMatchUrl(state->input->last_results, result.line)
+            : std::nullopt;
     if (!url) {
       std::fprintf(stderr,
                    "[PhiClient] address panel: row %d is not in the held "
@@ -484,11 +610,14 @@ void AddressPanelUi::OpenInGroup(phi_framework::ShellId shell,
                                  bool picked,
                                  const std::string& text) {
   const std::vector<TabItem> before = host_.RawTabs(shell);
+  const auto input = windows_.at(shell).input;
   // Cleared first, as Mac does. That calls out (ADR 0001): the window and the
   // backend are asked again.
   host_.CloseOverview(shell);
   TabBackend* tabs = host_.Tabs();
-  if (!tabs || host_.PresentedBrowser(shell) != browser) {
+  if (!tabs || host_.PresentedBrowser(shell) != browser ||
+      !Owns(shell, input) ||
+      !input->Accept(result.line, result.batch, result.keyword, result.site)) {
     return;
   }
   // The framework delivers the strip's changes after this whole task, so the
@@ -534,65 +663,93 @@ void AddressPanelUi::OpenInGroup(phi_framework::ShellId shell,
 
 void AddressPanelUi::OnOmniboxRequest(phi_framework::ShellId shell,
                                       const OmniboxRequest& request) {
-  WindowPanel* state = Find(shell);
+  const auto it = windows_.find(shell);
+  const auto input = it == windows_.end() ? nullptr : it->second.input;
   TabBackend* tabs = host_.Tabs();
-  if (!state || !tabs) {
+  if (!Owns(shell, input) || !tabs) {
     return;
   }
-  switch (request.kind) {
-    case OmniboxRequest::Kind::kQuery: {
-      // The Browser of the Space the window shows now (the one a Space switch
-      // would have closed the panel for).
-      const int64_t presented = host_.PresentedBrowser(shell);
-      if (presented == 0) {
-        return;
-      }
-      // Before the call: a result set may come back inside it.
-      state->query_browser = presented;
-      state->last_results.clear();
-      tabs->StartOmniboxQuery(presented, request.text, request.prevent_inline);
-      break;
+  const auto browser = input->browser;
+  if (request.kind == OmniboxRequest::Kind::kDelete) {
+    const auto row = input->lines.find(request.line);
+    if ((input->page || !request.batch ||
+         host_.PresentedBrowser(shell) == browser) &&
+        input->Accept(request.line, request.batch, {}, false) &&
+        (row == input->lines.end() || row->second)) {
+      input->Retire();
+      tabs->DeleteOmniboxMatch(browser, request.line);
     }
-    case OmniboxRequest::Kind::kStop:
-      StopQuery(shell);
-      break;
-    case OmniboxRequest::Kind::kDelete:
-      if (state->query_browser != 0) {
-        tabs->DeleteOmniboxMatch(state->query_browser, request.line);
-      }
-      break;
+    return;
+  }
+  if (request.kind == OmniboxRequest::Kind::kStop ||
+      TrimSpaces(request.text).empty()) {
+    StopQuery(*input);
+    return;
+  }
+  if (!input->page && host_.PresentedBrowser(shell) != browser) {
+    return;
+  }
+  // Start may deliver the first set synchronously.
+  input->Retire();
+  input->text = request.text;
+  input->querying = true;
+  tabs->StartOmniboxQuery(browser, request.text, request.prevent_inline);
+}
+
+void AddressPanelUi::CancelInput(phi_framework::ShellId shell) {
+  const auto it = windows_.find(shell);
+  if (it != windows_.end()) {
+    if (auto input = std::exchange(it->second.input, nullptr)) {
+      StopQuery(*input);
+    }
   }
 }
 
-void AddressPanelUi::StopQuery(phi_framework::ShellId shell) {
-  WindowPanel* state = Find(shell);
-  if (!state || state->query_browser == 0) {
-    return;
-  }
-  const int64_t browser = state->query_browser;
-  state->query_browser = 0;
-  state->last_results.clear();
-  if (TabBackend* tabs = host_.Tabs()) {
-    tabs->StopOmniboxQuery(browser);
+void AddressPanelUi::StopQuery(Input& input) {
+  input.Retire();
+  if (std::exchange(input.querying, false) && host_.Tabs()) {
+    host_.Tabs()->StopOmniboxQuery(input.browser);
   }
 }
 
 void AddressPanelUi::OnOmniboxResults(int64_t browser, const char* json) {
-  const phi_framework::ShellId shell = host_.ShellOfBrowser(browser);
-  const WindowPanel* state = shell == 0 ? nullptr : Find(shell);
-  if (!state || !json || state->query_browser != browser) {
+  if (!json) {
     return;
   }
-  // The framework answers each query twice with the same set; once is enough
-  // (and nothing flickers).
-  if (state->last_results == json) {
+  // Dedicated shells are absent from the host's Space map. Only a live
+  // input bound to the actual Browser may receive a publication.
+  const auto it = std::ranges::find_if(windows_, [browser](const auto& pair) {
+    const auto& input = pair.second.input;
+    return input && input->querying && input->browser == browser;
+  });
+  if (it == windows_.end()) {
     return;
   }
-  if (host_.Overlay().PostOmniboxResults(shell, json)) {
-    // Looked up again: the post may have called the client back.
-    if (WindowPanel* still = Find(shell)) {
-      still->last_results = json;
-    }
+  const auto shell = it->first;
+  const auto input = it->second.input;
+  if (!Owns(shell, input) ||
+      (!input->page && host_.ShellOfBrowser(browser) != shell) ||
+      input->last_results == json) {
+    return;
+  }
+  input->Retire();
+  if (input->sequence == std::numeric_limits<int>::max()) {
+    return;
+  }
+  const auto rows = OmniboxRows(json, input->page.has_value(), input->text,
+                                &input->lines, &input->engines);
+  if (rows.empty() && input->page) {
+    return;
+  }
+  // Older ordinary panels also receive unrecognised sets for their
+  // own filtering. They grant no permission to act on a previous row.
+  input->last_results = json;
+  const int sequence = ++input->sequence;
+  input->published = rows.empty() ? 0 : sequence;
+  if (!host_.Overlay().PostOmniboxResults(shell, rows.empty() ? json : rows,
+                                          input->published) &&
+      input->sequence == sequence) {
+    input->Retire();
   }
 }
 

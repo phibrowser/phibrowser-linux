@@ -94,6 +94,7 @@ export interface OpenInputMessage {
   readonly width: number;
   /** Space chooses a keyword-search engine too (Chromium's setting, KeywordSpaceShortcutEnabled). */
   readonly keywordSpace: boolean;
+  readonly currentTabOnly?: boolean;
 }
 /**
  * The downloads popup: its top left at (x, y) in client coordinates, its rows as the
@@ -119,6 +120,8 @@ export interface OpenDownloadsPanelMessage {
  */
 export interface OpenExtensionsPanelMessage {
   readonly type: 'open_extensions_panel';
+  /** Omit management and website settings for this popup only. */
+  readonly kiosk?: boolean;
   readonly id: number;
   readonly x: number;
   readonly y: number;
@@ -490,6 +493,7 @@ export interface LayoutMessage {
  * string it came as (omnibox.ts reads it).
  */
 export interface OmniboxResultsMessage {
+  readonly batch?: number;
   readonly type: 'omnibox_results';
   readonly id: number;
   readonly json: string;
@@ -559,6 +563,7 @@ export interface ChooseMessage {
   readonly item: string;
 }
 export interface ButtonMessage {
+  readonly batch?: number;
   readonly type: 'button';
   readonly id: number;
   readonly button: string;
@@ -596,6 +601,7 @@ export interface OmniboxStopMessage {
 }
 /** The input panel removes a row from where it came from (history). */
 export interface OmniboxDeleteMessage {
+  readonly batch?: number;
   readonly type: 'omnibox_delete';
   readonly id: number;
   readonly line: number;
@@ -1067,10 +1073,12 @@ function parseOpen(value: Record<string, unknown>): OverlayClientMessage | null 
   if (kind === 'input') {
     const { text, x, y, width } = value;
     const placeholder = optionalString(value['placeholder'], '');
+    const currentTabOnly = optionalBool(value['current_tab_only'], false);
     const keywordSpace = optionalBool(value['keyword_space'], false);
     if (
       typeof text !== 'string' ||
       placeholder === null ||
+      currentTabOnly === null ||
       keywordSpace === null ||
       !isInt(x) ||
       !isInt(y) ||
@@ -1078,7 +1086,17 @@ function parseOpen(value: Record<string, unknown>): OverlayClientMessage | null 
     ) {
       return null;
     }
-    return { type: 'open_input', id, text, placeholder, x, y, width, keywordSpace };
+    return {
+      type: 'open_input',
+      id,
+      text,
+      placeholder,
+      x,
+      y,
+      width,
+      keywordSpace,
+      ...(currentTabOnly && { currentTabOnly }),
+    };
   }
   if (kind === 'downloads') {
     const { x, y, max_height, json } = value;
@@ -1095,12 +1113,14 @@ function parseOpen(value: Record<string, unknown>): OverlayClientMessage | null 
     return { type: 'open_downloads_panel', id, x, y, maxHeight: max_height, fill, json };
   }
   if (kind === 'extensions') {
-    const { x, y, max_height, json, site, certificate, content_blocking } = value;
+    const { x, y, max_height, json, site, certificate, content_blocking, kiosk } = value;
     if (!isInt(x) || !isInt(y) || !isCount(max_height) || typeof json !== 'string') return null;
+    if (kiosk !== undefined && typeof kiosk !== 'boolean') return null;
     if (site !== undefined && typeof site !== 'string') return null;
     if (certificate !== undefined && typeof certificate !== 'string') return null;
     return {
       type: 'open_extensions_panel',
+      ...(kiosk !== undefined ? { kiosk } : {}),
       id,
       x,
       y,
@@ -1318,8 +1338,10 @@ export function parseOverlayClientMessage(raw: unknown): OverlayClientMessage | 
     case 'close':
       return isId(value['id']) ? { type: 'close', id: value['id'] } : null;
     case 'omnibox_results': {
-      const { id, json } = value;
-      return isId(id) && typeof json === 'string' ? { type: 'omnibox_results', id, json } : null;
+      const { id, json, batch } = value;
+      if (!isId(id) || typeof json !== 'string' || (batch !== undefined && !isId(batch)))
+        return null;
+      return { type: 'omnibox_results', id, json, ...(batch !== undefined && { batch }) };
     }
     case 'feedback_state': {
       const { id, submitting, error } = value;

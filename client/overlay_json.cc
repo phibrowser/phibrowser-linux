@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -199,13 +200,17 @@ std::string MakeOverlayOpenEditor(uint32_t id, const EditorSpec& editor) {
 }
 
 std::string MakeOverlayOpenInput(uint32_t id, const InputPanelSpec& panel) {
-  return WriteJson(Open(id, "input")
-                       .Set("text", panel.text)
-                       .Set("placeholder", panel.placeholder)
-                       .Set("x", panel.x)
-                       .Set("y", panel.y)
-                       .Set("width", panel.width)
-                       .Set("keyword_space", panel.keyword_space));
+  auto message = Open(id, "input")
+                     .Set("text", panel.text)
+                     .Set("placeholder", panel.placeholder)
+                     .Set("x", panel.x)
+                     .Set("y", panel.y)
+                     .Set("width", panel.width)
+                     .Set("keyword_space", panel.keyword_space);
+  if (panel.current_tab_only) {
+    message.Set("current_tab_only", true);
+  }
+  return WriteJson(message);
 }
 
 std::string MakeOverlayOpenNotice(uint32_t id,
@@ -221,8 +226,67 @@ std::string MakeOverlayOpenNotice(uint32_t id,
   return WriteJson(message);
 }
 
-std::string MakeOverlayOmniboxResults(uint32_t id, const std::string& json) {
-  return WriteJson(Head("omnibox_results", id).Set("json", json));
+std::string MakeOverlayOmniboxResults(uint32_t id,
+                                      const std::string& json,
+                                      int batch) {
+  auto message = Head("omnibox_results", id);
+  message.Set("json", json);
+  if (batch > 0) {
+    message.Set("batch", batch);
+  }
+  return WriteJson(message);
+}
+
+// Preserve browser line numbers. The page can filter out hidden rows.
+std::string OmniboxRows(std::string_view json,
+                        bool current_tab_only,
+                        const std::string& input,
+                        std::map<int, bool>* lines,
+                        std::vector<std::string>* engines) {
+  auto parsed = base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
+  const auto* text = parsed ? parsed->FindString("input") : nullptr;
+  const auto* rows = parsed ? parsed->FindList("matches") : nullptr;
+  if (!text || *text != input || !rows) {
+    return {};
+  }
+  base::ListValue hints;
+  for (const auto& value : *rows) {
+    const auto* row = value.GetIfDict();
+    if (!row) {
+      continue;
+    }
+    const int line = row->FindInt("line").value_or(-1);
+    if (line < 0) {
+      continue;
+    }
+    const auto* type = row->FindString("type");
+    const auto* url = row->FindString("url");
+    const auto* keyword = row->FindString("keyword");
+    const auto* engine = row->FindString("engine");
+    if (type && *type == "search-other-engine" && url && url->empty() &&
+        keyword && !keyword->empty() && engine && !engine->empty()) {
+      engines->push_back(*keyword);
+    } else {
+      if ((type && *type == "pedal") ||
+          (current_tab_only && (!url || url->empty()))) {
+        continue;
+      }
+      if (!lines->emplace(line, row->FindBool("deletable").value_or(false))
+               .second) {
+        return {};
+      }
+    }
+    if (current_tab_only) {
+      auto hint = row->Clone();
+      hint.Set("hasTabMatch", false);
+      hints.Append(std::move(hint));
+    }
+  }
+  if (!current_tab_only) {
+    return std::string(json);
+  }
+  return WriteJson(
+      base::DictValue().Set("input", input).Set("matches", std::move(hints)));
 }
 
 std::string MakeOverlayOpenFog(uint32_t id,
@@ -367,6 +431,10 @@ std::string MakeOverlayOpenExtensions(uint32_t id,
                                 .Set("y", panel.y)
                                 .Set("max_height", panel.max_height)
                                 .Set("json", panel.items_json);
+  if (panel.kiosk) {
+    message.Set("kiosk", true);
+    return WriteJson(message);
+  }
   SetUnlessEmpty("site", panel.site, &message);
   SetUnlessEmpty("certificate", panel.certificate, &message);
   SetUnlessEmpty("content_blocking", panel.content_blocking, &message);

@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { FakeOverlayBridge, type OpenInputMessage } from '../bridge';
 import { InputPanel, type Pick } from './InputPanel';
+import { OverlayApp } from './OverlayApp';
 
 function setup(overrides: Partial<OpenInputMessage> = {}, origin = { x: 0, y: 0 }) {
   const panel: OpenInputMessage = {
@@ -126,6 +127,121 @@ function results(
 function type(field: HTMLInputElement, value: string) {
   fireEvent.change(field, { target: { value } });
 }
+
+// Exercise the real submit callback and the close acknowledgement.
+function currentPage() {
+  const bridge = new FakeOverlayBridge();
+  render(<OverlayApp bridge={bridge} />);
+  act(() => {
+    bridge.emit({
+      type: 'open_input',
+      id: 12,
+      text: '',
+      placeholder: '',
+      x: 0,
+      y: 0,
+      width: 460,
+      keywordSpace: false,
+      currentTabOnly: true,
+    });
+  });
+  return { bridge, field: screen.getByRole<HTMLInputElement>('textbox', { name: 'Address' }) };
+}
+
+// An engine hint can be submitted without looking up a line in
+// Chromium. A new batch retires the old DOM row, even for the same text.
+it.each(['click', 'enter'])('sends the displayed engine batch on %s', (method) => {
+  const { field, bridge } = currentPage();
+  type(field, 'same');
+  const publish = (batch: number) => {
+    const matches = [
+      row({
+        line: 7,
+        type: 'search-other-engine',
+        url: '',
+        engine: 'Test',
+        keyword: 'same',
+        hasTabMatch: true,
+        deletable: true,
+      }),
+    ];
+    act(() => {
+      bridge.emit({
+        type: 'omnibox_results',
+        id: 12,
+        json: JSON.stringify({ input: 'same', matches }),
+        batch,
+      });
+    });
+  };
+  publish(1);
+  const old = screen.getByRole('option');
+  publish(2);
+  expect(screen.queryByRole('button', { name: /remove/i })).toBeNull();
+  bridge.sent.length = 0;
+  fireEvent.click(old);
+  fireEvent.keyDown(field, { key: 'Enter', isComposing: true });
+  expect(bridge.sent).toEqual([]);
+  if (method === 'click') fireEvent.click(screen.getByRole('option'), { ctrlKey: true });
+  else {
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
+    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
+  }
+  expect(screen.getByRole('textbox', { name: 'Address' })).toBe(field);
+  expect(bridge.sent).toEqual([
+    {
+      type: 'button',
+      button: 'submit',
+      id: 12,
+      text: 'same',
+      site: true,
+      keyword: 'same',
+      batch: 2,
+    },
+  ]);
+});
+
+// Picks carry the original line and the displayed batch. A new
+// publication must replace the row even for an identical label.
+it.each(['click', 'enter', 'delete'])('keeps the current Kiosk line for %s', (method) => {
+  const { field, bridge } = currentPage();
+  type(field, 'same');
+  const publish = (batch: number) => {
+    const matches = [
+      row({ line: 4, type: 'pedal' }),
+      row({ line: 9, hasTabMatch: true, deletable: true }),
+    ];
+    act(() => {
+      bridge.emit({
+        type: 'omnibox_results',
+        id: 12,
+        json: JSON.stringify({ input: 'same', matches }),
+        batch,
+      });
+    });
+  };
+  publish(1);
+  const old = screen.getByRole('option');
+  publish(2);
+  publish(1); // Choice: a delayed publication cannot replace the newer row.
+  expect(screen.getByRole('option').querySelector('.omni-hint')).toBeNull();
+  bridge.sent.length = 0;
+  fireEvent.click(old);
+  fireEvent.keyDown(field, { key: 'Enter', isComposing: true });
+  expect(bridge.sent).toEqual([]);
+  if (method === 'click') fireEvent.click(screen.getByRole('option'), { ctrlKey: true });
+  if (method === 'enter') fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
+  if (method === 'delete') fireEvent.click(screen.getByRole('button'));
+  expect(screen.getByRole('textbox', { name: 'Address' })).toBe(field);
+  expect(bridge.sent).toHaveLength(1);
+  expect(bridge.sent[0]).toMatchObject({
+    type: method === 'delete' ? 'omnibox_delete' : 'button',
+    id: 12,
+    batch: 2,
+    line: 9,
+  });
+  expect(bridge.sent[0]).not.toHaveProperty('switch_tab');
+});
 
 describe('InputPanel box height', () => {
   const hit = (over: Record<string, unknown> = {}) => row(over);

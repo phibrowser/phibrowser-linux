@@ -10,19 +10,26 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <ranges>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "chrome/browser/phinomenon/phi_framework/phi_framework_api.h"
 #include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
+#include "client/key_commands.h"
 #include "client/linux_shell_controller.h"
+#include "client/overlay_port.h"
 #include "client/session_restore/restore_record.h"
+#include "client/shortcut_table.h"
 #include "client/test/fake_command_host.h"
 #include "client/test/fake_shell_host.h"
 #include "client/test/fake_space_host.h"
+#include "client/test/fake_tab_backend.h"
 #include "client/test/framework_driver.h"
 #include "client/test/overlay_message.h"
+#include "client/test/state_message.h"
 #include "gtest/gtest.h"
 
 namespace phi_client {
@@ -170,10 +177,106 @@ class SessionRestoreTest : public testing::Test {
         [&results](int64_t window) { results.push_back(window); });
   }
 
-  FakeShellHost host_;
+  // Check every delivered nav slice in this step, including the recipient.
+  // Other slices may be sent separately or together with nav.
+  void ExpectNavOnlyAt(ShellId shell, std::string_view expected) {
+    host_.RunTasks();
+    bool received = false;
+    for (const auto& post : host_.posts) {
+      const std::string nav = SliceOf(post.json, "nav");
+      if (nav.empty()) {
+        continue;
+      }
+      received = true;
+      EXPECT_EQ(post.shell, shell);
+      EXPECT_TRUE(HasMembers(nav, expected));
+    }
+    EXPECT_TRUE(received) << "Missing navigation for shell " << shell;
+    host_.posts.clear();
+  }
+
+  void ExpectNoNav() {
+    host_.RunTasks();
+    for (const auto& post : host_.posts) {
+      EXPECT_FALSE(HasStateSlice(post.json, "nav")) << post.shell;
+    }
+    host_.posts.clear();
+  }
+
+  // Mac: KioskBrowserContentViewController.swift:184-215. Two windows may
+  // have the same address; it is not their identity.
+  void KioskSnapshot(int64_t window, int32_t tab_id, uint64_t version = 1) {
+    phi_framework::TabSnapshotView tab;
+    tab.id = phi_framework::TabId{tab_id};
+    tab.active = true;
+    tab.url = "http://127.0.0.1/committed";
+    tab.visible_url = "http://127.0.0.1/same";
+    phi_framework::WindowSnapshotView view;
+    view.window = phi_framework::WindowId{window};
+    view.profile_id = "Default";
+    view.version = version;
+    view.tabs = &tab;
+    view.tab_count = 1;
+    view.nav.url = tab.visible_url;
+    view.nav.can_go_back = true;
+    view.nav.can_go_forward = true;
+    view.nav.loading = true;
+    controller_.OnWindowChanged(view, phi_framework::WindowChangeReason::kTabs);
+  }
+
+  ShellId InputKiosk(int64_t browser) {
+    const auto shell = ShowKiosk(browser);
+    KioskSnapshot(browser, static_cast<int32_t>(browser + 300));
+    controller_.OnOverlayReady(shell);
+    controller_.OnShellPageMessage(
+        shell,
+        R"({"v":1,"type":"content_rect","x":0,"y":38,"width":560,"height":612})");
+    return shell;
+  }
+
+  std::string LastOverlay(ShellId shell, std::string_view expected) {
+    const auto prefix = "post:" + std::to_string(shell) + ":";
+    for (const auto& post : std::views::reverse(host_.overlay_log)) {
+      if (post.starts_with(prefix) &&
+          OverlayHas(post.substr(prefix.size()), expected)) {
+        return post.substr(prefix.size());
+      }
+    }
+    return {};
+  }
+
+  uint32_t Address(ShellId shell) {
+    controller_.OnShellPageMessage(
+        shell,
+        R"({"v":1,"type":"address_panel","text":"http://127.0.0.1/same",)"
+        R"("x":0,"y":0,"width":0})");
+    return OverlayId(LastOverlay(shell, R"({"kind":"input"})"));
+  }
+
+  void OverlaySend(ShellId shell, uint32_t id, const std::string& fields) {
+    controller_.OnOverlayMessage(
+        shell,
+        (R"({"v":1,"id":)" + std::to_string(id) + "," + fields + "}").c_str());
+  }
+
+  void SubmitAt(ShellId shell, uint32_t id, const std::string& fields) {
+    OverlaySend(shell, id, R"("type":"button","button":"submit",)" + fields);
+    host_.RunTasks();
+  }
+
+  // Record the recipient as well as the shared host's focus sequence.
+  struct FocusHost : FakeShellHost {
+    void FocusPresentedInstance(ShellId shell) override {
+      focused.push_back(shell);
+      FakeShellHost::FocusPresentedInstance(shell);
+    }
+    std::vector<ShellId> focused;
+  };
+  FocusHost host_;
   FakeSpaceSource source_;
   FakeInstanceHost instances_;
   FakeCommandHost commands_;
+  FakeTabBackend backend_;
   LinuxShellController controller_;
   FrameworkDriver framework_{&controller_, &host_};
   ShellId first_ = 0;
@@ -383,6 +486,990 @@ TEST_F(SessionRestoreTest, KioskWaitsForItsFirstTabAndSurvivesACancel) {
   EXPECT_EQ(host_.dead_id_calls, 0);
   EXPECT_EQ(host_.quit_requests, 0);
   EXPECT_EQ(host_.close_requests.size(), 2u);
+}
+
+// Mac: KioskBrowserContentViewController.swift:184-215. The toolbar
+// follows the current tab. Linux shell rules 9 and 70: showing the first
+// tab and delivering its state to the shell page can happen in either order.
+TEST_F(SessionRestoreTest, KioskReadyReplaysTheLatestNavigation) {
+  RestoreTwoWindows();
+  host_.posts.clear();
+  host_.shows.clear();
+  host_.page_ready = false;
+  const ShellId kiosk = framework_.Create(
+      {.window = 400, .kind = phi_framework::WindowKind::kKiosk});
+  ASSERT_NE(kiosk, 0);
+
+  phi_framework::TabSnapshotView tab;
+  tab.id = phi_framework::TabId{701};
+  tab.index = 0;
+  tab.active = true;
+  tab.url = "http://127.0.0.1/first";
+  tab.visible_url = tab.url;
+  phi_framework::WindowSnapshotView view;
+  view.window = phi_framework::WindowId{400};
+  view.version = 1;
+  view.profile_id = "Default";
+  view.tabs = &tab;
+  view.tab_count = 1;
+  view.nav.url = tab.visible_url;
+  controller_.OnWindowChanged(view, phi_framework::WindowChangeReason::kTabs);
+  ExpectNoNav();
+  EXPECT_EQ(host_.shows, std::vector<ShellId>{kiosk});
+
+  std::string visible = "http://127.0.0.1/pending";
+  std::string committed = "http://127.0.0.1/second";
+  tab.visible_url = visible.c_str();
+  tab.url = committed.c_str();
+  tab.loading = true;
+  view.version = 2;
+  view.nav.url = tab.visible_url;
+  view.nav.can_go_back = true;
+  view.nav.loading = true;
+  controller_.OnWindowChanged(view,
+                              phi_framework::WindowChangeReason::kNavigation);
+
+  // Snapshot views are borrowed for the call. Change the bytes in place
+  // while both buffers and the views remain alive through ready.
+  visible.back() = 'x';
+  committed.back() = 'y';
+  view.nav.can_go_back = false;
+  ExpectNoNav();
+
+  host_.page_ready = true;
+  controller_.OnShellPageReady(kiosk);
+  ExpectNavOnlyAt(kiosk, R"({"url":"http://127.0.0.1/pending",
+                             "copy_url":"http://127.0.0.1/second",
+                             "can_go_back":true,"loading":true})");
+  EXPECT_EQ(host_.shows, std::vector<ShellId>{kiosk});
+}
+
+// Mac: KioskBrowserContentViewController.swift:184-215. Two windows can
+// show the same pending address with different committed pages and history.
+TEST_F(SessionRestoreTest, KioskReadyFirstKeepsSameUrlWindowsSeparate) {
+  RestoreTwoWindows();
+  controller_.OnShellPageReady(first_);
+  controller_.OnShellPageReady(second_);
+  host_.RunTasks();
+  host_.posts.clear();
+  host_.shows.clear();
+  const ShellId left = framework_.Create(
+      {.window = 400, .kind = phi_framework::WindowKind::kKiosk});
+  const ShellId right = framework_.Create(
+      {.window = 401, .kind = phi_framework::WindowKind::kKiosk});
+  ASSERT_NE(left, 0);
+  ASSERT_NE(right, 0);
+  ASSERT_NE(left, right);
+  ASSERT_NE(left, first_);
+  ASSERT_NE(left, second_);
+  ASSERT_NE(right, first_);
+  ASSERT_NE(right, second_);
+  controller_.OnShellPageReady(left);
+  controller_.OnShellPageReady(right);
+  host_.RunTasks();
+  EXPECT_TRUE(host_.shows.empty());
+  host_.posts.clear();
+
+  phi_framework::TabSnapshotView tab;
+  tab.id = phi_framework::TabId{702};
+  tab.index = 0;
+  tab.active = true;
+  tab.loading = true;
+  tab.visible_url = "http://127.0.0.1/same";
+  tab.url = "http://127.0.0.1/left";
+  phi_framework::WindowSnapshotView view;
+  view.window = phi_framework::WindowId{400};
+  view.version = 1;
+  view.profile_id = "Default";
+  view.tabs = &tab;
+  view.tab_count = 1;
+  view.nav.url = tab.visible_url;
+  view.nav.loading = true;
+  view.nav.can_go_back = true;
+  constexpr std::string_view kLeft = R"({"url":"http://127.0.0.1/same",
+                                        "copy_url":"http://127.0.0.1/left",
+                                        "can_go_back":true})";
+  controller_.OnWindowChanged(view, phi_framework::WindowChangeReason::kTabs);
+  ExpectNavOnlyAt(left, kLeft);
+  EXPECT_EQ(host_.shows, std::vector<ShellId>{left});
+
+  auto other_tab = tab;
+  other_tab.id = phi_framework::TabId{703};
+  other_tab.url = "http://127.0.0.1/right";
+  auto other = view;
+  other.window = phi_framework::WindowId{401};
+  other.tabs = &other_tab;
+  other.nav.can_go_back = false;
+  constexpr std::string_view kRight = R"({"url":"http://127.0.0.1/same",
+                                         "copy_url":"http://127.0.0.1/right",
+                                         "can_go_back":false})";
+  controller_.OnWindowChanged(other, phi_framework::WindowChangeReason::kTabs);
+  ExpectNavOnlyAt(right, kRight);
+  EXPECT_EQ(host_.shows, (std::vector<ShellId>{left, right}));
+
+  // A reload of the first shell page must not replay the last window's nav.
+  controller_.OnShellPageReady(left);
+  ExpectNavOnlyAt(left, kLeft);
+
+  host_.KillWindow(400);
+  controller_.OnBrowserWindowClosing(400);
+  view.version = 2;
+  tab.url = "http://127.0.0.1/late";
+  controller_.OnWindowChanged(view, phi_framework::WindowChangeReason::kBulk);
+  controller_.OnShellPageReady(left);
+  ExpectNoNav();
+  host_.Destroy(left);
+  controller_.OnShellClosed(left);
+  view.version = 3;
+  controller_.OnWindowChanged(view, phi_framework::WindowChangeReason::kBulk);
+  controller_.OnShellPageReady(left);
+  ExpectNoNav();
+  EXPECT_EQ(host_.dead_id_calls, 0);
+
+  controller_.OnShellPageReady(right);
+  ExpectNavOnlyAt(right, kRight);
+  EXPECT_EQ(host_.shows, (std::vector<ShellId>{left, right}));
+}
+
+// Choice: the page measures the client area. Only web content
+// fullscreen, not a fullscreen window, takes the toolbar's space.
+TEST_F(SessionRestoreTest, KioskContentAreaFollowsTheShell) {
+  RestoreTwoWindows();
+  const auto left = ShowKiosk(400);
+  const auto right = ShowKiosk(401);
+  host_.posts.clear();
+  host_.rects.clear();
+  constexpr char kArea[] =
+      R"({"v":1,"type":"content_rect","x":0,"y":38,"width":560,"height":612})";
+  controller_.OnShellPageMessage(left, kArea);
+  controller_.OnShellPageMessage(
+      right,
+      R"({"v":1,"type":"content_rect","x":0,"y":1,"width":0,"height":2})");
+  ASSERT_EQ(host_.rects.size(), 1u);
+  const auto rect = host_.rects.front();
+  EXPECT_EQ(rect.shell, left);
+  EXPECT_EQ(rect.x, 0);
+  EXPECT_EQ(rect.y, 38);
+  EXPECT_EQ(rect.width, 560);
+  EXPECT_EQ(rect.height, 612);
+
+  EXPECT_EQ(controller_.overlay().ContentArea(left),
+            (OverlayRect{0, 38, 560, 612}));
+  controller_.OnShellCloseRequested(left);
+  controller_.OnShellPageMessage(left, kArea);
+  EXPECT_EQ(host_.rects.size(), 1u);
+}
+
+TEST_F(SessionRestoreTest, KioskContentFullscreenFollowsTheShell) {
+  RestoreTwoWindows();
+  ShowKiosk(400);
+  const auto right = ShowKiosk(401);
+  host_.posts.clear();
+  const auto expect_fullscreen = [&](bool active) {
+    bool found = false;
+    for (const auto& post : host_.posts) {
+      EXPECT_EQ(post.shell, right);
+      EXPECT_FALSE(HasStateSlice(post.json, "sidebar"));
+      const auto slice = SliceOf(post.json, "content_fullscreen");
+      if (!slice.empty()) {
+        found = true;
+        EXPECT_TRUE(HasMembers(
+            slice, active ? R"({"active":true})" : R"({"active":false})"));
+      }
+    }
+    EXPECT_TRUE(found);
+    host_.posts.clear();
+  };
+  controller_.OnShellFrame(right, phi_framework::kShellFrameContentFullscreen,
+                           "");
+  expect_fullscreen(true);
+  controller_.OnShellPageReady(right);
+  expect_fullscreen(true);
+  controller_.OnShellFrame(right, phi_framework::kShellFrameFullscreen, "");
+  expect_fullscreen(false);
+}
+
+// Choice: a host callback can replace the geometry or destroy the window.
+TEST_F(SessionRestoreTest, KioskContentAreaRechecksAfterHostCallback) {
+  RestoreTwoWindows();
+  const auto shell = ShowKiosk(400);
+  constexpr char kArea[] =
+      R"({"v":1,"type":"content_rect","x":0,"y":38,"width":560,"height":612})";
+  bool moved = false;
+  host_.on_rect = [&](ShellId target) {
+    EXPECT_EQ(shell, target);
+    if (!moved) {
+      moved = true;
+      controller_.OnShellPageMessage(
+          shell, R"({"v":1,"type":"content_rect","x":0,"y":0,"width":600,)"
+                 R"("height":650})");
+    }
+  };
+  controller_.OnShellPageMessage(shell, kArea);
+  EXPECT_TRUE(moved);
+  EXPECT_EQ(controller_.overlay().ContentArea(shell),
+            (OverlayRect{0, 0, 600, 650}));
+  host_.on_rect = [&](ShellId target) {
+    host_.Destroy(target);
+    controller_.OnShellClosed(target);
+  };
+  controller_.OnShellPageMessage(shell, kArea);
+  EXPECT_EQ(controller_.overlay().ContentArea(shell), OverlayRect{});
+  EXPECT_EQ(host_.dead_id_calls, 0);
+}
+
+// Mac: KioskBrowserWindowController.swift:326-346. No ordinary-window
+// fallback, even before presentation or when a different window is active.
+TEST_F(SessionRestoreTest, KioskNavigationOnlyForItsOwnBrowser) {
+  controller_.SetTabBackend(&backend_);
+  RestoreTwoWindows();
+  const auto left = framework_.Create(
+      {.window = 400, .kind = phi_framework::WindowKind::kKiosk});
+  const auto right = ShowKiosk(401);
+  KioskSnapshot(401, 702);
+  backend_.calls.clear();
+  auto send = [&](ShellId shell, const char* json) {
+    controller_.OnShellPageMessage(shell, json);
+    host_.RunTasks();
+  };
+  constexpr char kBack[] = R"({"v":1,"type":"nav_back"})";
+  send(left, kBack);
+  EXPECT_TRUE(backend_.calls.empty());
+  KioskSnapshot(400, 701);
+  controller_.OnShellActivated(first_);
+  send(left, kBack);
+  send(right, R"({"v":1,"type":"nav_forward"})");
+  send(left, R"({"v":1,"type":"nav_reload"})");
+  send(right, R"({"v":1,"type":"nav_stop"})");
+  send(right, R"({"v":1,"type":"navigate","text":"about:blank"})");
+  send(right, R"({"v":1,"type":"tab_close","tab":702})");
+  EXPECT_EQ(backend_.calls,
+            (std::vector<std::string>{"back 400", "forward 401", "reload 400",
+                                      "stop 401"}));
+  backend_.calls.clear();
+  controller_.OnShellCloseRequested(left);
+  send(left, kBack);
+  EXPECT_TRUE(backend_.calls.empty());
+  controller_.OnShellCloseCancelled(left);
+  send(left, kBack);
+  EXPECT_EQ(backend_.calls, std::vector<std::string>{"back 400"});
+}
+
+// Choice: a stale button cannot act without history or an active page.
+TEST_F(SessionRestoreTest, KioskNavigationRequiresTheActivePageAndHistory) {
+  controller_.SetTabBackend(&backend_);
+  RestoreTwoWindows();
+  const auto shell = ShowKiosk(400);
+  KioskSnapshot(400, 701);
+  phi_framework::TabSnapshotView tab;
+  tab.id = phi_framework::TabId{701};
+  tab.active = true;
+  phi_framework::WindowSnapshotView view;
+  view.window = phi_framework::WindowId{400};
+  view.tabs = &tab;
+  view.tab_count = 1;
+  view.version = 2;
+  controller_.OnWindowChanged(view, phi_framework::WindowChangeReason::kTabs);
+  backend_.calls.clear();
+  controller_.OnShellPageMessage(shell, R"({"v":1,"type":"nav_back"})");
+  controller_.OnShellPageMessage(shell, R"({"v":1,"type":"nav_forward"})");
+  controller_.OnShellPageMessage(shell, R"({"v":1,"type":"nav_stop"})");
+  controller_.OnShellPageMessage(shell, R"({"v":1,"type":"nav_reload"})");
+  host_.RunTasks();
+  EXPECT_EQ(backend_.calls, std::vector<std::string>{"reload 400"});
+
+  backend_.calls.clear();
+  view.version = 3;
+  view.tab_count = 0;
+  controller_.OnWindowChanged(view, phi_framework::WindowChangeReason::kTabs);
+  controller_.OnShellPageMessage(shell, R"({"v":1,"type":"nav_reload"})");
+  host_.RunTasks();
+  EXPECT_TRUE(backend_.calls.empty());
+}
+
+// Mac: KioskBrowserWindowController.swift:326-364. The presented Browser
+// and shell must agree; a shortcut is dispatched after the callback.
+TEST_F(SessionRestoreTest, KioskKeysUseTheMappedCommandOfTheSourceWindow) {
+  host_.chromium_accelerators =
+      R"([{"command":33002,"vk":82,"ctrl":true,"shift":false,"alt":false,)"
+      R"("reserved":false}])";
+  controller_.SetTabBackend(&backend_);
+  RestoreTwoWindows();
+  const auto left = ShowKiosk(400);
+  const auto right = ShowKiosk(401);
+  KioskSnapshot(400, 701);
+  KioskSnapshot(401, 702);
+  backend_.calls.clear();
+  commands_.calls.clear();
+  bool handled = false;
+  controller_.OnShellKey(left, 401, kVkLeft, phi_framework::kShellKeyAlt,
+                         &handled);
+  EXPECT_FALSE(handled);
+  controller_.OnShellKey(left, 400, kVkLeft, phi_framework::kShellKeyAlt,
+                         &handled);
+  EXPECT_TRUE(handled);
+  handled = false;
+  controller_.OnPageKey(401, kVkRight, false, false, true, &handled);
+  EXPECT_TRUE(handled);
+  EXPECT_TRUE(backend_.calls.empty());
+  host_.RunTasks();
+  EXPECT_EQ(backend_.calls,
+            (std::vector<std::string>{"back 400", "forward 401"}));
+  backend_.calls.clear();
+
+  const auto custom = [](int vk) {
+    return ShortcutOverride{ShortcutOverride::Kind::kCustom,
+                            {vk, phi_framework::kShellKeyCtrl}};
+  };
+  controller_.SetShortcutOverrides({{kCommandIdReload, custom('E')},
+                                    {kCommandIdForceReload, custom('I')},
+                                    {kCommandIdStop, custom('Y')},
+                                    {kCommandIdCopyUrl, custom('B')}});
+  Key(400, 'R');
+  EXPECT_TRUE(backend_.calls.empty());
+  Key(400, 'E');
+  Key(401, 'Y');
+  EXPECT_EQ(backend_.calls,
+            (std::vector<std::string>{"reload 400", "stop 401"}));
+  Key(401, 'I');
+  EXPECT_EQ(commands_.calls, std::vector<std::string>{"reload 401 bypass"});
+  host_.posts.clear();
+  Key(401, 'B');
+  ASSERT_EQ(host_.posts.size(), 1u);
+  EXPECT_EQ(host_.posts[0].shell, right);
+  EXPECT_TRUE(HasMembers(host_.posts[0].json,
+                         R"({"type":"copy_url",)"
+                         R"("text":"http://127.0.0.1/committed"})"));
+}
+
+// Mac: KioskBrowserWindowController.swift:326-364. Both close commands
+// ask their respective shell and allow the page to veto the close.
+TEST_F(SessionRestoreTest, KioskCloseKeysWaitForThisWindowsDecision) {
+  RestoreTwoWindows();
+  const auto left = ShowKiosk(400);
+  const auto right = ShowKiosk(401);
+  KioskSnapshot(400, 701);
+  KioskSnapshot(401, 702);
+  bool handled = false;
+  controller_.OnPageKey(400, 'W', true, false, false, &handled);
+  EXPECT_TRUE(handled);
+  EXPECT_TRUE(host_.close_requests.empty());
+  host_.RunTasks();
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{left});
+  controller_.OnShellCloseRequested(left);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{left});
+  host_.posts.clear();
+  controller_.OnShellPageReady(left);
+  ExpectNoNav();
+  controller_.OnShellCloseCancelled(left);
+  ExpectNavOnlyAt(left, R"({"url":"http://127.0.0.1/same"})");
+  handled = false;
+  controller_.OnShellKey(
+      right, 401, 'W',
+      phi_framework::kShellKeyCtrl | phi_framework::kShellKeyShift, &handled);
+  EXPECT_TRUE(handled);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{left});
+  host_.RunTasks();
+  EXPECT_EQ(host_.close_requests, (std::vector<ShellId>{left, right}));
+  EXPECT_TRUE(host_.closes.empty());
+  EXPECT_TRUE(commands_.calls.empty());
+}
+
+// Choice: the deferred key belongs to the original activation and tab,
+// even if a replacement has the very same address.
+TEST_F(SessionRestoreTest, KioskKeysExpireOnReplacementBlurAndClose) {
+  controller_.SetTabBackend(&backend_);
+  RestoreTwoWindows();
+  const auto shell = ShowKiosk(400);
+  KioskSnapshot(400, 701);
+  backend_.calls.clear();
+  auto back = [&] {
+    bool handled = false;
+    controller_.OnPageKey(400, kVkLeft, false, false, true, &handled);
+    EXPECT_TRUE(handled);
+  };
+  back();
+  KioskSnapshot(400, 703, 2);
+  back();
+  controller_.OnShellDeactivated(shell);
+  controller_.OnShellActivated(shell);
+  back();
+  controller_.OnShellCloseRequested(shell);
+  controller_.OnShellCloseCancelled(shell);
+  host_.RunTasks();
+  EXPECT_TRUE(backend_.calls.empty());
+
+  back();
+  host_.KillWindow(400);
+  controller_.OnBrowserWindowClosing(400);
+  controller_.OnShellCloseCancelled(shell);
+  host_.Destroy(shell);
+  controller_.OnShellClosed(shell);
+  host_.RunTasks();
+  EXPECT_TRUE(backend_.calls.empty());
+  EXPECT_EQ(host_.dead_id_calls, 0);
+}
+
+// Choice: a refused close must restore the current page, including a
+// navigation which completed while the decision was pending.
+TEST_F(SessionRestoreTest, KioskStayReplaysChangesDuringClose) {
+  controller_.SetTabBackend(&backend_);
+  RestoreTwoWindows();
+  const auto shell = ShowKiosk(400);
+  KioskSnapshot(400, 701);
+  host_.posts.clear();
+  backend_.calls.clear();
+  controller_.OnShellCloseRequested(shell);
+  phi_framework::TabSnapshotView tab;
+  tab.id = phi_framework::TabId{701};
+  tab.active = true;
+  tab.url = "http://127.0.0.1/done";
+  phi_framework::WindowSnapshotView view;
+  view.window = phi_framework::WindowId{400};
+  view.version = 2;
+  view.tabs = &tab;
+  view.tab_count = 1;
+  view.nav.url = tab.url;
+  controller_.OnWindowChanged(view,
+                              phi_framework::WindowChangeReason::kNavigation);
+  controller_.OnShellPageReady(shell);
+  ExpectNoNav();
+  controller_.OnShellCloseCancelled(shell);
+  ExpectNavOnlyAt(shell, R"({"url":"http://127.0.0.1/done",
+                             "can_go_back":false,"loading":false})");
+  controller_.OnShellPageMessage(shell, R"({"v":1,"type":"nav_back"})");
+  controller_.OnShellPageMessage(shell, R"({"v":1,"type":"nav_stop"})");
+  EXPECT_TRUE(backend_.calls.empty());
+}
+
+// Choice: the shell can disappear inside either callback. No second
+// message to a dead recipient, and no fallback to a regular window.
+TEST_F(SessionRestoreTest, KioskReadyRechecksAfterShowingOrPosting) {
+  RestoreTwoWindows();
+  const auto left = framework_.Create(
+      {.window = 400, .kind = phi_framework::WindowKind::kKiosk});
+  const auto right = ShowKiosk(401);
+  KioskSnapshot(401, 702);
+  host_.posts.clear();
+  host_.on_show = [&](ShellId shell) {
+    EXPECT_EQ(shell, left);
+    host_.Destroy(shell);
+    controller_.OnShellClosed(shell);
+  };
+  KioskSnapshot(400, 701);
+  ExpectNoNav();
+  host_.on_post = [&](ShellId shell) {
+    EXPECT_EQ(shell, right);
+    host_.Destroy(shell);
+    controller_.OnShellClosed(shell);
+  };
+  controller_.OnShellPageReady(right);
+  EXPECT_EQ(host_.dead_id_calls, 0);
+  host_.on_post = nullptr;
+  host_.on_show = nullptr;
+}
+
+// Choice: unsupported commands stay outside this handler. Ordinary
+// browsers still use the existing command host, even with a Kiosk up.
+TEST_F(SessionRestoreTest, KioskKeysKeepOrdinaryWindowsSeparate) {
+  controller_.SetTabBackend(&backend_);
+  RestoreTwoWindows();
+  const auto shell = ShowKiosk(400);
+  KioskSnapshot(400, 701);
+  commands_.calls.clear();
+  backend_.calls.clear();
+  bool handled = false;
+  controller_.OnPageKey(400, 'L', true, false, false, &handled);
+  EXPECT_FALSE(handled);
+  controller_.OnShellKey(shell, 400, 'T', phi_framework::kShellKeyCtrl,
+                         &handled);
+  EXPECT_FALSE(handled);
+  controller_.OnPageKey(400, 'R', true, false, false, &handled);
+  EXPECT_TRUE(handled);
+  controller_.OnShellPageReady(shell);
+  host_.RunTasks();
+  EXPECT_TRUE(backend_.calls.empty());
+  EXPECT_TRUE(commands_.calls.empty());
+  Key(100, 'R');
+  EXPECT_EQ(commands_.calls, std::vector<std::string>{"reload 100"});
+  EXPECT_TRUE(backend_.calls.empty());
+}
+
+// Choice: conflicting active rows cannot identify a navigation target.
+TEST_F(SessionRestoreTest, KioskNavigationRejectsAmbiguousActiveTabs) {
+  controller_.SetTabBackend(&backend_);
+  RestoreTwoWindows();
+  const auto shell = ShowKiosk(400);
+  KioskSnapshot(400, 701);
+  std::vector<phi_framework::TabSnapshotView> tabs(2);
+  tabs[0].id = phi_framework::TabId{701};
+  tabs[1].id = phi_framework::TabId{702};
+  tabs[0].active = true;
+  tabs[1].active = true;
+  phi_framework::WindowSnapshotView view;
+  view.window = phi_framework::WindowId{400};
+  view.version = 2;
+  view.tabs = tabs.data();
+  view.tab_count = tabs.size();
+  view.nav.can_go_back = true;
+  backend_.calls.clear();
+  controller_.OnWindowChanged(view, phi_framework::WindowChangeReason::kTabs);
+  controller_.OnShellPageMessage(shell, R"({"v":1,"type":"nav_back"})");
+  host_.RunTasks();
+  EXPECT_TRUE(backend_.calls.empty());
+}
+
+// Choice: even a first tab received during close must wait for Stay.
+TEST_F(SessionRestoreTest, KioskStayPresentsAPendingFirstTabOnce) {
+  RestoreTwoWindows();
+  const auto shell = framework_.Create(
+      {.window = 400, .kind = phi_framework::WindowKind::kKiosk});
+  host_.shows.clear();
+  host_.posts.clear();
+  controller_.OnShellCloseRequested(shell);
+  KioskSnapshot(400, 701);
+  ExpectNoNav();
+  EXPECT_TRUE(host_.shows.empty());
+  controller_.OnShellCloseCancelled(shell);
+  controller_.OnShellCloseCancelled(shell);
+  EXPECT_EQ(host_.shows, std::vector<ShellId>{shell});
+  ExpectNavOnlyAt(shell, R"({"url":"http://127.0.0.1/same"})");
+  controller_.OnShellCloseRequested(shell);
+  bool handled = false;
+  controller_.OnHostedWindowShow(400, true, &handled);
+  EXPECT_TRUE(handled);
+  EXPECT_EQ(host_.shows, std::vector<ShellId>{shell});
+}
+
+// Mac: KioskBrowserWindowController.swift:344-356,1171-1185.
+// On Linux even an empty starting value targets the current tab.
+TEST_F(SessionRestoreTest, KioskInputTargetsTheSourcePage) {
+  controller_.SetTabBackend(&backend_);
+  RestoreTwoWindows();
+  auto first = InputKiosk(400);
+  auto other = InputKiosk(401);
+  backend_.calls.clear();
+  auto id = Address(first);
+  ASSERT_NE(id, 0u);
+  EXPECT_TRUE(OverlayHas(
+      LastOverlay(first, R"({"kind":"input"})"),
+      R"({"text":"http://127.0.0.1/same","x":16,"y":202,"width":528})"));
+  SubmitAt(other, id, R"("text":"wrong")");
+  EXPECT_TRUE(backend_.calls.empty());
+  SubmitAt(first, id, R"("text":"phi://version")");
+  EXPECT_EQ(backend_.calls,
+            std::vector<std::string>{"navigate 400 chrome://version"});
+  backend_.calls.clear();
+  Key(401, 'L');
+  auto page = LastOverlay(other, R"({"kind":"input"})");
+  ASSERT_TRUE(OverlayHas(page, R"({"text":"http://127.0.0.1/same"})"));
+  Key(401, 'L');
+  EXPECT_FALSE(controller_.overlay().InputPanelOpen(other));
+  Key(401, 'T');
+  auto blank = LastOverlay(other, R"({"kind":"input"})");
+  ASSERT_TRUE(OverlayHas(blank, R"({"text":""})"));
+  SubmitAt(other, OverlayId(page), R"("text":"old")");
+  SubmitAt(other, OverlayId(blank), R"("text":"new search")");
+  EXPECT_EQ(backend_.calls,
+            std::vector<std::string>{"navigate 401 new search"});
+}
+
+// Choice: only a delivered and still mapped Chromium search chord.
+TEST_F(SessionRestoreTest, KioskInputRemappedAndSearchCommands) {
+  host_.chromium_accelerators =
+      R"([{"command":39002,"vk":69,"ctrl":true,"shift":false,"alt":false,)"
+      R"("reserved":false}])";
+  controller_.SetTabBackend(&backend_);
+  RestoreTwoWindows();
+  const auto shell = InputKiosk(400);
+  controller_.SetShortcutOverrides({{kCommandIdFocusAddressBar,
+                                     {ShortcutOverride::Kind::kCustom,
+                                      {'U', phi_framework::kShellKeyCtrl}}}});
+  Key(400, 'E');
+  EXPECT_TRUE(
+      OverlayHas(LastOverlay(shell, R"({"kind":"input"})"), R"({"text":""})"));
+  controller_.OnOverlayOutsidePress(shell, 0, 0);
+  Key(400, 'U');
+  EXPECT_TRUE(OverlayHas(LastOverlay(shell, R"({"kind":"input"})"),
+                         R"({"text":"http://127.0.0.1/same"})"));
+}
+
+// Linux uses one current-page navigation, even when resolving an engine
+// calls the controller back. Empty or unavailable engines do nothing.
+TEST_F(SessionRestoreTest, KioskInputEngineRechecksAfterLookup) {
+  controller_.SetTabBackend(&backend_);
+  RestoreTwoWindows();
+  const auto shell = InputKiosk(400);
+  backend_.keyword_urls["e|term"] = "https://engine.test/find?q=term";
+  backend_.calls.clear();
+  constexpr char kTerm[] = R"("text":" term ","keyword":"e")";
+  SubmitAt(shell, Address(shell), R"("text":" ","keyword":"e")");
+  SubmitAt(shell, Address(shell), R"("text":"word","keyword":"absent")");
+  SubmitAt(shell, Address(shell), kTerm);
+  EXPECT_EQ(backend_.calls,
+            (std::vector<std::string>{
+                "keyword_url 400 absent 'word'", "keyword_url 400 e 'term'",
+                "navigate 400 https://engine.test/find?q=term"}));
+  backend_.calls.clear();
+  backend_.on_call = [&](const std::string& call) {
+    if (call.starts_with("keyword_url")) {
+      KioskSnapshot(400, 706, 2);
+    }
+  };
+  SubmitAt(shell, Address(shell), kTerm);
+  EXPECT_EQ(backend_.calls,
+            std::vector<std::string>{"keyword_url 400 e 'term'"});
+  backend_.on_call = nullptr;
+}
+
+// Choice: losing the source ends the panel, including a close later vetoed.
+TEST_F(SessionRestoreTest, KioskInputDropsLateSubmits) {
+  controller_.SetTabBackend(&backend_);
+  RestoreTwoWindows();
+  const auto shell = InputKiosk(400);
+  backend_.calls.clear();
+  auto id = Address(shell);
+  ASSERT_NE(id, 0u);
+  controller_.OnShellDeactivated(shell);
+  SubmitAt(shell, id, R"("text":"stale")");
+  controller_.OnShellActivated(shell);
+  id = Address(shell);
+  controller_.OnShellCloseRequested(shell);
+  controller_.OnShellCloseCancelled(shell);
+  SubmitAt(shell, id, R"("text":"stale")");
+  id = Address(shell);
+  KioskSnapshot(400, 708, 2);
+  SubmitAt(shell, id, R"("text":"stale")");
+  EXPECT_TRUE(backend_.calls.empty());
+  EXPECT_FALSE(controller_.overlay().ModalOpen(shell));
+}
+
+// The same text and original line can be published twice.
+TEST_F(SessionRestoreTest, KioskInputBatchesAreLocalToThePanel) {
+  controller_.SetTabBackend(&backend_);
+  RestoreTwoWindows();
+  const auto shell = InputKiosk(400);
+  auto id = Address(shell);
+  ASSERT_NE(id, 0u);
+  constexpr char kQuery[] =
+      R"("type":"omnibox_query","text":"same","prevent_inline":false)";
+  constexpr char kFirst[] =
+      R"({"input":"same","matches":[{"line":7,"url":"https://first.test/",)"
+      R"("hasTabMatch":true,"deletable":true},{"line":9,"type":"search-other-engine",)"
+      R"("engine":"First","keyword":"e","url":""}]})";
+  constexpr char kNext[] =
+      R"({"input":"same","matches":[{"line":7,"url":"https://other.test/"},)"
+      R"({"line":9,"type":"search-other-engine","engine":"Next","keyword":"n","url":""}]})";
+  const auto results = [&] {
+    return LastOverlay(shell, R"({"type":"omnibox_results"})");
+  };
+  backend_.calls.clear();
+  backend_.on_call = [&](const std::string& call) {
+    if (call.starts_with("omnibox_start")) {
+      controller_.OnOmniboxResults(400, kFirst);
+    }
+  };
+  OverlaySend(shell, id, kQuery);
+  EXPECT_EQ(backend_.calls,
+            std::vector<std::string>{"omnibox_start 400 'same' 0"});
+  backend_.on_call = nullptr;
+  ASSERT_FALSE(results().empty());
+  const auto first = OverlayMessage(results()).FindInt("batch");
+  if (!first.has_value()) {
+    FAIL() << "Missing batch for the first result set";
+  }
+  EXPECT_NE(results().find("first.test"), std::string::npos);
+  EXPECT_NE(results().find("First"), std::string::npos);
+  controller_.OnOmniboxResults(401, kNext);
+  EXPECT_EQ(OverlayMessage(results()).FindInt("batch"), first);
+  controller_.OnOmniboxResults(400, kNext);
+  EXPECT_NE(OverlayMessage(results()).FindInt("batch"), first);
+  backend_.calls.clear();
+  OverlaySend(
+      shell, id,
+      R"("type":"omnibox_delete","line":7,"batch":)" + std::to_string(*first));
+  SubmitAt(shell, id,
+           R"("text":"same","line":7,"switch_tab":true,"batch":)" +
+               std::to_string(*first));
+  EXPECT_TRUE(backend_.calls.empty());
+  EXPECT_TRUE(controller_.overlay().InputPanelOpen(shell));
+  controller_.OnOverlayOutsidePress(shell, 0, 0);
+  controller_.OnOmniboxResults(400, kFirst);
+  EXPECT_NE(OverlayMessage(results()).FindInt("batch"), first);
+
+  id = Address(shell);
+  OverlaySend(shell, id, kQuery);
+  controller_.OnOmniboxResults(400, kNext);
+  const auto latest = OverlayMessage(results()).FindInt("batch");
+  if (!latest.has_value()) {
+    FAIL() << "Missing batch for the reopened result set";
+  }
+  backend_.keyword_urls["n|same"] = "https://new.test/query";
+  backend_.calls.clear();
+  SubmitAt(shell, id,
+           R"("text":"same","keyword":"n","site":true,"batch":)" +
+               std::to_string(*latest));
+  EXPECT_EQ(backend_.calls,
+            (std::vector<std::string>{"keyword_url 400 n 'same'",
+                                      "navigate 400 https://new.test/",
+                                      "omnibox_stop 400"}));
+}
+
+// Choice: replacing the panel inside a framework call cannot let the old
+// stop clear a fresh query. A lost source cannot receive results.
+TEST_F(SessionRestoreTest, KioskInputNestedQueryAndLateAnswer) {
+  controller_.SetTabBackend(&backend_);
+  RestoreTwoWindows();
+  const auto shell = InputKiosk(400);
+  const auto id = Address(shell);
+  constexpr char kQuery[] =
+      R"("type":"omnibox_query","text":"same","prevent_inline":false)";
+  OverlaySend(shell, id, kQuery);
+  backend_.calls.clear();
+  backend_.on_call = [&](const std::string& call) {
+    if (call.starts_with("navigate")) {
+      Address(shell);
+      EXPECT_TRUE(controller_.overlay().InputPanelOpen(shell));
+    }
+  };
+  SubmitAt(shell, id, R"("text":"typed")");
+  backend_.on_call = nullptr;
+  // OverlayManager publishes the new id after the outer callback.
+  const auto replacement = OverlayId(LastOverlay(shell, R"({"kind":"input"})"));
+  ASSERT_NE(replacement, id);
+  OverlaySend(shell, replacement, kQuery);
+  ASSERT_FALSE(backend_.calls.empty());
+  EXPECT_EQ(backend_.calls.back(), "omnibox_start 400 'same' 0");
+  controller_.OnShellDeactivated(shell);
+  EXPECT_EQ(backend_.calls.back(), "omnibox_stop 400");
+  controller_.OnOmniboxResults(400, R"({"input":"same","matches":[]})");
+  EXPECT_TRUE(LastOverlay(shell, R"({"type":"omnibox_results"})").empty());
+}
+
+// Filtering can move a browser line to a different display index. A tab
+// match, even with Ctrl, is a single current-page open. Never retry.
+TEST_F(SessionRestoreTest, KioskInputCurrentLineAndDeletableOnly) {
+  controller_.SetTabBackend(&backend_);
+  RestoreTwoWindows();
+  const auto shell = InputKiosk(400);
+  const auto id = Address(shell);
+  ASSERT_NE(id, 0u);
+  constexpr char kQuery[] =
+      R"("type":"omnibox_query","text":"same","prevent_inline":true)";
+  OverlaySend(shell, id, kQuery);
+  const auto publish = [&](const char* json) {
+    controller_.OnOmniboxResults(400, json);
+    auto post = LastOverlay(shell, R"({"type":"omnibox_results"})");
+    EXPECT_EQ(post.find(R"(hasTabMatch\":true)"), std::string::npos);
+    return OverlayMessage(post).FindInt("batch").value_or(0);
+  };
+  const int old = publish(
+      R"({"input":"same","matches":[{"line":9,"url":"https://a.test/","deletable":true}]})");
+  ASSERT_GT(old, 0);
+  constexpr char kNext[] =
+      R"({"input":"same","matches":[{"line":4,"url":"https://a.test/"},)"
+      R"({"line":9,"url":"https://b.test/","deletable":true,"hasTabMatch":true}]})";
+  const int batch = publish(kNext);
+  ASSERT_GT(batch, old);
+  backend_.calls.clear();
+  const auto remove = [&](int line, int version) {
+    OverlaySend(shell, id,
+                R"("type":"omnibox_delete","line":)" + std::to_string(line) +
+                    R"(,"batch":)" + std::to_string(version));
+  };
+  remove(9, old);
+  remove(4, batch);
+  remove(7, batch);
+  EXPECT_TRUE(backend_.calls.empty());
+  remove(9, batch);
+  remove(9, batch);
+  EXPECT_EQ(backend_.calls, std::vector<std::string>{"omnibox_delete 400 9"});
+  OverlaySend(shell, id, kQuery);
+  const int last = publish(kNext);
+  EXPECT_GT(last, batch);
+  backend_.calls.clear();
+  backend_.actions_succeed = false;
+  SubmitAt(shell, id,
+           R"("text":"same","line":9,"switch_tab":true,"batch":)" +
+               std::to_string(last));
+  EXPECT_EQ(backend_.calls,
+            (std::vector<std::string>{"omnibox_open 400 9 current",
+                                      "omnibox_stop 400"}));
+}
+
+// Choice: a previous panel id, an unknown row and a stopped query cannot
+// turn into typed navigation or mutate another window.
+TEST_F(SessionRestoreTest, KioskInputStoppedAndReopened) {
+  controller_.SetTabBackend(&backend_);
+  RestoreTwoWindows();
+  const auto shell = InputKiosk(400);
+  const auto other = InputKiosk(401);
+  const auto id = Address(shell);
+  const auto peer = Address(other);
+  constexpr char kQuery[] =
+      R"("type":"omnibox_query","text":"same","prevent_inline":false)";
+  constexpr char kJSON[] =
+      R"({"input":"same","matches":[{"line":8,"url":"https://a.test/"}]})";
+  OverlaySend(shell, id, kQuery);
+  OverlaySend(other, peer, kQuery);
+  controller_.OnOmniboxResults(400, kJSON);
+  controller_.OnOmniboxResults(401, kJSON);
+  const auto result = LastOverlay(shell, R"({"type":"omnibox_results"})");
+  const auto version = OverlayMessage(result).FindInt("batch");
+  if (!version.has_value()) {
+    FAIL() << "Missing batch for the active result set";
+  }
+  const auto old =
+      R"("text":"same","line":8,"batch":)" + std::to_string(*version);
+  OverlaySend(shell, id, R"("type":"omnibox_stop")");
+  backend_.calls.clear();
+  SubmitAt(shell, id, old);
+  controller_.OnOverlayOutsidePress(shell, 0, 0);
+  const auto fresh = Address(shell);
+  ASSERT_NE(id, fresh);
+  SubmitAt(shell, id, old);
+  SubmitAt(other, id, old);
+  EXPECT_TRUE(controller_.overlay().InputPanelOpen(shell));
+  EXPECT_TRUE(controller_.overlay().InputPanelOpen(other));
+  EXPECT_TRUE(backend_.calls.empty());
+  OverlaySend(shell, fresh, kQuery);
+  controller_.OnOmniboxResults(400, kJSON);
+  backend_.calls.clear();
+  SubmitAt(shell, fresh, R"("text":"same","line":11,"batch":1)");
+  EXPECT_TRUE(backend_.calls.empty());
+}
+
+// The Browser owns its live matches. Two panels can show the same line
+// while one receives a replacement and the other keeps its first answer.
+TEST_F(SessionRestoreTest, KioskInputSharesBatchesButNotNavigationPolicy) {
+  controller_.SetTabBackend(&backend_);
+  RestoreTwoWindows();
+  ASSERT_EQ(PresentedIn(first_), 200);
+  controller_.OnOverlayReady(first_);
+  const auto shell = InputKiosk(400);
+  const auto regular = Address(first_);
+  const auto current = Address(shell);
+  ASSERT_NE(regular, 0u);
+  ASSERT_NE(current, 0u);
+  EXPECT_TRUE(OverlayHas(LastOverlay(shell, R"({"kind":"input"})"),
+                         R"({"current_tab_only":true})"));
+  EXPECT_FALSE(OverlayMessage(LastOverlay(first_, R"({"kind":"input"})"))
+                   .contains("current_tab_only"));
+  constexpr char kOld[] =
+      R"({"input":"one","matches":[{"line":7,"url":"https://a.test/","deletable":true}]})";
+  constexpr char kNew[] =
+      R"({"input":"one","matches":[{"line":7,"url":"https://b.test/","hasTabMatch":true}]})";
+  const auto batch = [&](ShellId source) {
+    return OverlayMessage(LastOverlay(source, R"({"type":"omnibox_results"})"))
+        .FindInt("batch")
+        .value_or(0);
+  };
+  backend_.on_call = [&](const std::string& call) {
+    if (call.starts_with("omnibox_start 200")) {
+      controller_.OnOmniboxResults(200, kOld);
+    }
+  };
+  OverlaySend(first_, regular,
+              R"("type":"omnibox_query","text":"one","prevent_inline":false)");
+  backend_.on_call = nullptr;
+  const auto old = batch(first_);
+  ASSERT_GT(old, 0);
+  OverlaySend(shell, current,
+              R"("type":"omnibox_query","text":"two","prevent_inline":false)");
+  controller_.OnOmniboxResults(
+      400,
+      R"({"input":"two","matches":[{"line":7,"url":"https://c.test/","hasTabMatch":true}]})");
+  const auto peer = batch(shell);
+  ASSERT_GT(peer, 0);
+  controller_.OnOmniboxResults(200, kNew);
+  const auto latest = batch(first_);
+  ASSERT_GT(latest, old);
+  EXPECT_EQ(batch(shell), peer);
+  backend_.calls.clear();
+  const auto pick = [](int version) {
+    return R"("line":7,"text":"typed","switch_tab":true,"batch":)" +
+           std::to_string(version);
+  };
+  OverlaySend(
+      first_, regular,
+      R"("type":"omnibox_delete","line":7,"batch":)" + std::to_string(old));
+  SubmitAt(first_, regular, pick(old));
+  EXPECT_TRUE(backend_.calls.empty());
+  EXPECT_TRUE(controller_.overlay().InputPanelOpen(first_));
+  SubmitAt(first_, regular, pick(latest));
+  controller_.OnOmniboxResults(200, kOld);
+  EXPECT_EQ(batch(first_), latest);
+  SubmitAt(shell, current, pick(peer));
+  EXPECT_EQ(backend_.calls,
+            (std::vector<std::string>{
+                "omnibox_open 200 7 switch", "omnibox_stop 200",
+                "omnibox_open 400 7 current", "omnibox_stop 400"}));
+}
+
+// Mac: KioskBrowserToolbar.swift:636-641 uses the same extensions button.
+// The page hands the keyboard back before opening the popup (shell rule 31).
+TEST_F(SessionRestoreTest, KioskFocusBeforeExtensionsPopupStaysLocal) {
+  controller_.SetTabBackend(&backend_);
+  RestoreTwoWindows();
+  const auto left = InputKiosk(400);
+  const auto right = InputKiosk(401);
+  constexpr char kFocus[] = R"({"v":1,"type":"focus_content"})";
+  constexpr char kPress[] = R"({"v":1,"type":"extensions_press","left":true})";
+  constexpr char kMenu[] =
+      R"({"v":1,"type":"extensions_menu","x":228,"y":5,"width":24,)"
+      R"("height":24,"view_width":560,"view_height":650})";
+  Page(left, R"({"v":1,"type":"extensions_button","x":228,"y":5,)"
+             R"("width":24,"height":24})");
+  host_.focused.clear();
+  Page(left, kFocus);
+  EXPECT_EQ(host_.focused, std::vector<ShellId>{left});
+  Page(left, kPress);
+  Page(left, kMenu);
+  ASSERT_TRUE(controller_.overlay().ExtensionsOpen(left));
+  host_.focused.clear();
+  Page(left, kFocus);
+  EXPECT_TRUE(host_.focused.empty());
+  Page(right, kFocus);
+  EXPECT_EQ(host_.focused, std::vector<ShellId>{right});
+
+  host_.focused.clear();
+  controller_.OnOverlayOutsidePress(left, 240, 12);
+  host_.RunTasks();
+  ASSERT_FALSE(controller_.overlay().ExtensionsOpen(left));
+  EXPECT_TRUE(host_.focused.empty());
+  Page(left, kFocus);
+  Page(left, kPress);
+  Page(left, kMenu);
+  EXPECT_FALSE(controller_.overlay().ExtensionsOpen(left));
+  EXPECT_EQ(host_.focused, std::vector<ShellId>{left});
+}
+
+// Choice: late toolbar messages cannot take focus from another surface.
+TEST_F(SessionRestoreTest, KioskFocusRequiresALivePageAndVisibleToolbar) {
+  controller_.SetTabBackend(&backend_);
+  RestoreTwoWindows();
+  const auto input = InputKiosk(400);
+  const auto fullscreen = InputKiosk(401);
+  const auto empty = ShowKiosk(402);
+  const auto closing = InputKiosk(403);
+  ASSERT_NE(Address(input), 0u);
+  controller_.OnShellFrame(fullscreen,
+                           phi_framework::kShellFrameContentFullscreen, "");
+  controller_.OnShellCloseRequested(closing);
+  host_.RunTasks();
+  host_.focused.clear();
+  constexpr char kFocus[] = R"({"v":1,"type":"focus_content"})";
+  for (const auto shell : {input, fullscreen, empty, closing}) {
+    Page(shell, kFocus);
+  }
+  EXPECT_TRUE(host_.focused.empty());
+  host_.KillWindow(403);
+  controller_.OnBrowserWindowClosing(403);
+  host_.Destroy(closing);
+  controller_.OnShellClosed(closing);
+  Page(closing, kFocus);
+  EXPECT_TRUE(host_.focused.empty());
+  EXPECT_EQ(host_.dead_id_calls, 0);
 }
 
 // A failed first insertion is followed by Browser closing, even without
