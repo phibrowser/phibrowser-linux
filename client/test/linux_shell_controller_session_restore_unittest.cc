@@ -148,6 +148,28 @@ class SessionRestoreTest : public testing::Test {
     host_.RunTasks();
   }
 
+  ShellId ShowKiosk(int64_t id, const char* profile = "Default") {
+    const auto shell =
+        framework_.Create({.window = id,
+                           .kind = phi_framework::WindowKind::kKiosk,
+                           .profile = profile});
+    EXPECT_NE(shell, 0);
+    phi_framework::WindowSnapshotView view;
+    view.window = phi_framework::WindowId{id};
+    phi_framework::TabSnapshotView tab;
+    tab.active = true;
+    view.tabs = &tab;
+    view.tab_count = 1;
+    controller_.OnWindowChanged(view, phi_framework::WindowChangeReason::kTabs);
+    return shell;
+  }
+
+  int64_t Prepare(int64_t id, std::vector<int64_t>& results) {
+    return controller_.PrepareKioskReplacement(
+        id, {"Work", "", "preferred"},
+        [&results](int64_t window) { results.push_back(window); });
+  }
+
   FakeShellHost host_;
   FakeSpaceSource source_;
   FakeInstanceHost instances_;
@@ -179,6 +201,147 @@ TEST_F(SessionRestoreTest, KioskNeverTakesARestoreSlot) {
   QuitChord(200);
   EXPECT_EQ(source_.record.size(), 2u);
   EXPECT_EQ(BoundSpace(400), "<none>");
+}
+
+TEST_F(SessionRestoreTest, KioskProfileAdmission) {
+  RestoreTwoWindows();
+  controller_.SetProfiles(
+      {{"Default", "Personal", true}, {"Work", "Work", true}});
+  ASSERT_NE(framework_.Create(
+                {.window = 400, .kind = phi_framework::WindowKind::kKiosk}),
+            0);
+  phi_framework::WindowSnapshotView view;
+  view.window = phi_framework::WindowId{400};
+  phi_framework::TabSnapshotView tab;
+  tab.active = true;
+  view.tabs = &tab;
+  view.tab_count = 1;
+  controller_.OnWindowChanged(view, phi_framework::WindowChangeReason::kTabs);
+  EXPECT_GT(controller_.PrepareKioskReplacement(400, {"Work", "", ""},
+                                                [](int64_t) {}),
+            0);
+}
+
+TEST_F(SessionRestoreTest, KioskProfileReverseAndReentry) {
+  RestoreTwoWindows();
+  controller_.SetProfiles({{"Work", "Work", false}});
+  ShowKiosk(400);
+  ShowKiosk(401);
+  std::vector<int64_t> results;
+  const auto a = Prepare(400, results);
+  const auto b = Prepare(401, results);
+  ASSERT_GT(a, 0);
+  ASSERT_GT(b, a);
+  EXPECT_EQ(Prepare(400, results), 0);
+  ASSERT_EQ(host_.kiosk_requests.size(), 2u);
+  EXPECT_EQ(host_.kiosk_requests.front().url, "about:blank");
+  EXPECT_EQ(host_.kiosk_requests.back().source, 401);
+  EXPECT_TRUE(controller_.CanContinueKioskRequest(a));
+  EXPECT_TRUE(controller_.CanContinueKioskRequest(b));
+  ShowKiosk(410, "Work");
+  ShowKiosk(411, "Work");
+  controller_.OnKioskRequestFinished(b, 411);
+  controller_.OnKioskRequestFinished(b, 410);
+  controller_.OnKioskRequestFinished(a, 410);
+  EXPECT_EQ(results, (std::vector<int64_t>{411, 410}));
+  EXPECT_FALSE(controller_.CanContinueKioskRequest(b));
+  EXPECT_TRUE(host_.close_requests.empty());
+}
+
+TEST_F(SessionRestoreTest, KioskProfileStoreChangedBeforeAndAfterCreation) {
+  RestoreTwoWindows();
+  controller_.SetProfiles({{"Work", "Work", true}});
+  ShowKiosk(400);
+  std::vector<int64_t> results;
+  auto a = Prepare(400, results);
+  ASSERT_GT(a, 0);
+  ASSERT_TRUE(controller_.CanContinueKioskRequest(a));
+  controller_.ReplaceStore(&source_);
+  EXPECT_FALSE(controller_.CanContinueKioskRequest(a));
+  controller_.OnKioskRequestFinished(a, 0);
+  auto b = Prepare(400, results);
+  ASSERT_GT(b, a);
+  auto old = ShowKiosk(410, "Work");
+  controller_.ReplaceStore(&source_);
+  EXPECT_FALSE(controller_.CanContinueKioskRequest(b));
+  controller_.OnKioskRequestFinished(b, 410);
+  auto retry = Prepare(400, results);
+  ASSERT_GT(retry, b);
+  ShowKiosk(411, "Work");
+  controller_.OnKioskRequestFinished(b, 411);
+  EXPECT_TRUE(controller_.CanContinueKioskRequest(retry));
+  controller_.OnKioskRequestFinished(retry, 411);
+  EXPECT_EQ(results, (std::vector<int64_t>{0, 0, 411}));
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{old});
+}
+
+TEST_F(SessionRestoreTest, KioskProfileRechecksIdentityAndClose) {
+  RestoreTwoWindows();
+  controller_.SetProfiles({{"Work", "Work", true}});
+  const auto shell = ShowKiosk(400);
+  std::vector<int64_t> results;
+  const auto id = Prepare(400, results);
+  ASSERT_GT(id, 0);
+  controller_.SetProfiles({});
+  EXPECT_FALSE(controller_.CanContinueKioskRequest(id));
+  controller_.OnKioskRequestFinished(id, 0);
+  controller_.SetProfiles({{"Work", "Work", true}});
+  controller_.OnShellFrame(shell, phi_framework::kShellFrameFullscreen, "");
+  EXPECT_EQ(Prepare(400, results), 0);
+  controller_.OnShellFrame(shell, 0, "");
+  const auto retry = Prepare(400, results);
+  ASSERT_GT(retry, id);
+  const auto other = ShowKiosk(410, "Work");
+  controller_.OnBrowserWindowClosing(400);
+  EXPECT_FALSE(controller_.CanContinueKioskRequest(retry));
+  controller_.OnKioskRequestFinished(retry, 410);
+  EXPECT_EQ(results, (std::vector<int64_t>{0, 0}));
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{other});
+}
+
+TEST_F(SessionRestoreTest, KioskProfileNoForeignOrDeadClose) {
+  RestoreTwoWindows();
+  controller_.SetProfiles({{"Work", "Work", true}});
+  ShowKiosk(400);
+  ShowKiosk(401, "Work");
+  std::vector<int64_t> results;
+  host_.next_kiosk_request = 0;
+  EXPECT_EQ(Prepare(400, results), 0);
+  EXPECT_TRUE(results.empty());
+  host_.next_kiosk_request = 3;
+  auto id = Prepare(400, results);
+  ASSERT_GT(id, 0);
+  controller_.OnKioskRequestFinished(id, 401);
+  id = Prepare(400, results);
+  ASSERT_GT(id, 0);
+  ShowKiosk(410, "Work");
+  controller_.OnBrowserWindowClosing(410);
+  controller_.OnKioskRequestFinished(id, 410);
+  EXPECT_EQ(results, (std::vector<int64_t>{0, 0}));
+  EXPECT_TRUE(host_.close_requests.empty());
+}
+
+TEST_F(SessionRestoreTest, KioskProfileNewAccountAndQuit) {
+  RestoreTwoWindows();
+  controller_.SetProfiles({{"Work", "Work", true}});
+  ShowKiosk(400);
+  std::vector<int64_t> results;
+  auto id = Prepare(400, results);
+  ASSERT_GT(id, 0);
+  FakeSpaceSource other;
+  controller_.SetSpaces(&other, &instances_);
+  EXPECT_FALSE(controller_.CanContinueKioskRequest(id));
+  controller_.OnKioskRequestFinished(id, 0);
+  controller_.SetSpaces(&source_, &instances_);
+  id = Prepare(400, results);
+  ASSERT_GT(id, 0);
+  host_.quit_in_progress = true;
+  EXPECT_FALSE(controller_.CanContinueKioskRequest(id));
+  controller_.OnKioskRequestFinished(id, 0);
+  EXPECT_EQ(Prepare(400, results), 0);
+  host_.quit_in_progress = false;
+  EXPECT_GT(Prepare(400, results), id);
+  EXPECT_TRUE(host_.close_requests.empty());
 }
 
 // Linux shell rules 12-19 and 70: presentation can re-enter, a veto

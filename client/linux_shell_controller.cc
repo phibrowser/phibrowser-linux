@@ -49,6 +49,7 @@
 #include "client/footer_buttons.h"
 #include "client/i18n.h"
 #include "client/key_commands.h"
+#include "client/kiosk_profile_replacement.h"
 #include "client/layout_mode.h"
 #include "client/menu_command.h"
 #include "client/onboarding_window.h"
@@ -4086,6 +4087,12 @@ void LinuxShellController::SetCornerIsland(phi_framework::ShellId shell,
 void LinuxShellController::OnShellFrame(phi_framework::ShellId shell,
                                         uint32_t state,
                                         const char* button_layout_utf8) {
+  if (Kiosk* kiosk = KioskOfShell(shell)) {
+    kiosk->fullscreen =
+        (state & (phi_framework::kShellFrameFullscreen |
+                  phi_framework::kShellFrameContentFullscreen)) != 0;
+    return;
+  }
   const WindowFrame frame =
       MakeWindowFrame(state, button_layout_utf8 ? button_layout_utf8 : "");
   if (IsSignInShell(shell)) {
@@ -4804,32 +4811,132 @@ LinuxShellController::Kiosk* LinuxShellController::KioskOfShell(
   return nullptr;
 }
 
+bool LinuxShellController::CanOpenKiosk() const {
+  // A main window awaiting its close result cannot be the last window
+  // keeping a Kiosk alive. Local quit flags can outlive Stay.
+  return AnotherWindowStays(0) && !host_->IsQuitInProgress() &&
+         (!restore_.frozen() || quitting_) &&
+         (!gate_ || gate_->CanOpenPhiWindow());
+}
+
+int64_t LinuxShellController::PrepareKioskReplacement(
+    int64_t source,
+    KioskProfileReplacement::Request request,
+    std::function<void(int64_t)> done) {
+  auto it = kiosks_.find(source);
+  if (!done || !spaces_ || it == kiosks_.end() || !CanOpenKiosk()) {
+    return 0;
+  }
+  const auto& kiosk = it->second;
+  if (kiosk.phase != Kiosk::Phase::kShown || kiosk.off_the_record ||
+      kiosk.closing) {
+    return 0;
+  }
+  const KioskProfileReplacement::Context context{
+      kiosk.profile, kiosk.fullscreen, base_state_.profiles};
+  auto attempt = kiosk.replacement->Begin(context, std::move(request));
+  if (!attempt) {
+    return 0;
+  }
+  KioskPreparation pending{source,
+                           kiosk.shell,
+                           kiosk.profile,
+                           store_generation_,
+                           last_kiosk_birth_,
+                           kiosk.replacement,
+                           attempt,
+                           std::move(done)};
+  const int64_t id = host_->RequestKioskForProfile(
+      source, attempt->profile_id.c_str(), attempt->url.c_str());
+  if (id <= 0 || kiosk_preparations_.contains(id)) {
+    pending.replacement->OnPrepared(
+        attempt, KioskProfileReplacement::Preparation::kFailed,
+        {pending.profile, false, base_state_.profiles});
+    return 0;
+  }
+  kiosk_preparations_.emplace(id, std::move(pending));
+  return id;
+}
+
+bool LinuxShellController::CanContinueKioskRequest(int64_t request_id) {
+  auto found = kiosk_preparations_.find(request_id);
+  if (found == kiosk_preparations_.end()) {
+    return false;
+  }
+  const auto& pending = found->second;
+  const auto it = kiosks_.find(pending.source);
+  // Try Again replaces even the same account's store without closing
+  // its windows. The profile name and the shell can both be unchanged.
+  return pending.store == store_generation_ && spaces_ && it != kiosks_.end() &&
+         it->second.shell == pending.shell &&
+         it->second.profile == pending.profile && !it->second.fullscreen &&
+         it->second.replacement == pending.replacement &&
+         it->second.phase == Kiosk::Phase::kShown && !it->second.closing &&
+         ListsProfile(pending.attempt->profile_id) && CanOpenKiosk();
+}
+
+void LinuxShellController::OnKioskRequestFinished(int64_t request_id,
+                                                  int64_t new_window_id) {
+  const bool current = CanContinueKioskRequest(request_id);
+  auto node = kiosk_preparations_.extract(request_id);
+  if (node.empty()) {
+    return;
+  }
+  auto& pending = node.mapped();
+  const auto target = kiosks_.find(new_window_id);
+  // Only the reply gives ownership. A matching announcement alone
+  // never does. The first snapshot may follow the host's page check.
+  using Replacement = KioskProfileReplacement;
+  auto outcome = Replacement::Preparation::kFailed;
+  if (target != kiosks_.end()) {
+    auto& kiosk = target->second;
+    if (kiosk.birth > pending.last_birth && !kiosk.claimed &&
+        !kiosk.off_the_record && !kiosk.closing &&
+        kiosk.profile == pending.attempt->profile_id &&
+        (kiosk.phase == Kiosk::Phase::kPresented ||
+         kiosk.phase == Kiosk::Phase::kShown)) {
+      kiosk.claimed = true;
+      outcome = current ? Replacement::Preparation::kReady
+                        : Replacement::Preparation::kOwnedButFailed;
+    }
+  }
+  const auto source = kiosks_.find(pending.source);
+  const bool gone = source == kiosks_.end() ||
+                    source->second.replacement != pending.replacement ||
+                    source->second.phase == Kiosk::Phase::kGone;
+  const auto action = pending.replacement->OnPrepared(
+      pending.attempt, outcome,
+      {gone ? std::string_view() : std::string_view(pending.profile),
+       !gone && source->second.fullscreen, base_state_.profiles});
+  if (action == Replacement::Action::kWithdrawReplacement &&
+      !host_->IsQuitInProgress()) {
+    // The request may synchronously destroy the shell.
+    target->second.closing = true;
+    host_->RequestCloseShell(target->second.shell);
+  }
+  pending.done(
+      action == Replacement::Action::kRequestSourceClose ? new_window_id : 0);
+}
+
 phi_framework::ShellId LinuxShellController::OnKioskNeedsShell(
     int64_t window_id,
     const char* profile_id,
     bool off_the_record) {
-  // Zero excludes no shell. A main window awaiting its close result is
-  // still registered but cannot be the last window keeping a Kiosk alive.
-  // Both local quit flags can outlive Stay until the next shell
-  // action. A routed link can arrive first. Leave the record untouched.
-  const auto can_open = [this] {
-    return AnotherWindowStays(0) && !host_->IsQuitInProgress() &&
-           (!restore_.frozen() || quitting_) &&
-           (!gate_ || gate_->CanOpenPhiWindow());
-  };
   if (window_id <= 0 || !profile_id || !*profile_id || !instances_host_ ||
-      !can_open() || instance_shell_.contains(window_id) ||
+      !CanOpenKiosk() || instance_shell_.contains(window_id) ||
       kiosks_.contains(window_id)) {
     return 0;
   }
   // Reserve the Browser before creating the hidden window: even that
   // call can re-enter. Mac: KioskBrowserWindowController.swift:237.
-  kiosks_.emplace(window_id, Kiosk{profile_id, off_the_record});
+  kiosks_.emplace(window_id, Kiosk{.profile = profile_id,
+                                   .off_the_record = off_the_record,
+                                   .birth = ++last_kiosk_birth_});
   const auto shell =
       host_->CreateShellOfKind(phi_framework::kShellKindKiosk, 560, 650);
   auto it = kiosks_.find(window_id);
   if (!shell || it == kiosks_.end() ||
-      it->second.phase != Kiosk::Phase::kCreating || !can_open()) {
+      it->second.phase != Kiosk::Phase::kCreating || !CanOpenKiosk()) {
     kiosks_.erase(window_id);
     if (shell) {
       host_->CloseShell(shell);

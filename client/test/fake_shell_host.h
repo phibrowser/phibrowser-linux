@@ -49,6 +49,19 @@ class FakeShellHost : public phi_framework::PhiLinuxShellHost {
     }
     return shell;
   }
+  struct KioskRequest {
+    int64_t source;
+    std::string profile;
+    std::string url;
+  };
+  std::vector<KioskRequest> kiosk_requests;
+  int64_t next_kiosk_request = 1;
+  int64_t RequestKioskForProfile(int64_t source,
+                                 const char* profile,
+                                 const char* url) override {
+    kiosk_requests.push_back({source, profile, url});
+    return next_kiosk_request ? next_kiosk_request++ : 0;
+  }
   bool IsQuitInProgress() const override { return quit_in_progress; }
   void RequestQuit() override {
     ++quit_requests;

@@ -52,6 +52,7 @@
 #include "client/history_page_json.h"
 #include "client/history_tab_pages.h"
 #include "client/key_commands.h"
+#include "client/kiosk_profile_replacement.h"
 #include "client/layout_mode.h"
 #include "client/link_tab_grouping.h"
 #include "client/menu_command.h"
@@ -962,6 +963,15 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
                         phi_framework::PhiStringSink* body,
                         bool* found) override;
   phi_framework::ShellId OnBrowserNeedsShell(int64_t window_id) override;
+  // Rule 71. Zero refuses without calling done. On acceptance done
+  // receives the confirmed replacement Browser id or zero. Leave the
+  // source open for its caller to handle the page's close answer.
+  int64_t PrepareKioskReplacement(int64_t source,
+                                  KioskProfileReplacement::Request request,
+                                  std::function<void(int64_t)> done);
+  bool CanContinueKioskRequest(int64_t request_id) override;
+  void OnKioskRequestFinished(int64_t request_id,
+                              int64_t new_window_id) override;
   phi_framework::ShellId OnKioskNeedsShell(int64_t window_id,
                                            const char* profile_id,
                                            bool off_the_record) override;
@@ -2436,9 +2446,27 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
     phi_framework::ShellId shell = 0;
     enum class Phase { kCreating, kPresenting, kPresented, kShown, kGone };
     Phase phase = Phase::kCreating;
+    uint64_t birth = 0;
+    bool claimed = false;
+    std::shared_ptr<KioskProfileReplacement> replacement =
+        std::make_shared<KioskProfileReplacement>();
+    bool fullscreen = false;
     bool closing = false;
   };
   std::map<int64_t, Kiosk> kiosks_;
+  struct KioskPreparation {
+    int64_t source;
+    phi_framework::ShellId shell;
+    std::string profile;
+    uint64_t store;
+    uint64_t last_birth;
+    std::shared_ptr<KioskProfileReplacement> replacement;
+    KioskProfileReplacement::Attempt attempt;
+    std::function<void(int64_t)> done;
+  };
+  uint64_t last_kiosk_birth_ = 0;
+  std::map<int64_t, KioskPreparation> kiosk_preparations_;
+  bool CanOpenKiosk() const;
   Kiosk* KioskOfShell(phi_framework::ShellId shell);
   // The live windows, by shell id.
   std::map<phi_framework::ShellId, std::unique_ptr<Window>> windows_;

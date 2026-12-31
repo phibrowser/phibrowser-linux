@@ -57,6 +57,9 @@ class RecordingHost : public phi_framework::PhiLinuxShellHost {
   }
   void GetCommandLineArguments(phi_framework::PhiStringSink*) override {}
   void RequestQuit() override {}
+  int64_t RequestKioskForProfile(int64_t, const char*, const char*) override {
+    return 0;
+  }
   bool IsQuitInProgress() const override { return false; }
   const char* RecentVisitedPagesJson(int64_t) override { return "[]"; }
   void SetOverlayMargin(phi_framework::ShellId,
