@@ -2,14 +2,14 @@
   "comment": "The data core (phi-data-core) the client links: its public git repository and the revision pinned, built by tools/datacore_build.py. The lock names no local path: an export file (PHI_DATACORE_EXPORT, else ../rust-offline/export.json beside this checkout; {revision, source, vendor, cargo_config}) gives a machine that builds offline its source, its vendored crates and the cargo configuration that replaces crates.io by them; without one, the revision is fetched once into out/datacore-src/ and its crates vendored with cargo vendor --locked. The build itself is offline either way. toolchain is the Rust toolchain, used by path (rustup's <toolchain>-<host triple>, else cargo and rustc on PATH of that version), with the target of the library. abi is the interface version phi_core_info_v1 reports (crates/phi-runtime/src/host/convert.rs ABI_MAJOR.ABI_MINOR; the comment in include/phi_core.h is not it), data_schema the store's DATA_VERSION (crates/phi-store/src/schema.rs). The build stops when a sha256 differs: a new revision comes with a deliberate update of this file. host_corpus_sha256 is the digest of the data core's reference cases (compatibility/host/v1/, every file by name: (cd DIR && env LC_ALL=C bash -c 'sha256sum -- *') | sha256sum); the host codec's generator checks it before the unit tests take the cases (datacore/tools/gen_host_codec.py).",
   "kind": "git",
   "repository": "https://github.com/phibrowser/phi-data-core",
-  "revision": "328a7226694b35c6cac0daa546ce946bc487dbdc",
+  "revision": "25bc9fae65b39e2a079391d72628f31a78b22400",
   "toolchain": "1.96.0",
-  "abi": "1.69",
+  "abi": "1.73",
   "data_schema": 13,
-  "host_corpus_sha256": "afcc373fb5341e7097f706f23d8421de3f70f70121ffc66487b5dde3a85c4917",
+  "host_corpus_sha256": "d0ad8195c920718154cc0fb8594603333adcfeaae3197cde64601c60206685e8",
   "sha256": {
-    "Cargo.lock": "464c4f0f1ded62ad618962e67166f811fefd784056dd8a8598757da19453189a",
-    "include/phi_core.h": "f718cc6d42c49523c297bd77e342b66d8903490d181983413218df3d52a81980",
-    "include/phi_host.proto": "8b8e17bf7662b985f919c44f5fa98e68cb0a03f96a7e628ae51bd832b6ca8fd4"
+    "Cargo.lock": "d54aa0576c9a4b922794674021b194695217f2a823d35db5bc2fe8060c9ab4af",
+    "include/phi_core.h": "c59db539261cb643abe50f9c749d6e353ca4ff5dddd79633f106953026b24d99",
+    "include/phi_host.proto": "cb4c91055bda28cc4bc301afecf9ee560ffc9f127648c9b0f0ee51e35af11486"
   }
 }

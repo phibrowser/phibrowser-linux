@@ -135,6 +135,10 @@ const char* StoreErrorCodeName(host_v1::StoreErrorCode code) {
       return "STORE_ERROR_CODE_STORAGE";
     case host_v1::StoreErrorCode::kClock:
       return "STORE_ERROR_CODE_CLOCK";
+    case host_v1::StoreErrorCode::kGuestRetired:
+      return "STORE_ERROR_CODE_GUEST_RETIRED";
+    case host_v1::StoreErrorCode::kGuestTransferRejected:
+      return "STORE_ERROR_CODE_GUEST_TRANSFER_REJECTED";
     case host_v1::StoreErrorCode::kOther:
       return "STORE_ERROR_CODE_OTHER";
     default:

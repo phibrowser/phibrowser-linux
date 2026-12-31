@@ -98,6 +98,7 @@ __isoc23_sscanf system
 __libc_single_threaded system
 __stack_chk_fail system
 __tls_get_addr system
+__udivti3 system
 __xpg_strerror_r system
 abort system
 accept4 system

@@ -20,7 +20,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, TOOLS_DIR)
 import datacore_build  # noqa: E402
 
-REVISION = "328a7226694b35c6cac0daa546ce946bc487dbdc"
+REVISION = "25bc9fae65b39e2a079391d72628f31a78b22400"
 
 
 def write_text(path, text):
@@ -75,7 +75,7 @@ class LockFixture(unittest.TestCase):
             "repository": "https://github.com/phibrowser/phi-data-core",
             "revision": REVISION,
             "toolchain": "1.96.0",
-            "abi": "1.69",
+            "abi": "1.73",
             "data_schema": 13,
             "sha256": digests,
         }
@@ -154,7 +154,7 @@ class LockTest(LockFixture):
         self.assertEqual((self.source, self.vendor, self.config),
                          (lock["source"], lock["vendor"],
                           lock["cargo_config"]))
-        self.assertEqual((1, 69), datacore_build.abi(lock))
+        self.assertEqual((1, 73), datacore_build.abi(lock))
 
     def test_without_the_variable_the_export_beside_the_repository_is_used(
             self):
@@ -219,7 +219,7 @@ class LockTest(LockFixture):
             self.read()
 
     def test_a_short_revision_stops_the_build(self):
-        self.lock["revision"] = "328a722"
+        self.lock["revision"] = "25bc9fa"
         with self.assertRaisesRegex(datacore_build.DataCoreError,
                                     "revision"):
             self.read()
@@ -228,7 +228,7 @@ class LockTest(LockFixture):
         lock = self.read()
         self.assertEqual(
             os.path.join("/cache", "phi-linux-client", "datacore",
-                         "328a7226694b-1.96.0"),
+                         "25bc9fae65b3-1.96.0"),
             datacore_build.target_dir(lock, "/cache"))
 
     def test_without_an_export_the_revision_is_fetched_and_vendored(self):

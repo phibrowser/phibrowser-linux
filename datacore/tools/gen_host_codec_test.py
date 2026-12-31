@@ -350,12 +350,13 @@ class GenHostCodecTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         counted = dict(line.split() for line in result.stdout.splitlines())
         self.assertEqual({k: str(v) for k, v in expected.items()}, counted)
-        # The numbers of the pinned proto (since a64c90f: one message, two
-        # enums and six fields more than 823f8e2, the detail of a refused
-        # import and device_key_unavailable).
+        # Keep the previous schema check for a caller using PHI_HOST_PROTO.
         if hashlib.sha256(text.encode()).hexdigest().startswith("8b8e17bf"):
             self.assertEqual({"messages": 339, "enums": 81, "oneofs": 47,
                               "fields": 1276}, expected)
+        if hashlib.sha256(text.encode()).hexdigest().startswith("cb4c9105"):
+            self.assertEqual({"messages": 358, "enums": 91, "oneofs": 48,
+                              "fields": 1354}, expected)
 
 
 if __name__ == "__main__":

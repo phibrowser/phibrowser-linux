@@ -99,6 +99,7 @@ __isoc23_sscanf system
 __libc_single_threaded system
 __stack_chk_fail system
 __stack_chk_guard system
+__udivti3 system
 __xpg_strerror_r system
 abort system
 accept4 system

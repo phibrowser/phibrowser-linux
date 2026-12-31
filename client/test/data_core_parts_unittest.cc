@@ -277,6 +277,7 @@ TEST_F(DataCorePartsTest, TheRequestOfASignedInAccount) {
   account.storage_id = "sub-1";
   account.account_dir = "/data/Phi/users/sub-1";
   const host_v1::OpenRequest request = MountRequest(account, "staging");
+  EXPECT_FALSE(request.guest);
   EXPECT_EQ("staging", request.backend_identity);
   EXPECT_EQ("sub-1", request.account_storage_id);
   EXPECT_EQ("/data/Phi/users/sub-1/dataCore", request.control_directory);
@@ -294,6 +295,7 @@ TEST_F(DataCorePartsTest, TheGuestsBackendIsItsOwn) {
   account.account_dir = "/data/Phi/users/default-account-id";
   // Guest, whatever the build's tenant.
   const host_v1::OpenRequest request = MountRequest(account, "production");
+  EXPECT_TRUE(request.guest);
   EXPECT_EQ("guest", request.backend_identity);
   EXPECT_EQ("default-account-id", request.account_storage_id);
 }

@@ -2263,6 +2263,25 @@ TEST_F(DataCoreWaitTest, AStoreFailureNamesTheStoreErrorCode) {
       OpenFailureLine());
 }
 
+TEST_F(DataCoreWaitTest, ARetiredGuestHasItsOwnDiagnostic) {
+  core_.Queue(Unavailable(host_v1::StoreErrorCode::kGuestRetired,
+                          host_v1::Incomplete::kUnspecified));
+  EXPECT_EQ(
+      "[PhiClient] the local store could not be opened (data core: STORE, "
+      "STORE_ERROR_CODE_GUEST_RETIRED); using the built-in default Space",
+      OpenFailureLine());
+}
+
+TEST_F(DataCoreWaitTest, AGuestTransferRefusalHasItsOwnDiagnostic) {
+  core_.Queue(Unavailable(host_v1::StoreErrorCode::kGuestTransferRejected,
+                          host_v1::Incomplete::kUnspecified));
+  EXPECT_EQ(
+      "[PhiClient] the local store could not be opened (data core: STORE, "
+      "STORE_ERROR_CODE_GUEST_TRANSFER_REJECTED); using the built-in default "
+      "Space",
+      OpenFailureLine());
+}
+
 TEST_F(DataCoreWaitTest, AnIncompleteStoreFailureNamesItsCause) {
   core_.Queue(Unavailable(host_v1::StoreErrorCode::kVerificationIncomplete,
                           host_v1::Incomplete::kDeadline));

@@ -444,9 +444,8 @@ RoundTrip RootByType(std::string_view type) {
 // (a) DC's Swift probe (DC tests/bindings/runtime/main.swift:30-45): every
 // .bin decodes by its type and encodes to the same bytes.
 TEST(DatacoreCodecTest, EveryReferenceCaseDecodesAndEncodesToItsBytes) {
-  // DC's own floor style (DC crates/phi-runtime/src/host/convert_tests.rs:
-  // 2738); the pinned corpus has 548.
-  ASSERT_GE(corpus::kCaseCount, 540u);
+  // All the reference messages shipped with the pinned schema.
+  ASSERT_EQ(588u, corpus::kCaseCount);
   for (size_t i = 0; i < corpus::kCaseCount; ++i) {
     const corpus::Case& reference = corpus::kCases[i];
     RoundTrip round_trip = RootByType(reference.type);
@@ -480,8 +479,8 @@ TEST(DatacoreCodecTest, CoreInfo) {
   // core_info.txt
   const auto info = DecodeCase<host::CoreInfo>("core_info");
   EXPECT_EQ(1u, info.abi_major);
-  EXPECT_EQ(69u, info.abi_minor);
-  EXPECT_EQ("0.6.2", info.core_version);
+  EXPECT_EQ(73u, info.abi_minor);
+  EXPECT_EQ("0.9.0", info.core_version);
   EXPECT_EQ(1u, info.host_schema);
   EXPECT_EQ(13u, info.data_schema);
   EXPECT_EQ(16777216u, info.max_message_bytes);
@@ -496,6 +495,12 @@ TEST(DatacoreCodecTest, OpenRequest) {
   EXPECT_EQ("data.sqlite", request.data_file);
   EXPECT_FALSE(request.no_legacy_source);
   EXPECT_FALSE(request.migration);
+  EXPECT_FALSE(request.guest);
+
+  // open_request_guest.txt
+  const auto guest = DecodeCase<host::OpenRequest>("open_request_guest");
+  EXPECT_TRUE(guest.guest);
+  EXPECT_EQ("guest", guest.account_storage_id);
 }
 
 TEST(DatacoreCodecTest, PlannedIdsOfACreation) {
@@ -713,9 +718,15 @@ TEST(DatacoreCodecTest, ThePresentationMap) {
             map.rejections[0].presentation);
   EXPECT_EQ(host::RejectionCode::kScopeApplicationBlocked,
             map.rejections[21].code);
-  ASSERT_EQ(19u, map.store_errors.size());
+  ASSERT_EQ(21u, map.store_errors.size());
   EXPECT_EQ(host::StoreErrorCode::kOther, map.store_errors[18].code);
   EXPECT_EQ(host::Presentation::kFailed, map.store_errors[18].presentation);
+  EXPECT_EQ(host::StoreErrorCode::kGuestRetired, map.store_errors[19].code);
+  EXPECT_EQ(host::Presentation::kAlreadyDone,
+            map.store_errors[19].presentation);
+  EXPECT_EQ(host::StoreErrorCode::kGuestTransferRejected,
+            map.store_errors[20].code);
+  EXPECT_EQ(host::Presentation::kFailed, map.store_errors[20].presentation);
   ASSERT_EQ(10u, map.mount_failures.size());
   EXPECT_EQ(host::MountFailure::kLockBusy, map.mount_failures[0].failure);
   EXPECT_EQ(host::Presentation::kCancelled, map.cancelled);

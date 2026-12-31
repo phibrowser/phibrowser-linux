@@ -49,6 +49,8 @@ host_v1::OpenRequest MountRequest(const DataCoreAccount& account,
                                   bool start_over_requests) {
   host_v1::OpenRequest request;
   request.backend_identity = account.guest ? kGuestBackend : backend;
+  // A guest store must never be a transfer destination (OpenRequest).
+  request.guest = account.guest;
   request.account_storage_id = account.storage_id;
   request.control_directory = account.account_dir + "/" + kControlDirectoryName;
   request.data_file = kDataFile;

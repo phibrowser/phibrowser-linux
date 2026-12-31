@@ -1,0 +1,151 @@
+{
+   "appearances": {
+      "07CA6A88-60EB-8236-B26F-1A4773136963": {
+         "palette": {
+            "brightness": 0.75,
+            "harmony": 2,
+            "hue": 0.625,
+            "mac_json": "{\"version\":7,\"hue\":0.625,\"saturation\":0.5,\"brightness\":0.75,\"harmony\":\"analogous\",\"colorCount\":3,\"opacity\":0.5}",
+            "saturation": 0.5
+         },
+         "theme": "ocean"
+      }
+   },
+   "bookmarks": {
+      "Default/07CA6A88-60EB-8236-B26F-1A4773136963": [ {
+         "folder": true,
+         "guid": "9F1B05C7-D804-8604-9266-01E86BCE6669",
+         "parent": "",
+         "title": "Reading",
+         "url": ""
+      }, {
+         "folder": true,
+         "guid": "E0517CF9-167A-8930-AC85-5B78EEF470B8",
+         "parent": "9F1B05C7-D804-8604-9266-01E86BCE6669",
+         "title": "Nested",
+         "url": ""
+      }, {
+         "folder": false,
+         "guid": "09AB433F-E603-8531-8A97-92C3C8CABB93",
+         "parent": "E0517CF9-167A-8930-AC85-5B78EEF470B8",
+         "title": "Two",
+         "url": "http://127.0.0.1:8123/a/two"
+      }, {
+         "folder": false,
+         "guid": "DDD4C7BE-5363-86E7-99D0-3144BEC0CA29",
+         "parent": "9F1B05C7-D804-8604-9266-01E86BCE6669",
+         "title": "One",
+         "url": "http://127.0.0.1:8123/a/one"
+      }, {
+         "folder": false,
+         "guid": "859124B2-62B2-8001-BCDB-653B7634B1FD",
+         "parent": "",
+         "title": "Top",
+         "url": "http://127.0.0.1:8123/a/top"
+      }, {
+         "folder": false,
+         "guid": "BD61E669-5443-84C0-BC93-03A0E80944C6",
+         "layout": "horizontal",
+         "panes": [ {
+            "title": "Pane two",
+            "url": "http://127.0.0.1:8123/a/pane-two"
+         }, {
+            "title": "Pane three",
+            "url": "http://127.0.0.1:8123/a/pane-three"
+         }, {
+            "title": "Pane four",
+            "url": "http://127.0.0.1:8123/a/pane-four"
+         } ],
+         "parent": "",
+         "title": "Four panes",
+         "url": "http://127.0.0.1:8123/a/pane-one"
+      } ],
+      "Default/default-space": [  ],
+      "Work/5AEC5457-F750-8ACE-909C-2931618C6442": [ {
+         "folder": true,
+         "guid": "7BB99F18-57A4-8804-86F1-1BBD93B0C168",
+         "parent": "",
+         "title": "Tools",
+         "url": ""
+      }, {
+         "folder": false,
+         "guid": "1A4CAA57-95DC-8410-9771-96E2A88F13C3",
+         "parent": "7BB99F18-57A4-8804-86F1-1BBD93B0C168",
+         "title": "Tool",
+         "url": "http://127.0.0.1:8123/b/tool"
+      } ]
+   },
+   "counts": {
+      "bookmarks": 5,
+      "folders": 3,
+      "pins": 4,
+      "rules": 2,
+      "spaces": 3
+   },
+   "default_space": "default-space",
+   "pin_scope": "space",
+   "pins": {
+      "Default/07CA6A88-60EB-8236-B26F-1A4773136963": [ {
+         "guid": "CAC002A2-CEE4-89FD-86BD-CEBB08CC9F43",
+         "title": "Profile pin one",
+         "url": "http://127.0.0.1:8123/p/profile-one"
+      }, {
+         "guid": "636D07F1-15CD-8271-8D6E-B663B42A9D65",
+         "title": "Space pin",
+         "url": "http://127.0.0.1:8123/p/space-only"
+      } ],
+      "Default/default-space": [ {
+         "guid": "D015220F-9D5C-8632-A2C8-3680D03FDFCE",
+         "title": "Profile pin one",
+         "url": "http://127.0.0.1:8123/p/profile-one"
+      } ],
+      "Work/5AEC5457-F750-8ACE-909C-2931618C6442": [ {
+         "guid": "34968D7B-B3FF-88E0-A646-9849BBA6D9D3",
+         "title": "Profile pin work",
+         "url": "http://127.0.0.1:8123/p/profile-work"
+      } ]
+   },
+   "profiles": [ {
+      "available": true,
+      "display_name": "Person 1",
+      "id": "Default"
+   }, {
+      "available": true,
+      "display_name": "Work",
+      "id": "Work"
+   } ],
+   "rules": [ {
+      "ask": false,
+      "host": "alpha.test",
+      "id": "FE7E115E-8B74-8234-9B3D-BBD074F8AA24",
+      "path_prefix": "(any)",
+      "sort_order": 0,
+      "space": "07CA6A88-60EB-8236-B26F-1A4773136963"
+   }, {
+      "ask": true,
+      "host": "*.beta.test",
+      "id": "4312269C-991A-8FD2-934D-9D628642DC7A",
+      "path_prefix": "/docs",
+      "sort_order": 0,
+      "space": "5AEC5457-F750-8ACE-909C-2931618C6442"
+   } ],
+   "spaces": [ {
+      "color": "#3A6FF8",
+      "icon": "phi:phi-icon-view-grid-add",
+      "id": "default-space",
+      "name": "Default",
+      "profile": "Default"
+   }, {
+      "color": "#2B7BB9",
+      "icon": "phi:phi-icon-mail",
+      "id": "07CA6A88-60EB-8236-B26F-1A4773136963",
+      "name": "Alpha",
+      "profile": "Default"
+   }, {
+      "color": "#F25C54",
+      "icon": "phi:phi-icon-star",
+      "id": "5AEC5457-F750-8ACE-909C-2931618C6442",
+      "name": "Beta",
+      "profile": "Work"
+   } ]
+}
