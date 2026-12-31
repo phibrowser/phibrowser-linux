@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -64,6 +65,12 @@ class KioskSpaceTransferPeer {
     controller.kiosks_.at(browser).preferred_space_id = space;
   }
 
+  // Whatever still holds a transfer, a task that has not run for one.
+  static std::shared_ptr<void> Hold(LinuxShellController& controller,
+                                    int64_t browser) {
+    return controller.kiosks_.at(browser).transfer.lock();
+  }
+
   // Supply a task's existing browser without starting a task or a new
   // browser. The controller must still select and present it in its host.
   static void SetAgent(LinuxShellController& controller,
@@ -104,10 +111,12 @@ class SessionRestoreTest : public testing::Test {
     source_.spaces = {Space("default-space"), Space("s2"), Space("s3"),
                       Space("w1", "Profile 1")};
     source_.last_active = "s3";
+    host_.delays_count = true;
     controller_.SetSpaces(&source_, &instances_);
     controller_.SetCommandHost(&commands_);
   }
-  void TearDown() override { host_.RunTasks(); }
+  // Far enough for every delayed task: none is left, and none does harm late.
+  void TearDown() override { host_.RunFor(60'000); }
 
   // The account's first window opens (OnProfileLoaded).
   ShellId Open() {
@@ -454,6 +463,15 @@ class SessionRestoreTest : public testing::Test {
     KioskSpaceTransferPeer::Transfer(controller_, shell, target);
   }
 
+  // Both pages wait for s3's browser, `second` for half of its time when
+  // that of `ended` is up.
+  void EndFirstOfTwoWaits(ShellId ended, ShellId second) {
+    Transfer(ended, "s3");
+    host_.RunFor(10'000);
+    Transfer(second, "s3");
+    host_.RunFor(10'000);
+  }
+
   void Prefer(int64_t browser, const std::string& space) {
     KioskSpaceTransferPeer::Prefer(controller_, browser, space);
   }
@@ -501,6 +519,39 @@ class SessionRestoreTest : public testing::Test {
   ShellId first_ = 0;
   ShellId second_ = 0;
 };
+
+// The fake host's own clock, which the tests of a wait's end rest on.
+TEST_F(SessionRestoreTest, TheHostsClockRunsWhatIsDue) {
+  std::vector<int> ran;
+  const auto post = [&](int32_t delay_ms, std::function<void()> task) {
+    host_.PostTask(
+        [](void* context) {
+          const std::unique_ptr<std::function<void()>> owned(
+              static_cast<std::function<void()>*>(context));
+          (*owned)();
+        },
+        new std::function<void()>(std::move(task)), delay_ms);
+  };
+  post(200, [&] { ran.push_back(200); });
+  post(100, [&] {
+    ran.push_back(100);
+    post(50, [&] { ran.push_back(150); });
+    post(500, [&] { ran.push_back(600); });
+  });
+  post(0, [&] { ran.push_back(0); });
+  host_.RunTasks();
+  EXPECT_EQ(ran, std::vector<int>{0});
+  host_.RunFor(99);
+  EXPECT_EQ(ran, std::vector<int>{0});
+  host_.RunFor(1);
+  EXPECT_EQ(ran, (std::vector<int>{0, 100}));
+  host_.RunFor(100);
+  EXPECT_EQ(ran, (std::vector<int>{0, 100, 150, 200}));
+  host_.RunTasks();
+  EXPECT_EQ(ran.size(), 4u);
+  host_.RunFor(400);
+  EXPECT_EQ(ran.back(), 600);
+}
 
 // Mac: BrowserWindowControllersManager.swift:510-512,534-543. The
 // Kiosk has its own controller and never occupies a restored Space slot.
@@ -2459,6 +2510,21 @@ TEST_F(SessionRestoreTest, KioskTransferWaitsForTheParkedSpace) {
   EXPECT_EQ(host_.close_requests, std::vector<ShellId>{shell});
 }
 
+// A rebuild that fails says so, so it has all the time it needs.
+TEST_F(SessionRestoreTest, KioskWaitForARebuildHasNoLimit) {
+  controller_.SetProfiles({{"Default", "Person 1", true}});
+  RestoreWithParkedTarget();
+  const auto shell = TransferSource("https://example.test/");
+  Transfer(shell, "default-space");
+  host_.RunTasks();
+  ASSERT_EQ(instances_.materialized.size(), 1u);
+  host_.RunFor(60'000);
+  EXPECT_TRUE(KioskBusy(shell));
+  controller_.OnGhostWindowRebuildFailed(
+      "Default", 8, phi_framework::GhostRebuildFailure::kNoSuchGhost);
+  EXPECT_FALSE(KioskBusy(shell));
+}
+
 // Mac: SpaceManager.swift:6531-6542. A parked window whose profile is no
 // longer listed cannot be rebuilt. Do not fall back to the browser which is
 // still on screen.
@@ -2827,6 +2893,451 @@ TEST_F(SessionRestoreTest, KioskToolbarWaitsForATransfer) {
   // A Space that cannot be opened gives the toolbar back.
   instances_.next_token_fails = true;
   Transfer(shell, "w1");
+  EXPECT_FALSE(KioskBusy(shell));
+}
+
+// Windows: phi_profile_service.h:213, phi_coordinator.cc:8106-8122. A browser
+// that is never announced has no failure notice, so the page waits 20 s for
+// it at most. Then the page is as it was, and the toolbar can act again.
+TEST_F(SessionRestoreTest, KioskWaitEndsAfterTwentySeconds) {
+  RestoreForKioskActions();
+  const auto shell = TransferSource("https://example.test/");
+  const auto token = instances_.next_token;
+  Transfer(shell, "s3");
+  ASSERT_EQ(instances_.next_token, token + 1);
+  host_.RunFor(19'000);
+  EXPECT_TRUE(KioskBusy(shell));
+  const auto overlays = host_.overlay_log;
+  const auto shows = host_.shows;
+  host_.RunFor(1'000);
+  EXPECT_FALSE(KioskBusy(shell));
+  EXPECT_EQ(PresentedIn(shell), 400);
+  EXPECT_EQ(backend_.windows[400].items.front().id, 700);
+  EXPECT_EQ(backend_.CountCalls("move "), 0);
+  // Nothing is asked for again, shown or closed by itself.
+  EXPECT_EQ(instances_.next_token, token + 1);
+  EXPECT_EQ(host_.overlay_log, overlays);
+  EXPECT_EQ(host_.shows, shows);
+  EXPECT_TRUE(host_.close_requests.empty());
+  EXPECT_TRUE(host_.closes.empty());
+}
+
+// Mac: SpaceManager.swift:11343-11357, a stalled spawn given up for a new
+// attempt. The choice after an ended wait asks for a new browser; whatever
+// else waited goes with it, and the first request's browser is not wanted.
+TEST_F(SessionRestoreTest, KioskRetryAfterItsWaitAsksAgain) {
+  RestoreForKioskActions();
+  const auto ended = TransferSource("https://example.test/ended");
+  const auto second = TransferSource("https://example.test/second", 401);
+  const auto third = TransferSource("https://example.test/third", 402);
+  const auto token = instances_.next_token;
+  Transfer(ended, "s3");
+  host_.RunFor(10'000);
+  Transfer(second, "s3");
+  Transfer(third, "s3");
+  ASSERT_EQ(instances_.next_token, token + 1);
+  host_.RunFor(10'000);
+  // Only the page whose time is up is given up.
+  EXPECT_FALSE(KioskBusy(ended));
+  EXPECT_TRUE(KioskBusy(second));
+  EXPECT_TRUE(KioskBusy(third));
+
+  Transfer(ended, "s3");
+  ASSERT_EQ(instances_.next_token, token + 2);
+  EXPECT_EQ(instances_.requested_profiles.back(), "Default");
+  EXPECT_TRUE(KioskBusy(ended));
+  // A choice made while the new request is young joins it.
+  const auto fourth = TransferSource("https://example.test/fourth", 403);
+  Transfer(fourth, "s3");
+  ASSERT_EQ(instances_.next_token, token + 2);
+  FinishClosing(403, fourth);
+  // The others wait for the new request, as long as for any request.
+  host_.RunFor(19'000);
+  EXPECT_TRUE(KioskBusy(second));
+
+  // The first request's browser comes after all: hidden, then closed.
+  const auto presents = host_.presents.size();
+  ASSERT_NE(framework_.RequestedBrowser(301, token), 0);
+  host_.RunTasks();
+  EXPECT_EQ(host_.presents.size(), presents);
+  EXPECT_EQ(host_.forced_closes, std::vector<int64_t>{301});
+  EXPECT_EQ(backend_.CountCalls("move "), 0);
+  EXPECT_TRUE(KioskBusy(second));
+
+  backend_.windows[302] = ThreeTabs();
+  ASSERT_EQ(framework_.RequestedBrowser(302, token + 1), first_);
+  host_.RunTasks();
+  EXPECT_EQ(PresentedIn(first_), 302);
+  // The window shows the Space already, so the live pages move.
+  std::vector<std::string> moved;
+  for (const auto& call : backend_.calls) {
+    if (call.starts_with("move ")) {
+      moved.push_back(call);
+    }
+  }
+  EXPECT_EQ(moved,
+            (std::vector<std::string>{"move 401 701 302", "move 402 702 302",
+                                      "move 400 700 302"}));
+}
+
+// A new request that is refused changes nothing: what waits for the first
+// one still does, and its browser is still the Space's.
+TEST_F(SessionRestoreTest, KioskRetryRefusedKeepsTheFirstRequest) {
+  RestoreForKioskActions();
+  const auto ended = TransferSource("https://example.test/ended");
+  const auto second = TransferSource("https://example.test/second", 401);
+  const auto token = instances_.next_token;
+  EndFirstOfTwoWaits(ended, second);
+  const auto asked = instances_.requested_profiles.size();
+  instances_.next_token_fails = true;
+  Transfer(ended, "s3");
+  EXPECT_EQ(instances_.requested_profiles.size(), asked + 1);
+  EXPECT_FALSE(KioskBusy(ended));
+  // Each further choice asks again.
+  Transfer(ended, "s3");
+  EXPECT_EQ(instances_.requested_profiles.size(), asked + 2);
+  EXPECT_FALSE(KioskBusy(ended));
+  EXPECT_TRUE(KioskBusy(second));
+  backend_.windows[301] = ThreeTabs();
+  ASSERT_EQ(framework_.RequestedBrowser(301, token), first_);
+  host_.RunTasks();
+  EXPECT_EQ(PresentedIn(first_), 301);
+  EXPECT_EQ(backend_.CountCalls("move "), 1);
+  EXPECT_EQ(backend_.CountCalls("move 401 701 301"), 1);
+  EXPECT_EQ(backend_.CountCalls("open_bypass "), 0);
+  EXPECT_TRUE(host_.close_requests.empty());
+  EXPECT_FALSE(KioskBusy(ended));
+}
+
+// The profile only needed longer: with no other choice made, the late browser
+// is the Space's as any other, for all but the page that was given up.
+TEST_F(SessionRestoreTest, KioskWaitEndedThenTheBrowserComesLate) {
+  RestoreForKioskActions();
+  const auto ended = TransferSource("https://example.test/ended");
+  const auto second = TransferSource("https://example.test/second", 401);
+  const auto token = instances_.next_token;
+  EndFirstOfTwoWaits(ended, second);
+  // An ordinary switch away and back, or a page a rule sends there, asks for
+  // no other browser.
+  Page(first_, R"({"v":1,"type":"space_select","space_id":"s2"})");
+  Page(first_, R"({"v":1,"type":"space_select","space_id":"s3"})");
+  controller_.RouteUrlToSpace("s3", "https://example.test/routed", 200);
+  host_.RunTasks();
+  ASSERT_EQ(instances_.next_token, token + 1);
+  backend_.windows[301] = ThreeTabs();
+  ASSERT_EQ(framework_.RequestedBrowser(301, token), first_);
+  host_.RunTasks();
+  EXPECT_EQ(PresentedIn(first_), 301);
+  EXPECT_EQ(BoundSpace(301), "s3");
+  EXPECT_EQ(backend_.CountCalls("open_bypass 301 https://example.test/routed"),
+            1);
+  EXPECT_TRUE(host_.forced_closes.empty());
+  EXPECT_EQ(backend_.CountCalls("move "), 1);
+  EXPECT_EQ(backend_.CountCalls("move 401 701 301"), 1);
+  EXPECT_TRUE(host_.close_requests.empty());
+  EXPECT_FALSE(KioskBusy(ended));
+  // The next choice succeeds at once.
+  Transfer(ended, "s3");
+  EXPECT_EQ(instances_.next_token, token + 1);
+  EXPECT_EQ(backend_.CountCalls("move 400 700 301"), 1);
+}
+
+// The same limit where the Space got a main window of its own, which the
+// next choice uses again.
+TEST_F(SessionRestoreTest, KioskWaitEndsInAWindowMadeForIt) {
+  RestoreTwoWindows();
+  const auto shell = TransferSource("https://example.test/");
+  ASSERT_NE(framework_.Create({.window = 600, .standalone_incognito = true}),
+            0);
+  for (const auto& [browser, main] :
+       {std::pair<int64_t, ShellId>{100, second_}, {200, first_}}) {
+    FinishClosing(browser, main);
+  }
+  host_.RunTasks();
+  const auto token = instances_.next_token;
+  Transfer(shell, "default-space");
+  ASSERT_EQ(instances_.next_token, token + 1);
+  const auto made = host_.creates.size();
+  host_.RunFor(19'000);
+  EXPECT_TRUE(KioskBusy(shell));
+  host_.RunFor(1'000);
+  EXPECT_FALSE(KioskBusy(shell));
+  Transfer(shell, "default-space");
+  ASSERT_EQ(instances_.next_token, token + 2);
+  EXPECT_EQ(host_.creates.size(), made);
+  EXPECT_TRUE(KioskBusy(shell));
+}
+
+// The new request is of the first one's kind. If the host takes the window
+// away inside it, the browser that comes of it has no place.
+TEST_F(SessionRestoreTest, KioskRetryAsksForAnIncognitoBrowserAsOne) {
+  RestoreForKioskActions();
+  const auto shell = TransferSource("https://example.test/");
+  bool handled = false;
+  controller_.OnShellKey(
+      first_, 200, 'N',
+      phi_framework::kShellKeyCtrl | phi_framework::kShellKeyAlt, &handled);
+  ASSERT_TRUE(handled);
+  host_.RunTasks();
+  ASSERT_EQ(instances_.incognito_requests, 1);
+  const auto asked = instances_.requested_profiles.size();
+  Transfer(shell, std::nullopt);  // The Space the window shows.
+  ASSERT_TRUE(KioskBusy(shell));
+  host_.RunFor(20'000);
+  ASSERT_FALSE(KioskBusy(shell));
+  Transfer(shell, std::nullopt);
+  EXPECT_EQ(instances_.incognito_requests, 2);
+  EXPECT_EQ(instances_.requested_profiles.size(), asked);
+  EXPECT_TRUE(KioskBusy(shell));
+  host_.RunFor(20'000);
+  ASSERT_FALSE(KioskBusy(shell));
+  // The window goes inside the third request: that browser is not wanted.
+  uint64_t third = 0;
+  instances_.on_incognito_request = [&](uint64_t token) {
+    third = token;
+    FinishClosing(200, first_);
+  };
+  Transfer(shell, std::nullopt);
+  instances_.on_incognito_request = nullptr;
+  ASSERT_NE(third, 0u);
+  EXPECT_FALSE(KioskBusy(shell));
+  ASSERT_EQ(framework_.Create({.window = 503,
+                               .token = third,
+                               .kind = phi_framework::WindowKind::kSpace,
+                               .off_the_record = true}),
+            second_);
+  host_.RunTasks();
+  EXPECT_EQ(host_.forced_closes, std::vector<int64_t>{503});
+}
+
+// A page that moved to a new request has that request's whole time, no more.
+TEST_F(SessionRestoreTest, KioskWaitMovedToANewRequestEndsToo) {
+  RestoreForKioskActions();
+  const auto ended = TransferSource("https://example.test/ended");
+  const auto second = TransferSource("https://example.test/second", 401);
+  EndFirstOfTwoWaits(ended, second);
+  Transfer(ended, "s3");
+  host_.RunFor(19'000);
+  EXPECT_TRUE(KioskBusy(ended));
+  EXPECT_TRUE(KioskBusy(second));
+  host_.RunFor(1'000);
+  EXPECT_FALSE(KioskBusy(ended));
+  EXPECT_FALSE(KioskBusy(second));
+}
+
+// During a quit the end of a wait only lets the page go. A quit that is
+// taken back finds the Kiosk as it was.
+TEST_F(SessionRestoreTest, KioskWaitEndsDuringAQuit) {
+  RestoreForKioskActions();
+  const auto shell = TransferSource("https://example.test/");
+  Transfer(shell, "s3");
+  const auto token = instances_.next_token;
+  const auto creates = host_.creates.size();
+  host_.quit_in_progress = true;
+  host_.RunFor(20'000);
+  EXPECT_EQ(instances_.next_token, token);
+  EXPECT_EQ(host_.creates.size(), creates);
+  EXPECT_TRUE(host_.close_requests.empty());
+  EXPECT_TRUE(host_.closes.empty());
+  EXPECT_TRUE(host_.forced_closes.empty());
+  host_.quit_in_progress = false;
+  EXPECT_FALSE(KioskBusy(shell));
+}
+
+// The host may run a task after the controller is gone (shell rule 7), even
+// while something still holds the transfer.
+TEST_F(SessionRestoreTest, KioskWaitOutlivesTheController) {
+  std::shared_ptr<void> held;
+  {
+    LinuxShellController controller(&host_, &NoResource, 10, 7);
+    FrameworkDriver framework(&controller, &host_);
+    controller.SetSpaces(&source_, &instances_);
+    controller.SetTabBackend(&backend_);
+    controller.OnProfileLoaded();
+    const auto main = framework.ChromiumBrowser(200);
+    ASSERT_NE(main, 0);
+    host_.RunTasks();
+    controller.OnShellActivated(main);
+    const auto shell = framework.Create(
+        {.window = 400, .kind = phi_framework::WindowKind::kKiosk});
+    ASSERT_NE(shell, 0);
+    backend_.windows[400].items = {TransferTab(700, "https://example.test/")};
+    phi_framework::TabSnapshotView tab;
+    tab.id = phi_framework::TabId{700};
+    tab.active = true;
+    phi_framework::WindowSnapshotView view;
+    view.window = phi_framework::WindowId{400};
+    view.tabs = &tab;
+    view.tab_count = 1;
+    controller.OnWindowChanged(view, phi_framework::WindowChangeReason::kTabs);
+    KioskSpaceTransferPeer::Transfer(controller, shell, "s2");
+    held = KioskSpaceTransferPeer::Hold(controller, 400);
+    ASSERT_NE(held, nullptr);
+    host_.RunTasks();
+  }
+  const auto calls = host_.calls.size();
+  const auto posts = host_.posts.size();
+  host_.RunFor(20'000);
+  held.reset();
+  host_.RunFor(1'000);
+  EXPECT_EQ(host_.calls.size(), calls);
+  EXPECT_EQ(host_.posts.size(), posts);
+}
+
+// The transfer is void with its store. The end only gives the toolbar back,
+// and reads no Space from the store that is open now.
+TEST_F(SessionRestoreTest, KioskWaitEndsAfterTheStoreWasOpenedAgain) {
+  RestoreForKioskActions();
+  const auto shell = TransferSource("https://example.test/");
+  Transfer(shell, "s3");
+  controller_.ReplaceStore(&source_);
+  EXPECT_TRUE(KioskBusy(shell));
+  const auto loads = source_.loads;
+  const auto token = instances_.next_token;
+  host_.RunFor(20'000);
+  EXPECT_FALSE(KioskBusy(shell));
+  EXPECT_EQ(source_.loads, loads);
+  EXPECT_EQ(instances_.next_token, token);
+  EXPECT_TRUE(host_.close_requests.empty());
+}
+
+TEST_F(SessionRestoreTest, KioskWaitEndsAfterItsKioskClosed) {
+  RestoreForKioskActions();
+  const auto shell = TransferSource("https://example.test/");
+  const auto other = TransferSource("https://example.test/other", 401);
+  const auto token = instances_.next_token;
+  Transfer(shell, "s3");
+  host_.RunFor(10'000);
+  Transfer(other, "s3");
+  const std::weak_ptr<void> waiting =
+      KioskSpaceTransferPeer::Hold(controller_, 400);
+  FinishClosing(400, shell);
+  host_.RunTasks();
+  const auto attempts = host_.post_attempts;
+  host_.RunFor(10'000);
+  EXPECT_TRUE(waiting.expired());
+  EXPECT_EQ(host_.dead_id_calls, 0);
+  EXPECT_EQ(host_.post_attempts, attempts);
+  EXPECT_TRUE(KioskBusy(other));
+  ASSERT_EQ(framework_.RequestedBrowser(301, token), first_);
+}
+
+// The page is let go with its target, not at the end of its time.
+TEST_F(SessionRestoreTest, KioskWaitEndsWithItsWindowOrSpace) {
+  RestoreForKioskActions();
+  const auto shell = TransferSource("https://example.test/");
+  Transfer(shell, "s3");
+  ASSERT_TRUE(KioskBusy(shell));
+  controller_.DeleteSpaceForSettings("s3");
+  EXPECT_FALSE(KioskBusy(shell));
+  Transfer(shell, "w1");
+  ASSERT_TRUE(KioskBusy(shell));
+  FinishClosing(200, first_);
+  EXPECT_FALSE(KioskBusy(shell));
+  const auto token = instances_.next_token;
+  const auto closes = host_.closes;
+  const auto attempts = host_.post_attempts;
+  host_.RunFor(20'000);
+  EXPECT_EQ(instances_.next_token, token);
+  EXPECT_EQ(host_.closes, closes);
+  EXPECT_EQ(host_.post_attempts, attempts);
+}
+
+// The end of an earlier wait says nothing about the next one of this Kiosk,
+// even for the same Space.
+TEST_F(SessionRestoreTest, KioskWaitEndsOnlyItsOwnTransfer) {
+  RestoreForKioskActions();
+  const auto shell = TransferSource("https://example.test/");
+  const auto token = instances_.next_token;
+  Transfer(shell, "s3");
+  host_.RunFor(5'000);
+  // Its browser comes, and the page refuses to leave.
+  backend_.windows[301] = ThreeTabs();
+  ASSERT_EQ(framework_.RequestedBrowser(301, token), first_);
+  host_.RunTasks();
+  controller_.OnShellCloseCancelled(shell);
+  ASSERT_FALSE(KioskBusy(shell));
+  host_.RunFor(5'000);
+  Transfer(shell, "w1");
+  host_.RunFor(10'000);  // The first one's time.
+  EXPECT_TRUE(KioskBusy(shell));
+  host_.RunFor(9'000);
+  EXPECT_TRUE(KioskBusy(shell));
+  host_.RunFor(1'000);
+  EXPECT_FALSE(KioskBusy(shell));
+}
+
+// The browser is there in the last moment: the page is on its way, and the
+// limit no longer counts, not for the question whether it may leave either.
+TEST_F(SessionRestoreTest, KioskWaitEndsTooLateForAnArrivedBrowser) {
+  RestoreForKioskActions();
+  const std::string url = "https://example.test/";
+  const auto shell = TransferSource(url);
+  const auto token = instances_.next_token;
+  Transfer(shell, "s3");
+  backend_.windows[301] = ThreeTabs();
+  // Announced at the very moment, before the page's own task: the end of the
+  // wait, posted first, runs in between.
+  host_.now_ms += 20'000;
+  ASSERT_EQ(framework_.RequestedBrowser(301, token), first_);
+  host_.RunFor(0);
+  EXPECT_EQ(backend_.CountCalls("open_bypass 301 " + url), 1);
+  ASSERT_EQ(host_.close_requests, std::vector<ShellId>{shell});
+  host_.RunFor(60'000);
+  EXPECT_TRUE(KioskBusy(shell));  // The page is still being asked.
+  controller_.OnShellCloseCancelled(shell);
+  EXPECT_FALSE(KioskBusy(shell));
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{shell});
+}
+
+// The toolbar is told from a later task. A new choice made inside that very
+// call is a new transfer on a new request.
+TEST_F(SessionRestoreTest, KioskWaitEndCanBeAnsweredWithANewChoice) {
+  RestoreForKioskActions();
+  const auto shell = TransferSource("https://example.test/");
+  const auto token = instances_.next_token;
+  Transfer(shell, "s3");
+  bool again = false;
+  host_.RunFor(19'999);
+  host_.on_post = [&](ShellId to) {
+    if (to == shell && !again) {
+      again = true;
+      Transfer(shell, "s3");
+    }
+  };
+  host_.RunFor(1);
+  host_.on_post = nullptr;
+  ASSERT_TRUE(again);
+  EXPECT_EQ(instances_.next_token, token + 2);
+  EXPECT_TRUE(KioskBusy(shell));
+  host_.RunFor(20'000);
+  EXPECT_FALSE(KioskBusy(shell));
+}
+
+// A change of the Space's profile knows its request by the number: a page
+// that waited for it too long never has it asked for again.
+TEST_F(SessionRestoreTest, KioskRetryKeepsAProfileChangesRequest) {
+  RestoreForKioskActions();
+  const auto shell = TransferSource("https://example.test/");
+  backend_.windows[200] = ThreeTabs();
+  const auto token = instances_.next_token;
+  controller_.ChangeSpaceProfileForSettings("s2", "Work");
+  ASSERT_EQ(instances_.next_token, token + 1);
+  Page(first_, R"({"v":1,"type":"space_select","space_id":"default-space"})");
+  host_.KillWindow(200);
+  controller_.OnBrowserWindowClosing(200);
+  Transfer(shell, "s2");
+  ASSERT_TRUE(KioskBusy(shell));
+  host_.RunFor(20'000);
+  EXPECT_FALSE(KioskBusy(shell));
+  Transfer(shell, "s2");
+  EXPECT_EQ(instances_.next_token, token + 1);
+  EXPECT_TRUE(KioskBusy(shell));
+  backend_.windows[201] = ThreeTabs();
+  ASSERT_EQ(framework_.RequestedBrowser(201, token, "Work"), first_);
+  host_.RunTasks();
+  EXPECT_EQ(BoundSpace(201), "s2");
+  EXPECT_EQ(PresentedIn(first_), 201);
   EXPECT_FALSE(KioskBusy(shell));
 }
 

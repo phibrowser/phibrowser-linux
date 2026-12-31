@@ -4,6 +4,7 @@
 #ifndef CLIENT_TEST_FAKE_SHELL_HOST_H_
 #define CLIENT_TEST_FAKE_SHELL_HOST_H_
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -714,7 +715,7 @@ class FakeShellHost : public phi_framework::PhiLinuxShellHost {
   void PostTask(phi_framework::ShellTask task,
                 void* context,
                 int32_t delay_ms) override {
-    tasks.push_back({task, context, delay_ms});
+    tasks.push_back({task, context, delay_ms, now_ms + delay_ms});
   }
 
   // Version 30 (rule 63): ANY thread may call this. The call is recorded in
@@ -728,7 +729,7 @@ class FakeShellHost : public phi_framework::PhiLinuxShellHost {
     if (!any_thread_post_result_) {
       return false;
     }
-    any_thread_tasks_.push_back({task, context, 0});
+    any_thread_tasks_.push_back({task, context, 0, 0});
     return true;
   }
 
@@ -790,13 +791,37 @@ class FakeShellHost : public phi_framework::PhiLinuxShellHost {
   }
 
   // Runs (and forgets) the tasks posted so far, as the framework would from a
-  // later UI-thread task.
+  // later UI-thread task. Their delays are ignored unless `delays_count`: then
+  // those not due yet stay, for RunFor.
   void RunTasks() {
     std::vector<Task> pending;
     pending.swap(tasks);
+    const auto later =
+        std::ranges::stable_partition(pending, [this](const Task& task) {
+          return !delays_count || task.due_ms <= now_ms;
+        });
+    tasks.assign(later.begin(), later.end());
+    pending.erase(later.begin(), later.end());
     for (const Task& task : pending) {
       task.fn(task.context);
     }
+  }
+
+  // Moves the clock on by `ms` and runs what falls due on the way, each task
+  // at its own moment, those the tasks themselves post included.
+  void RunFor(int64_t ms) {
+    const int64_t end = now_ms + ms;
+    while (true) {
+      const auto next = std::ranges::min_element(tasks, {}, &Task::due_ms);
+      if (next == tasks.end() || next->due_ms > end) {
+        break;
+      }
+      const Task task = *next;
+      tasks.erase(next);
+      now_ms = std::max(now_ms, task.due_ms);
+      task.fn(task.context);
+    }
+    now_ms = end;
   }
 
   // What PostTaskFromAnyThread answers from now on (any thread).
@@ -844,7 +869,13 @@ class FakeShellHost : public phi_framework::PhiLinuxShellHost {
     phi_framework::ShellTask fn;
     void* context;
     int32_t delay_ms;
+    int64_t due_ms;  // On the clock of now_ms.
   };
+
+  // The host's clock, moved by RunFor only.
+  int64_t now_ms = 0;
+  // Whether RunTasks leaves the tasks that are not due yet.
+  bool delays_count = false;
 
   bool create_succeeds = true;
   // Whether the overlay page said it is ready (header rule 29).

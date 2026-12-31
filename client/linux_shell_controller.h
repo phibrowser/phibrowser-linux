@@ -1233,7 +1233,8 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
     bool new_window_pages = false;
     std::vector<std::string>
         more_pages{};  // NOLINT(readability-redundant-member-init)
-    // Kept only until the selected Space is presented or its request dies.
+    // Kept only until the selected Space is presented, its request dies or
+    // the page has waited too long for that request (LimitKioskWait).
     std::shared_ptr<KioskTransfer> transfer = nullptr;
   };
   // Where OpenInSpace put a page.
@@ -1262,6 +1263,8 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
     std::string space;
     // The pages that open in it when it is there.
     std::vector<WaitingPage> pages;
+    // A transfer waited its whole time for it: the next one asks again.
+    bool overdue = false;
   };
   // What OnBrowserCreating said about a Browser, for its OnBrowserNeedsShell.
   struct Creation {
@@ -1817,6 +1820,14 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   PageWay OpenInSpace(phi_framework::ShellId shell,
                       const std::string& space,
                       WaitingPage page);
+  // Asks for a Browser of `space` in `profile`; 0 when refused.
+  uint64_t RequestBrowserOf(const std::string& space,
+                            const std::string& profile);
+  // Asks again for the Browser of the pending request `token`: what waited
+  // for that one waits for the new one, whose number is returned. 0 when
+  // nothing waits for a new one: it is refused, which leaves the first
+  // request as it was, or the first is gone.
+  uint64_t RenewRequest(uint64_t token);
   // Pages that waited for a rebuild that did not happen: each goes to its
   // source Browser, raised, when that is still there; else it is dropped.
   void FallBackPages(const std::string& space,
@@ -2510,6 +2521,10 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // still what it stands for. If not, the toolbar is told what does.
   void OpenOfferedSpace(phi_framework::ShellId shell, int32_t number);
   void DeliverKioskPage(const KioskTransfer& transfer, int64_t instance);
+  // A transfer in `page` waits a limited time for the Browser of `token`.
+  void LimitKioskWait(uint64_t token, const WaitingPage& page);
+  void EndKioskWait(uint64_t token,
+                    const std::shared_ptr<KioskTransfer>& transfer);
   void FinishKioskSwitch(Kiosk& source,
                          KioskProfileReplacement::SourceClose result);
   bool CanOpenKiosk() const;
@@ -2796,7 +2811,8 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   LoginBrowserListener* login_listener_ = nullptr;
   uint64_t login_token_ = 0;
   // Tokens of Browsers asked for and no longer wanted: a sign-in's, an
-  // Incognito Space's that went meanwhile.
+  // Incognito Space's that went meanwhile, one asked for again
+  // (RenewRequest).
   std::set<uint64_t> forgotten_tokens_;
   // The Incognito Spaces whose close is under way (Mac
   // pendingDeletionSpaceIds): not closed twice, not reaped meanwhile.

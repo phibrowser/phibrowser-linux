@@ -757,6 +757,47 @@ void LinuxShellController::TransferKioskPage(phi_framework::ShellId shell,
   }
 }
 
+// The framework announces a browser or says nothing: a request that failed is
+// only in its log (phi_framework_impl.cc, CreateRequestedBrowser), where Mac
+// calls onActivationFailed (SpaceManager.swift:11546-11553). As the Windows
+// client does for its window requests (phi_profile_service.h:213), the wait
+// ends by time. From the announcement on there is no limit.
+void LinuxShellController::LimitKioskWait(uint64_t token,
+                                          const WaitingPage& page) {
+  constexpr int kLimitMs = 20'000;
+  if (!page.transfer) {
+    return;
+  }
+  // Nothing but the one transfer and its request: whatever either has become
+  // by then, the task cannot reach anything else.
+  PostClosure(kLimitMs, [token, waiting = std::weak_ptr(page.transfer)] {
+    const auto transfer = waiting.lock();
+    if (transfer && !transfer->owner_alive.expired()) {
+      transfer->owner->EndKioskWait(token, transfer);
+    }
+  });
+}
+
+void LinuxShellController::EndKioskWait(
+    uint64_t token,
+    const std::shared_ptr<KioskTransfer>& transfer) {
+  const auto request = pending_.find(token);
+  if (request == pending_.end()) {
+    return;
+  }
+  auto& pages = request->second.pages;
+  const auto page = std::ranges::find(pages, transfer, &WaitingPage::transfer);
+  if (page == pages.end()) {
+    return;
+  }
+  std::fprintf(stderr,
+               "[PhiClient] a Kiosk's page stays: no window came for Space "
+               "%s in time\n",
+               transfer->space.c_str());
+  pages.erase(page);
+  request->second.overdue = true;
+}
+
 void LinuxShellController::DeliverKioskPage(const KioskTransfer& transfer,
                                             int64_t instance) {
   const auto presented = [&] { return transfer.Presented(*this, instance); };

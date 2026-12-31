@@ -2546,10 +2546,7 @@ void LinuxShellController::SelectSpace(phi_framework::ShellId shell,
     // leaves the window where it is. The profile id is copied first: the
     // host may re-enter.
     const std::string profile = space->profile_id;
-    const uint64_t token =
-        IsIncognitoSpaceId(space_id)
-            ? instances_host_->RequestIncognitoSpaceBrowser()
-            : instances_host_->RequestSpaceBrowser(profile.c_str());
+    const uint64_t token = RequestBrowserOf(space_id, profile);
     if (token == 0) {
       // The window stays on the Space it shows, with nothing on screen: Mac
       // goes back to the Space shown before when a spawn fails
@@ -3970,6 +3967,9 @@ phi_framework::ShellId LinuxShellController::OpenNormalWindowWithPages(
     return 0;
   }
   pending_[token] = std::move(request);
+  for (const WaitingPage& page : pending_[token].pages) {
+    LimitKioskWait(token, page);
+  }
   host_->ShowShell(shell, activate);
   return FindWindow(shell) ? shell : 0;
 }
@@ -6971,11 +6971,21 @@ LinuxShellController::PageWay LinuxShellController::OpenInSpace(
     return PageWay::kOpened;
   }
   // It waits on the request, and is gone with it.
-  const auto request =
+  auto request =
       std::find_if(pending_.begin(), pending_.end(), [&](const auto& entry) {
         return entry.second.shell == shell && entry.second.space == space;
       });
+  // Not a request a change of the Space's profile waits for: that change
+  // knows it by its number.
+  if (request != pending_.end() && request->second.overdue && page.transfer &&
+      !(profile_change_ && profile_change_->token == request->first)) {
+    request = pending_.find(RenewRequest(request->first));
+    if (request == pending_.end()) {
+      return PageWay::kNowhere;
+    }
+  }
   if (request != pending_.end()) {
+    LimitKioskWait(request->first, page);
     request->second.pages.push_back(std::move(page));
     return PageWay::kWaitsForBrowser;
   }
@@ -6992,6 +7002,46 @@ LinuxShellController::PageWay LinuxShellController::OpenInSpace(
     return PageWay::kWaitsForRebuild;
   }
   return PageWay::kNowhere;  // No Browser is coming (a refused request).
+}
+
+uint64_t LinuxShellController::RequestBrowserOf(const std::string& space,
+                                                const std::string& profile) {
+  return IsIncognitoSpaceId(space)
+             ? instances_host_->RequestIncognitoSpaceBrowser()
+             : instances_host_->RequestSpaceBrowser(profile.c_str());
+}
+
+// As Mac gives up a stalled spawn, whose late callback then makes nothing
+// (SpaceManager.swift:11343-11357 abandonStalledSpawn). Mac needs it for one
+// caller only, as its spawns report their failures.
+uint64_t LinuxShellController::RenewRequest(uint64_t token) {
+  const std::string space = pending_.at(token).space;
+  const SpaceInfo* info = space_model_.Find(space);
+  if (!info) {
+    return 0;
+  }
+  const std::string profile = info->profile_id;
+  const uint64_t renewed = RequestBrowserOf(space, profile);
+  if (renewed == 0) {
+    LogRefusedRequest(space, profile);
+    return 0;
+  }
+  // The host may have re-entered: with the first request gone, its Browser
+  // came or its window or Space went, and the new one is not wanted.
+  const auto old = pending_.find(token);
+  if (old == pending_.end()) {
+    forgotten_tokens_.insert(renewed);
+    return 0;
+  }
+  PendingBrowser request = std::move(old->second);
+  pending_.erase(old);
+  forgotten_tokens_.insert(token);
+  request.overdue = false;
+  for (const WaitingPage& page : request.pages) {
+    LimitKioskWait(renewed, page);
+  }
+  pending_[renewed] = std::move(request);
+  return renewed;
 }
 
 void LinuxShellController::OpenPage(int64_t instance, const WaitingPage& page) {
