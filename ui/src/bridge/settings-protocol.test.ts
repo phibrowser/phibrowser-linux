@@ -66,6 +66,7 @@ describe('parseSettingsState', () => {
       peekView: true,
       autoPeekView: true,
       autoPeekSameSite: false,
+      kioskCtrlAltClick: true,
       peekPanelSize: 'large',
       appearance: 'system',
       agentAccess: false,
@@ -123,6 +124,7 @@ describe('parseSettingsState', () => {
       peekView: true,
       autoPeekView: true,
       autoPeekSameSite: false,
+      kioskCtrlAltClick: true,
       peekPanelSize: 'large',
       appearance: 'system',
       agentAccess: false,
@@ -327,6 +329,15 @@ describe('parseSettingsState', () => {
     expect(parseSettingsState(STATE(',"auto_peek_same_site":true'))?.autoPeekSameSite).toBe(true);
     expect(parseSettingsState(STATE(',"auto_peek_view":"off"'))).toBeNull();
     expect(parseSettingsState(STATE(',"auto_peek_same_site":1'))).toBeNull();
+  });
+
+  // Left out while on, Mac's default (PhiPreferences.swift:196-197).
+  it('reads the Kiosk click switch, on when left out', () => {
+    expect(parseSettingsState(STATE(''))?.kioskCtrlAltClick).toBe(true);
+    expect(parseSettingsState(STATE(',"kiosk_ctrl_alt_click":false'))?.kioskCtrlAltClick).toBe(
+      false,
+    );
+    expect(parseSettingsState(STATE(',"kiosk_ctrl_alt_click":"off"'))).toBeNull();
   });
 
   // Settings Advanced: "Color appearance" is left out at System (Mac's
@@ -908,6 +919,7 @@ describe('the shared settings fixtures', () => {
       'folder',
       'group-tabs-from-links',
       'keep-pinned-tabs-loaded',
+      'kiosk-ctrl-alt-click',
       'layout-mode',
       'new-tab',
       'new-tabs-at-top',
@@ -1061,6 +1073,7 @@ describe('the shared settings fixtures', () => {
       peekView: false,
       autoPeekView: false,
       autoPeekSameSite: true,
+      kioskCtrlAltClick: false,
       peekPanelSize: 'medium',
       appearance: 'dark',
       agentAccess: true,
@@ -1981,6 +1994,9 @@ describe('the shared settings fixtures', () => {
     expect(
       JSON.parse(encodeSettingsMessage({ type: 'set_auto_peek_same_site', text: 'on' })),
     ).toEqual(JSON.parse(TO_CLIENT.get('peek-auto-same-site')!));
+    expect(
+      JSON.parse(encodeSettingsMessage({ type: 'set_kiosk_ctrl_alt_click', text: 'off' })),
+    ).toEqual(JSON.parse(TO_CLIENT.get('kiosk-ctrl-alt-click')!));
     expect(JSON.parse(encodeSettingsMessage({ type: 'set_appearance', text: 'dark' }))).toEqual(
       JSON.parse(TO_CLIENT.get('appearance')!),
     );

@@ -56,6 +56,7 @@ class SilentPort : public FrameworkPort {
  public:
   void SetPeekPreferences(bool, bool) override {}
   void SetAutoPeekSameSiteLinks(bool) override {}
+  void SetKioskPreferences(bool) override {}
   void MarkSignOutSessionDiscard() override {}
   void ConsumeSignOutSessionDiscard() override {}
   void SetMetricsReportingEnabled(bool) override {}

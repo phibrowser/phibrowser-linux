@@ -88,6 +88,11 @@ inline constexpr BoolSettingKey kAutoPeekViewEnabled{"autoPeekViewEnabled",
                                                      true};
 inline constexpr BoolSettingKey kAutoPeekSameSiteLinksEnabled{
     "autoPeekSameSiteLinksEnabled", false};
+// "Open Kiosk when clicking links with Ctrl+Alt held" (Mac PhiPreferences
+// GeneralSettings.openKioskOnCommandOptionClick, default true,
+// PhiPreferences.swift:142, :196-197; Mac's key, as on Windows).
+inline constexpr BoolSettingKey kOpenKioskOnCommandOptionClick{
+    "openKioskOnCommandOptionClick", true};
 // "Peek panel size": "large", "medium" or "small", any other value read as
 // "large" (Mac loadPeekPanelSize, PhiPreferences.swift:283-288; kept on this
 // machine, not synced).

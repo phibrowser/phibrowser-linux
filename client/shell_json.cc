@@ -1156,6 +1156,8 @@ bool ParseSettingsMessage(std::string_view json, SettingsMessage* message) {
       {"set_auto_peek_view", SettingsMessage::Type::kAutoPeekView, true},
       {"set_auto_peek_same_site", SettingsMessage::Type::kAutoPeekSameSite,
        true},
+      {"set_kiosk_ctrl_alt_click", SettingsMessage::Type::kKioskCtrlAltClick,
+       true},
       {"set_peek_panel_size", SettingsMessage::Type::kPeekPanelSize, true},
       {"set_appearance", SettingsMessage::Type::kAppearance, true},
       {"set_agent_access", SettingsMessage::Type::kAgentAccess, true},
@@ -1807,6 +1809,7 @@ std::string MakeSettingsState(const SettingsView& view) {
       {"auto_picture_in_picture", view.auto_picture_in_picture},
       {"peek_view", view.peek_view},
       {"auto_peek_view", view.auto_peek_view},
+      {"kiosk_ctrl_alt_click", view.kiosk_ctrl_alt_click},
   };
   for (const auto& [name, on] : written_when_false) {
     if (!on) {

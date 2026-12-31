@@ -134,6 +134,9 @@ class PhiFrameworkPort final : public FrameworkPort {
   void SetAutoPeekSameSiteLinks(bool enabled) override {
     framework_->SetAutoPeekSameSiteLinks(enabled);
   }
+  void SetKioskPreferences(bool open_on_ctrl_alt_click) override {
+    framework_->SetKioskPreferences(open_on_ctrl_alt_click);
+  }
   void MarkSignOutSessionDiscard() override {
     framework_->MarkSignOutSessionDiscard();
   }
@@ -451,6 +454,7 @@ struct ClientDelegate::Account final
       // and one to the same site while the same-site switch is on as well.
       port->SetPeekPreferences(PeekViewEnabled(), AutoPeekViewEnabled());
       port->SetAutoPeekSameSiteLinks(AutoPeekSameSiteLinks());
+      port->SetKioskPreferences(OpenKioskOnCtrlAltClick());
     }
     if (owner->shell_) {
       // Off, every live Peek becomes a tab; a new size places shown cards
@@ -591,6 +595,13 @@ struct ClientDelegate::Account final
   }
   void SetAutoPeekSameSiteLinks(bool on) override {
     preferences->SetSetting(kAutoPeekSameSiteLinksEnabled, on);
+    SettingsChanged();
+  }
+  bool OpenKioskOnCtrlAltClick() const override {
+    return preferences->Setting(kOpenKioskOnCommandOptionClick);
+  }
+  void SetOpenKioskOnCtrlAltClick(bool on) override {
+    preferences->SetSetting(kOpenKioskOnCommandOptionClick, on);
     SettingsChanged();
   }
   PeekSize PeekPanelSize() const override {

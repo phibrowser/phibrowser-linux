@@ -48,13 +48,13 @@ afterEach(() => {
 });
 
 describe('the Peek section of the Navigation pane', () => {
-  it('stands above URL Rules', () => {
+  it('stands below Kiosk and above URL Rules', () => {
     openPane();
     expect(
       within(pane())
         .getAllByRole('heading')
         .map((heading) => heading.textContent),
-    ).toEqual(['Peek', 'URL Rules']);
+    ).toEqual(['Kiosk', 'Peek', 'URL Rules']);
   });
 
   it('has Mac\u2019s texts and the four rows in order', () => {

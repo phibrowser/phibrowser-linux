@@ -185,6 +185,8 @@ class NoActions final : public SettingsActions {
   void SetAutoPeekViewEnabled(bool /*on*/) override {}
   bool AutoPeekSameSiteLinks() const override { return false; }
   void SetAutoPeekSameSiteLinks(bool /*on*/) override {}
+  bool OpenKioskOnCtrlAltClick() const override { return true; }
+  void SetOpenKioskOnCtrlAltClick(bool /*on*/) override {}
   PeekSize PeekPanelSize() const override { return PeekSize::kLarge; }
   void SetPeekPanelSize(PeekSize /*size*/) override {}
   LayoutMode LayoutModeSetting() const override {

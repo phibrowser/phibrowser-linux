@@ -272,6 +272,11 @@ class SettingsActions : public SyncPaneActions {
   virtual void SetAutoPeekViewEnabled(bool on) = 0;
   virtual bool AutoPeekSameSiteLinks() const = 0;
   virtual void SetAutoPeekSameSiteLinks(bool on) = 0;
+  // "Open Kiosk when clicking links with Ctrl+Alt held" (default on), Mac
+  // PhiPreferences openKioskOnCommandOptionClick; stored and pushed as the
+  // ones above.
+  virtual bool OpenKioskOnCtrlAltClick() const = 0;
+  virtual void SetOpenKioskOnCtrlAltClick(bool on) = 0;
   virtual PeekSize PeekPanelSize() const = 0;
   virtual void SetPeekPanelSize(PeekSize size) = 0;
   // "Keep pinned tabs loaded" (default on), Mac PhiPreferences
@@ -460,6 +465,7 @@ class SettingsWindow {
     kPeekView,
     kAutoPeekView,
     kAutoPeekSameSite,
+    kKioskCtrlAltClick,
     kPeekPanelSize,
     kAppearance,
     kAgentAccess,

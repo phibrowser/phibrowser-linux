@@ -213,6 +213,9 @@ export class FakeSettingsHost implements SettingsHost {
   setAutoPeekSameSite(on: boolean): void {
     this.calls.push(`setAutoPeekSameSite:${on ? 'on' : 'off'}`);
   }
+  setKioskCtrlAltClick(on: boolean): void {
+    this.calls.push(`setKioskCtrlAltClick:${on ? 'on' : 'off'}`);
+  }
   setPeekPanelSize(size: PeekPanelSize): void {
     this.calls.push(`setPeekPanelSize:${size}`);
   }

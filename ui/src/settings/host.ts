@@ -869,6 +869,11 @@ export interface SettingsState {
    * autoPeekSameSiteLinksEnabled, default off).
    */
   readonly autoPeekSameSite: boolean;
+  /**
+   * "Open Kiosk when clicking links with Ctrl+Alt held" (Mac PhiPreferences
+   * openKioskOnCommandOptionClick, default on).
+   */
+  readonly kioskCtrlAltClick: boolean;
   /** "Peek panel size" (Mac PhiPreferences peekPanelSize, default Large). */
   readonly peekPanelSize: PeekPanelSize;
   /** "Color appearance" (Mac PhiUserAppearanceChoice, default System). */
@@ -1016,6 +1021,8 @@ export interface SettingsHost {
   setAutoPeekView(on: boolean): void;
   /** The "Also peek links to the same site" switch. */
   setAutoPeekSameSite(on: boolean): void;
+  /** The "Open Kiosk when clicking links with Ctrl+Alt held" switch. */
+  setKioskCtrlAltClick(on: boolean): void;
   /** A "Peek panel size" choice (the client stores it and places shown cards again). */
   setPeekPanelSize(size: PeekPanelSize): void;
   /** A "Layout mode" card (the client stores it; every Phi window follows at once). */
@@ -1195,6 +1202,7 @@ export const INITIAL_STATE: SettingsState = {
   peekView: true,
   autoPeekView: true,
   autoPeekSameSite: false,
+  kioskCtrlAltClick: true,
   peekPanelSize: 'large',
   appearance: 'system',
   agentAccess: false,

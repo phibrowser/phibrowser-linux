@@ -110,6 +110,9 @@ class FakePort : public FrameworkPort {
   void SetAutoPeekSameSiteLinks(bool enabled) override {
     log.push_back(enabled ? "peek-same-site=1" : "peek-same-site=0");
   }
+  void SetKioskPreferences(bool open_on_ctrl_alt_click) override {
+    log.push_back(open_on_ctrl_alt_click ? "kiosk-click=1" : "kiosk-click=0");
+  }
   void MarkSignOutSessionDiscard() override { log.push_back("mark-discard"); }
   void ConsumeSignOutSessionDiscard() override {
     log.push_back("consume-discard");
@@ -4923,6 +4926,40 @@ TEST_F(DeveloperSettingsTest, TheSameSitePeekSwitchIsStoredShownAndPushed) {
   EXPECT_EQ(Member(Last(), "auto_peek_same_site"), "(absent)") << Last();
   EXPECT_EQ(std::count(port_.log.begin(), port_.log.end(), "peek-same-site=0"),
             1);
+}
+
+// "Open Kiosk when clicking links with Ctrl+Alt held" (Mac
+// openKioskOnCommandOptionClick, default true, PhiPreferences.swift:196-197):
+// a profile without the value starts with it on; stored, shown and pushed at
+// once (phi_framework_api.h SetKioskPreferences).
+TEST_F(DeveloperSettingsTest, TheKioskClickSwitchIsStoredShownAndPushed) {
+  Start();
+  EXPECT_EQ(std::count(port_.log.begin(), port_.log.end(), "kiosk-click=1"), 1);
+  EXPECT_EQ(std::count(port_.log.begin(), port_.log.end(), "kiosk-click=0"), 0);
+  OpenSettings();
+  EXPECT_EQ(Member(Last(), "kiosk_ctrl_alt_click"), "(absent)") << Last();
+  port_.log.clear();
+  Send(R"({"v":1,"type":"set_kiosk_ctrl_alt_click","text":"off"})");
+  EXPECT_FALSE(OpenGlobalPreferences(root_.string())
+                   ->Setting(kOpenKioskOnCommandOptionClick));
+  EXPECT_TRUE(JsonEq(R"(false)", Member(Last(), "kiosk_ctrl_alt_click")))
+      << Last();
+  EXPECT_EQ(std::count(port_.log.begin(), port_.log.end(), "kiosk-click=0"), 1);
+  EXPECT_EQ(std::count(port_.log.begin(), port_.log.end(), "kiosk-click=1"), 0);
+  port_.log.clear();
+  Send(R"({"v":1,"type":"set_kiosk_ctrl_alt_click","text":"on"})");
+  EXPECT_TRUE(OpenGlobalPreferences(root_.string())
+                  ->Setting(kOpenKioskOnCommandOptionClick));
+  EXPECT_EQ(Member(Last(), "kiosk_ctrl_alt_click"), "(absent)") << Last();
+  EXPECT_EQ(std::count(port_.log.begin(), port_.log.end(), "kiosk-click=1"), 1);
+}
+
+TEST_F(DeveloperSettingsTest, TheKioskClickSwitchOffIsPushedAtTheNextStart) {
+  OpenGlobalPreferences(root_.string())
+      ->SetSetting(kOpenKioskOnCommandOptionClick, false);
+  Start();
+  EXPECT_EQ(std::count(port_.log.begin(), port_.log.end(), "kiosk-click=0"), 1);
+  EXPECT_EQ(std::count(port_.log.begin(), port_.log.end(), "kiosk-click=1"), 0);
 }
 
 TEST_F(DeveloperSettingsTest, TheSameSitePeekSwitchOnIsPushedAtTheNextStart) {

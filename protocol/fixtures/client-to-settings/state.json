@@ -58,6 +58,7 @@
   "peek_panel_size": "medium",
   "auto_peek_view": false,
   "auto_peek_same_site": true,
+  "kiosk_ctrl_alt_click": false,
   "appearance": "dark",
   "agent_access": true,
   "unstyled_operating_page": true,

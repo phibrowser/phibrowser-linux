@@ -69,6 +69,9 @@ class FrameworkPort {
   virtual void SetPeekPreferences(bool enabled, bool auto_enabled) = 0;
   // PhiFramework::SetAutoPeekSameSiteLinks (phi_framework_api.h:2082-2090).
   virtual void SetAutoPeekSameSiteLinks(bool enabled) = 0;
+  // PhiFramework::SetKioskPreferences: whether a link clicked with Ctrl+Alt
+  // held opens in a Kiosk.
+  virtual void SetKioskPreferences(bool open_on_ctrl_alt_click) = 0;
   // phi_framework_api.h:856-867.
   virtual void MarkSignOutSessionDiscard() = 0;
   virtual void ConsumeSignOutSessionDiscard() = 0;

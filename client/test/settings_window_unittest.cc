@@ -424,6 +424,11 @@ class FakeSettingsActions final : public SettingsActions {
     calls.push_back(on ? "auto_peek_same_site:on" : "auto_peek_same_site:off");
     auto_peek_same_site = on;
   }
+  bool OpenKioskOnCtrlAltClick() const override { return kiosk_click; }
+  void SetOpenKioskOnCtrlAltClick(bool on) override {
+    calls.push_back(on ? "kiosk_click:on" : "kiosk_click:off");
+    kiosk_click = on;
+  }
   PeekSize PeekPanelSize() const override {
     return PeekSizeFromName(peek_size);
   }
@@ -572,6 +577,7 @@ class FakeSettingsActions final : public SettingsActions {
   bool peek_view = true;
   bool auto_peek_view = true;  // Mac's defaults.
   bool auto_peek_same_site = false;
+  bool kiosk_click = true;
   std::string peek_size = "large";
   int appearance = 0;  // System, Mac's default.
   bool always_show_url_path = false;
@@ -1594,6 +1600,30 @@ TEST_F(SettingsWindowTest, AnAutomaticPeekSwitchWithAnotherTextIsDropped) {
       shell, R"({"v":1,"type":"set_auto_peek_same_site","text":"yes"})");
   host_.RunTasks();
   EXPECT_TRUE(actions_.calls.empty());
+}
+
+// "Open Kiosk when clicking links with Ctrl+Alt held" (default on, Mac
+// PhiPreferences.swift:196-197): left out of the state while on; the message
+// reaches the actions from a task, any other text is dropped.
+TEST_F(SettingsWindowTest, TheStateCarriesTheKioskClickSwitchWhileOff) {
+  Up();
+  EXPECT_EQ(Member(LastPost(), "kiosk_ctrl_alt_click"), "(absent)")
+      << LastPost();
+  actions_.kiosk_click = false;
+  window_.Refresh();
+  EXPECT_TRUE(JsonEq(R"(false)", Member(LastPost(), "kiosk_ctrl_alt_click")))
+      << LastPost();
+}
+
+TEST_F(SettingsWindowTest, TheKioskClickSwitchReachesTheActionsFromATask) {
+  const auto shell = Up();
+  window_.OnPageMessage(
+      shell, R"({"v":1,"type":"set_kiosk_ctrl_alt_click","text":"no"})");
+  window_.OnPageMessage(
+      shell, R"({"v":1,"type":"set_kiosk_ctrl_alt_click","text":"off"})");
+  EXPECT_TRUE(actions_.calls.empty());
+  host_.RunTasks();
+  EXPECT_EQ(actions_.calls, (std::vector<std::string>{"kiosk_click:off"}));
 }
 
 // The state carries the stored value, left out

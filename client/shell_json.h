@@ -647,6 +647,8 @@ std::string MakeOnboardingState(const OnboardingView& view);
 //                  tabs and bookmarks")
 //   set_auto_peek_same_site: text "on" or "off" ("Also peek links to the
 //                  same site")
+//   set_kiosk_ctrl_alt_click: text "on" or "off" ("Open Kiosk when clicking
+//                  links with Ctrl+Alt held")
 //   set_peek_panel_size: text "large", "medium" or "small" ("Peek panel
 //                  size")
 //   set_appearance: text "system", "light" or "dark" ("Color
@@ -748,6 +750,7 @@ struct SettingsMessage {
     kPeekView,
     kAutoPeekView,
     kAutoPeekSameSite,
+    kKioskCtrlAltClick,
     kPeekPanelSize,
     kAppearance,
     kAgentAccess,
@@ -1146,6 +1149,9 @@ struct SettingsView {
   // to the same site" (default off, left out while off).
   bool auto_peek_view = true;
   bool auto_peek_same_site = false;
+  // "kiosk_ctrl_alt_click": "Open Kiosk when clicking links with Ctrl+Alt
+  // held" (default on, left out while on).
+  bool kiosk_ctrl_alt_click = true;
   // "keep_pinned_tabs_loaded": "Keep pinned tabs loaded" (default on, left out
   // while on).
   bool keep_pinned_tabs_loaded = true;

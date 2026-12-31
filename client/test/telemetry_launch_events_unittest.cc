@@ -150,6 +150,7 @@ const std::set<std::string> kSnapshotKeys = {
     "restore_last_session_enabled",
     "developer_mode_enabled",
     "cdp_agent_access_enabled",
+    "open_kiosk_on_command_option_click",
     "auto_tab_groups_enabled",
     "agent_user_spaces_enabled",
 };
@@ -172,6 +173,7 @@ TEST(TelemetryLaunchEventsTest, TheSnapshotOfTheDefaults) {
   EXPECT_EQ(snapshot.FindBool("restore_last_session_enabled"), true);
   EXPECT_EQ(snapshot.FindBool("developer_mode_enabled"), false);
   EXPECT_EQ(snapshot.FindBool("cdp_agent_access_enabled"), false);
+  EXPECT_EQ(snapshot.FindBool("open_kiosk_on_command_option_click"), true);
   EXPECT_EQ(snapshot.FindBool("auto_tab_groups_enabled"), false);
   EXPECT_EQ(snapshot.FindBool("agent_user_spaces_enabled"), false);
 }
@@ -190,6 +192,7 @@ TEST(TelemetryLaunchEventsTest, TheSnapshotReadsEverySetting) {
   preferences.SetSetting(kRestoreLastSession, false);
   preferences.SetSetting(kDeveloperModeEnabled, true);
   preferences.SetSetting(kCDPAgentAccessEnabled, true);
+  preferences.SetSetting(kOpenKioskOnCommandOptionClick, false);
   preferences.SetSetting(kGroupTabsOpenedFromLinks, true);
   preferences.SetSetting(kAgentUserSpaceOperationsEnabled, true);
   const base::DictValue snapshot = UserDefaultsSnapshotProperties(
@@ -205,6 +208,7 @@ TEST(TelemetryLaunchEventsTest, TheSnapshotReadsEverySetting) {
   EXPECT_EQ(snapshot.FindBool("restore_last_session_enabled"), false);
   EXPECT_EQ(snapshot.FindBool("developer_mode_enabled"), true);
   EXPECT_EQ(snapshot.FindBool("cdp_agent_access_enabled"), true);
+  EXPECT_EQ(snapshot.FindBool("open_kiosk_on_command_option_click"), false);
   EXPECT_EQ(snapshot.FindBool("auto_tab_groups_enabled"), true);
   EXPECT_EQ(snapshot.FindBool("agent_user_spaces_enabled"), true);
 

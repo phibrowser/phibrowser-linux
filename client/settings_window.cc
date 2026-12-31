@@ -307,6 +307,7 @@ void SettingsWindow::Send() {
     view.peek_view = actions_->PeekViewEnabled();
     view.auto_peek_view = actions_->AutoPeekViewEnabled();
     view.auto_peek_same_site = actions_->AutoPeekSameSiteLinks();
+    view.kiosk_ctrl_alt_click = actions_->OpenKioskOnCtrlAltClick();
     view.peek_panel_size = actions_->PeekPanelSize();
     view.default_browser = DefaultBrowserText(actions_->DefaultBrowserStatus());
     view.appearance = actions_->Appearance();
@@ -620,6 +621,7 @@ void SettingsWindow::OnPageMessage(phi_framework::ShellId shell,
     case SettingsMessage::Type::kPeekView:
     case SettingsMessage::Type::kAutoPeekView:
     case SettingsMessage::Type::kAutoPeekSameSite:
+    case SettingsMessage::Type::kKioskCtrlAltClick:
     case SettingsMessage::Type::kDeveloperMode:
     case SettingsMessage::Type::kDoubleClickClose:
     case SettingsMessage::Type::kGroupTabsFromLinks:
@@ -660,6 +662,8 @@ void SettingsWindow::OnPageMessage(phi_framework::ShellId shell,
                    ? Intent::kAutoPeekView
                : message.type == SettingsMessage::Type::kAutoPeekSameSite
                    ? Intent::kAutoPeekSameSite
+               : message.type == SettingsMessage::Type::kKioskCtrlAltClick
+                   ? Intent::kKioskCtrlAltClick
                : message.type == SettingsMessage::Type::kAgentAccess
                    ? Intent::kAgentAccess
                : message.type == SettingsMessage::Type::kUnstyledOperatingPage
@@ -1011,6 +1015,11 @@ void SettingsWindow::RunPosted(void* context) {
     case Intent::kAutoPeekSameSite:
       if (window->actions_) {
         window->actions_->SetAutoPeekSameSiteLinks(posted->text == "on");
+      }
+      break;
+    case Intent::kKioskCtrlAltClick:
+      if (window->actions_) {
+        window->actions_->SetOpenKioskOnCtrlAltClick(posted->text == "on");
       }
       break;
     case Intent::kPeekPanelSize:

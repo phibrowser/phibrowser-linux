@@ -15,6 +15,37 @@ const PEEK_SIZES: readonly { readonly size: PeekPanelSize; readonly label: strin
 ];
 
 /**
+ * Mac's "Kiosk" section (NavigationsSettingsView.swift:42-101). Of its rows
+ * Linux has the one for a link clicked with Ctrl+Alt held (Mac's Command and
+ * Option).
+ */
+function KioskSection({
+  host,
+  state,
+}: {
+  readonly host: SettingsHost;
+  readonly state: SettingsState;
+}) {
+  const headingId = useId();
+  return (
+    <section className="section" aria-labelledby={headingId}>
+      <h2 id={headingId} className="section-title">
+        {t('settings.navigations.kiosk.sectionTitle')}
+      </h2>
+      <p className="hint section-hint">{t('settings.navigations.kiosk.sectionDescription')}</p>
+      <ToggleRow
+        title={t('linux.navigations.kiosk.ctrlAlt.title')}
+        description={t('linux.navigations.kiosk.ctrlAlt.description')}
+        on={state.kioskCtrlAltClick}
+        onChange={(on) => {
+          host.setKioskCtrlAltClick(on);
+        }}
+      />
+    </section>
+  );
+}
+
+/**
  * Mac's "Peek" section (NavigationsSettingsView.swift:101-163): the switch,
  * the automatic Peek of a pinned tab's or bookmark's links and its same-site
  * option (:121-139), and the card's width. The automatic row is disabled
@@ -86,10 +117,10 @@ function PeekSection({
 }
 
 /**
- * The Navigation pane: Mac's "Peek" section and, below it, its "URL Rules"
- * section with the one row that opens the URL rules editor (Mac
+ * The Navigation pane: Mac's "Kiosk" and "Peek" sections and, below them, its
+ * "URL Rules" section with the one row that opens the URL rules editor (Mac
  * NavigationsSettingsView.swift:166-187: the title, the description under it,
- * a chevron). Mac's third section, Kiosk, has nothing on Linux.
+ * a chevron).
  */
 export function NavigationPane({
   host,
@@ -102,6 +133,7 @@ export function NavigationPane({
 }) {
   return (
     <>
+      <KioskSection host={host} state={state} />
       <PeekSection host={host} state={state} />
       <section className="section">
         <h2 className="section-title">{t('settings.navigations.urlRules.sectionTitle')}</h2>

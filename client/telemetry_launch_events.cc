@@ -132,6 +132,8 @@ base::DictValue UserDefaultsSnapshotProperties(
                  preferences.Setting(kDeveloperModeEnabled));
   properties.Set("cdp_agent_access_enabled",
                  preferences.Setting(kCDPAgentAccessEnabled));
+  properties.Set("open_kiosk_on_command_option_click",
+                 preferences.Setting(kOpenKioskOnCommandOptionClick));
   properties.Set("auto_tab_groups_enabled",
                  preferences.Setting(kGroupTabsOpenedFromLinks));
   // Mac has no such switch; Windows' key (phi_client_analytics.cc:85).
