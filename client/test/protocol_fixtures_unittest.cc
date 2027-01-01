@@ -2248,7 +2248,9 @@ TEST(OverlayFixturesTest, TheSpaceChooserIsTheFixture) {
   chooser.theme = "mint";
   chooser.items = {{"s1", "Work", "emoji:1F4BC", "mint", true},
                    {"s2", "Play", "", "", false},
-                   {"space.incognito", "Incognito", "emoji:1F977", "", false}};
+                   {"space.incognito", "Incognito", "emoji:1F977", "", false},
+                   {"__phi_kiosk__", "Kiosk", "phi:phi-icon-window", "", false,
+                    /*action=*/true}};
   EXPECT_TRUE(JsonEq(LoadCompact("client-to-overlay", "open-space-chooser"),
                      MakeOverlayOpenSpaceChooser(24, chooser)));
 }

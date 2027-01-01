@@ -463,14 +463,30 @@ describe('client -> overlay fixtures', () => {
       id: 24,
       theme: 'mint',
       items: [
-        { id: 's1', name: 'Work', icon: 'emoji:1F4BC', theme: 'mint', current: true },
-        { id: 's2', name: 'Play', icon: '', theme: '', current: false },
+        {
+          id: 's1',
+          name: 'Work',
+          icon: 'emoji:1F4BC',
+          theme: 'mint',
+          current: true,
+          action: false,
+        },
+        { id: 's2', name: 'Play', icon: '', theme: '', current: false, action: false },
         {
           id: 'space.incognito',
           name: 'Incognito',
           icon: 'emoji:1F977',
           theme: '',
           current: false,
+          action: false,
+        },
+        {
+          id: '__phi_kiosk__',
+          name: 'Kiosk',
+          icon: 'phi:phi-icon-window',
+          theme: '',
+          current: false,
+          action: true,
         },
       ],
     });
@@ -485,6 +501,7 @@ describe('client -> overlay fixtures', () => {
       { items: [{ ...row, icon: undefined }] },
       { items: [{ ...row, theme: null }] },
       { items: [{ ...row, current: 'yes' }] },
+      { items: [{ ...row, action: 'yes' }] },
       { items: [row, row] },
       { id: 0 },
     ]) {

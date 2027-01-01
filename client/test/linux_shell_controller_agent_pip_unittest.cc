@@ -155,6 +155,18 @@ class AgentPipTest : public IncognitoSpaceTest {
   // The ids of the last spaces slice of `shell`, in order.
   std::vector<std::string> IdsOf(ShellId shell) { return SpaceIds(shell); }
 
+  // The pages the client opened, without what it only read.
+  std::vector<std::string> Opens() const {
+    std::vector<std::string> opens;
+    for (const std::string& call : tabs_.calls) {
+      if (call.rfind("open", 0) == 0 || call.rfind("navigate", 0) == 0 ||
+          call.rfind("inplace", 0) == 0) {
+        opens.push_back(call);
+      }
+    }
+    return opens;
+  }
+
   GrantingAgentBrowsers browsers_;
   int64_t now_ms_ = 10'000'000;
   std::vector<std::unique_ptr<bool>> answers_;
@@ -317,6 +329,58 @@ TEST_F(AgentPipTest, APressPresentsTheAgentsBrowser) {
   EXPECT_EQ(300, host_.presented_instance(first_));
   EXPECT_EQ(kAgentSpace, CurrentOf(first_));
   EXPECT_EQ(0, host_.dead_id_calls + host_.bad_instance_calls);
+}
+
+// An address typed in the shown agent Space that a rule asks about: the
+// chooser has no Kiosk row, an answer with its id is not taken, and the next
+// one keeps the page in the agent's Browser.
+TEST_F(AgentPipTest, AnAskFromItOffersNoKiosk) {
+  Start();
+  TaskRuns("t1", 300);
+  Page(first_,
+       "{\"v\":1,\"type\":\"space_select\",\"space_id\":\"agentspace-1\"}");
+  controller_.AskSpaceForUrl("http://ask.test/", "__phi_kiosk__", 300, false);
+  host_.RunTasks();
+  std::string open;
+  for (const auto& post : port_.posts) {
+    if (post.json.find("\"kind\":\"space_chooser\"") != std::string::npos) {
+      open = post.json;
+    }
+  }
+  ASSERT_NE(open, "");
+  EXPECT_NE(open.find("\"id\":\"space.incognito\""), std::string::npos);
+  EXPECT_EQ(open.find("__phi_kiosk__"), std::string::npos);
+  const std::string id = std::to_string(OverlayId(open));
+  tabs_.calls.clear();
+  controller_.OnOverlayMessage(first_, ("{\"v\":1,\"type\":\"choose\",\"id\":" +
+                                        id + ",\"item\":\"__phi_kiosk__\"}")
+                                           .c_str());
+  host_.RunTasks();
+  EXPECT_TRUE(instances_.kiosks.empty());
+  controller_.OnOverlayMessage(
+      first_,
+      ("{\"v\":1,\"type\":\"dismiss\",\"id\":" + id + ",\"reason\":\"escape\"}")
+          .c_str());
+  host_.RunTasks();
+  EXPECT_TRUE(instances_.kiosks.empty());
+  EXPECT_EQ(std::vector<std::string>{"open_bypass 300 http://ask.test/"},
+            Opens());
+}
+
+// The source of an ask for Kiosk is gone and the window used last shows the
+// agent Space: no Kiosk from there, the default Space takes the URL.
+TEST_F(AgentPipTest, AGoneAskOpensNoKioskFromIt) {
+  Start();
+  TaskRuns("t1", 300);
+  Page(first_,
+       "{\"v\":1,\"type\":\"space_select\",\"space_id\":\"agentspace-1\"}");
+  tabs_.calls.clear();
+  controller_.AskSpaceForUrl("http://ask.test/", "__phi_kiosk__", 999, false);
+  host_.RunTasks();
+  EXPECT_TRUE(instances_.kiosks.empty());
+  EXPECT_EQ(CurrentOf(first_), "default-space");
+  EXPECT_EQ(std::vector<std::string>{"open_bypass 100 http://ask.test/"},
+            Opens());
 }
 
 // A user's Space hides it again; the agent's Browser stays (it is driven

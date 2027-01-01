@@ -781,8 +781,8 @@ describe('OverlayApp space chooser', () => {
     id: 24,
     theme: 'mint',
     items: [
-      { id: 's1', name: 'Work', icon: '', theme: 'mint', current: true },
-      { id: 's2', name: 'Play', icon: '', theme: '', current: false },
+      { id: 's1', name: 'Work', icon: '', theme: 'mint', current: true, action: false },
+      { id: 's2', name: 'Play', icon: '', theme: '', current: false, action: false },
     ],
   } as const;
   const list = () => screen.getByRole('listbox', { name: 'Open in Space' });

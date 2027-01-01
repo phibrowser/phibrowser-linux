@@ -156,6 +156,7 @@
   "common.quitConfirmation.title": "Are you sure you want to quit Phi?",
   "common.quitConfirmation.message": "Any unsaved changes may be lost.",
   "spaces.builtIn.incognito.routingTargetName": "Incognito",
+  "sidebar.urlRulesEditor.target.kioskOption": "Kiosk",
   "spaces.closeIncognitoConfirmation.title": "This will also close this Incognito Space, are you sure?",
   "spaces.closeIncognitoConfirmation.doNotAskAgainCheckbox": "Do not ask again",
   "history.delete.confirmMessage": "This action can't be undone.",

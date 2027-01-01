@@ -266,6 +266,11 @@ class InstanceHost {
   // PhiFramework::SetSpaceMenu: replaces the Space list of the page context
   // menu's "Open Link in Space" (space_menu.h makes the JSON).
   virtual void SetSpaceMenu(const char* json) = 0;
+  // PhiFramework::OpenUrlInKiosk: `url` in a new Kiosk window of the profile
+  // of the Browser `source`. False when there is none or the Kiosk was not
+  // made: the caller then sees to the URL. The Kiosk's shell is asked for
+  // before this returns.
+  virtual bool OpenUrlInKiosk(int64_t source, const char* url) = 0;
   // PhiFramework::MaterializeGhostWindow: rebuilds a parked window of the
   // last session; 0 rebuilt (or started, its profile loading), 1 refused for
   // now, 2 no such ghost. The Browser may arrive before this returns.
@@ -304,6 +309,7 @@ class FrameworkInstanceHost final : public InstanceHost {
   void SetWindowSpace(int64_t window_id, const char* space_id) override;
   void SetSpaceRoutingTable(const char* json) override;
   void SetSpaceMenu(const char* json) override;
+  bool OpenUrlInKiosk(int64_t source, const char* url) override;
   int MaterializeGhostWindow(const char* profile_id, int window_id) override;
   bool DropGhostWindow(const char* profile_id, int window_id) override;
   void SetWindowClose(const std::string& close_id,

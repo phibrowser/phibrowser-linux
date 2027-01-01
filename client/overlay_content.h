@@ -272,9 +272,10 @@ struct ThemePickerSpec {
 // The Space chooser of a URL rule marked "ask every time" (Mac
 // SpaceChooserView.swift and PhiChromiumCoordinator.swift:2165-2230): a
 // list of destinations over a dimmed ground on the whole client area, no
-// title. Each row is a destination: `id` a Space id or the generic Incognito
-// target, `name`, `icon` (a Phi icon value), `theme` (the Space's theme id,
-// "" for the default: the row's colour) and `current` (marked "Current").
+// title. Each row is a destination: `id` a Space id, the generic Incognito
+// target, or Kiosk; `name`, `icon` (a Phi icon value), `theme` (the Space's
+// theme id, "" for the default: the row's colour) and `current` (marked
+// "Current").
 // The first row starts selected (Mac :59). `theme` of the spec is the
 // current Space's (the box's colour). A row chosen answers kChosen with its
 // id; Escape answers kEscape, a press on the dimmed ground kOutsideClick
@@ -285,6 +286,9 @@ struct SpaceChooserItem {
   std::string icon;
   std::string theme;
   bool current = false;
+  // No Space but an action, set apart from the rows above it and in neutral
+  // colours: Kiosk.
+  bool action = false;
   bool operator==(const SpaceChooserItem&) const = default;
 };
 

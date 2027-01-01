@@ -186,7 +186,7 @@ export interface OpenTabSearchMessage {
 }
 /** One destination of the Space chooser. */
 export interface SpaceChooserRow {
-  /** A Space id or the generic Incognito target. */
+  /** A Space id, the generic Incognito target or the Kiosk target. */
   readonly id: string;
   readonly name: string;
   /** A Phi icon value; "" for none. */
@@ -195,6 +195,8 @@ export interface SpaceChooserRow {
   readonly theme: string;
   /** Marked "Current". */
   readonly current: boolean;
+  /** No Space but an action (Kiosk): set apart, in neutral colours. */
+  readonly action: boolean;
 }
 /**
  * The Space chooser of an "ask every time" URL rule (Mac
@@ -930,6 +932,7 @@ function parseChooserRows(raw: unknown): SpaceChooserRow[] | null {
   for (const item of raw as unknown[]) {
     if (!isRecord(item)) return null;
     const { id, name, icon, theme, current } = item;
+    const action = optionalBool(item['action'], false);
     if (
       typeof id !== 'string' ||
       id === '' ||
@@ -937,11 +940,12 @@ function parseChooserRows(raw: unknown): SpaceChooserRow[] | null {
       typeof name !== 'string' ||
       typeof icon !== 'string' ||
       typeof theme !== 'string' ||
-      typeof current !== 'boolean'
+      typeof current !== 'boolean' ||
+      action === null
     ) {
       return null;
     }
-    rows.push({ id, name, icon, theme, current });
+    rows.push({ id, name, icon, theme, current, action });
   }
   return rows;
 }

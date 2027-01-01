@@ -84,6 +84,7 @@
 #include "client/tab_state.h"
 #include "client/trim.h"
 #include "client/url_routing_table.h"
+#include "client/url_rule_editing.h"
 #include "client/url_rule_store.h"
 #include "client/window_answers.h"
 #include "client/window_spaces.h"
@@ -7105,11 +7106,15 @@ void LinuxShellController::AskNow(const SpaceAsk& ask) {
     return;
   }
   // The Browser is gone: the rule's target takes it, rather than dropping
-  // the URL (Mac :2144-2153; RouteUrlNow finds the window used last).
+  // the URL (Mac :492-516; RouteUrlNow finds the window used last).
   const Window* window =
       owner == instance_shell_.end() ? nullptr : FindWindow(owner->second);
   if (!window) {
-    RouteUrlNow(ask.rule_target, ask.url, ask.source, ask.new_tab);
+    if (ask.rule_target == kKioskRuleTarget) {
+      OpenKioskWithoutSource(ask.url);
+    } else {
+      RouteUrlNow(ask.rule_target, ask.url, ask.source, ask.new_tab);
+    }
     return;
   }
   // Its window shows another Space: nobody can answer for it, so it stays
@@ -7139,8 +7144,9 @@ SpaceChooserSpec LinuxShellController::ChooserFor(int64_t source) const {
   // The current Space first, then the other user Spaces in their order;
   // one generic Incognito row, first when the source is an Incognito Space
   // and then the current one, else after the user Spaces (Mac :2165-2186,
-  // :2210-2215). No Kiosk row. Each row in its Space's theme
-  // (:2196-2224); the box in the current Space's (:2226-2230).
+  // :2210-2215); Kiosk last, never the current one (:553-571). Each
+  // Space's row in its theme (:2196-2224); the box in the current Space's
+  // (:2226-2230).
   const std::string current = space_model_.SpaceOfWindow(source);
   const bool incognito = IsIncognitoSpaceId(current);
   SpaceChooserSpec chooser;
@@ -7163,6 +7169,14 @@ SpaceChooserSpec LinuxShellController::ChooserFor(int64_t source) const {
     chooser.items.insert(chooser.items.begin(), row);
   } else {
     chooser.items.push_back(row);
+  }
+  // An agent Space's page does not leave it for a Kiosk. Mac's window glyph
+  // (kioskRuleTargetSpace, SpaceManager.swift:498).
+  if (!agent_instances_.contains(source)) {
+    chooser.items.push_back(
+        {kKioskRuleTarget,
+         std::string(i18n::T("sidebar.urlRulesEditor.target.kioskOption")),
+         "phi:phi-icon-window", "", /*current=*/false, /*action=*/true});
   }
   if (const SpaceInfo* space = space_model_.FindStored(current)) {
     chooser.theme = space->theme;
@@ -7192,10 +7206,12 @@ void LinuxShellController::AnswerAsk(phi_framework::ShellId shell,
   }
   // A row chosen goes there (Mac :2231-2238); Escape, the dimmed ground or
   // the Space leaving the window keep it here (:66-69, :90, :2367-2383).
-  if (result.kind == OverlayResult::Kind::kChosen) {
-    RouteUrlNow(result.id, ask.url, ask.source, ask.new_tab);
-  } else {
+  if (result.kind != OverlayResult::Kind::kChosen) {
     KeepUrlHere(ask);
+  } else if (result.id == kKioskRuleTarget) {
+    OpenAskedKiosk(ask);
+  } else {
+    RouteUrlNow(result.id, ask.url, ask.source, ask.new_tab);
   }
   if (dismissed && result.reason == DismissReason::kSpaceSwitch) {
     // Nobody can answer the ones waiting either: each stays in its Space,
@@ -7230,6 +7246,48 @@ void LinuxShellController::ShowNextAsk(phi_framework::ShellId shell) {
     asks->second.waiting.pop_front();
     AskNow(next);
   }
+}
+
+bool LinuxShellController::OpenKioskFrom(int64_t source,
+                                         const std::string& url) {
+  return SpacesEnabled() && source != 0 && !agent_instances_.contains(source) &&
+         instances_host_->OpenUrlInKiosk(source, url.c_str());
+}
+
+void LinuxShellController::OpenAskedKiosk(const SpaceAsk& ask) {
+  if (!OpenKioskFrom(ask.source, ask.url)) {
+    KeepUrlHere(ask);
+    return;
+  }
+  // A stranded new tab stays, as a clean New Tab page. Its window may have
+  // gone inside the call above: then there is none.
+  if (const int32_t tab = instance_shell_.contains(ask.source)
+                              ? StrandedNewTab(ask.source)
+                              : 0) {
+    ResetNewTab(ask.source, tab);
+  }
+}
+
+void LinuxShellController::OpenKioskWithoutSource(const std::string& url) {
+  const phi_framework::ShellId shell = FocusedNormalShell();
+  const Window* used = FindWindow(shell);
+  if (used && OpenKioskFrom(used->presented, url)) {
+    return;
+  }
+  // Looked up again: the call above may have closed the window.
+  if (!FindWindow(shell) && AnyPhiWindowOpen()) {
+    // Only incognito windows are open: a new normal window takes it, as a
+    // link from another program.
+    if (OpenNormalWindowWithPages(DefaultSpaceId(),
+                                  {WaitingPage{url, /*bypass_routing=*/true}},
+                                  /*activate=*/true) == 0) {
+      std::fprintf(stderr,
+                   "[PhiClient] url rule: a page for a Kiosk is dropped: no "
+                   "normal Phi window could be opened\n");
+    }
+    return;
+  }
+  RouteUrlNow(DefaultSpaceId(), url, /*source_window=*/0);
 }
 
 void LinuxShellController::KeepUrlHere(const SpaceAsk& ask) {

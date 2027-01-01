@@ -220,6 +220,18 @@ class FakeInstanceHost : public InstanceHost {
     space_menus.emplace_back(json);
   }
   std::vector<std::string> space_menus;
+  // Answers `kiosk_answer`, after calling `on_kiosk` (the framework asks for
+  // the Kiosk's shell inside the call).
+  bool OpenUrlInKiosk(int64_t source, const char* url) override {
+    kiosks.emplace_back(source, url);
+    if (on_kiosk) {
+      on_kiosk();
+    }
+    return kiosk_answer;
+  }
+  std::vector<std::pair<int64_t, std::string>> kiosks;
+  std::function<void()> on_kiosk;
+  bool kiosk_answer = true;
   // MaterializeGhostWindow answers `materialize_answer`, after calling
   // `on_materialize` (a synchronous call back, as the framework rebuilds the
   // window inside the call).

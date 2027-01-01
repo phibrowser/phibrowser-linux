@@ -156,6 +156,7 @@
   "common.quitConfirmation.title": "Mac key; Localizable.xcstrings:39346. Was ui_strings.h kQuitConfirmTitle.",
   "common.quitConfirmation.message": "Mac key; Localizable.xcstrings:39226. Was ui_strings.h kQuitConfirmBody.",
   "spaces.builtIn.incognito.routingTargetName": "Mac key; Localizable.xcstrings:127639. Was ui_strings.h kIncognitoRuleTargetName.",
+  "sidebar.urlRulesEditor.target.kioskOption": "Mac key (Swift SpaceManager.swift kioskRuleTargetSpace), one string for the rules editor and the Space chooser, as on Mac.",
   "spaces.closeIncognitoConfirmation.title": "Mac key; Localizable.xcstrings:127939. Was ui_strings.h kCloseIncognitoTitle.",
   "spaces.closeIncognitoConfirmation.doNotAskAgainCheckbox": "Mac key; Localizable.xcstrings:127879. Was ui_strings.h kCloseIncognitoDoNotAsk.",
   "history.delete.confirmMessage": "Mac key; Localizable.xcstrings:51398. Was ui_strings.h kDeleteHistoryBody.",

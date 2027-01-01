@@ -1,7 +1,7 @@
 // Copyright 2026 Phinomenon Inc.
 // Licensed under the Apache License, Version 2.0; see the LICENSE file.
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { OpenSpaceChooserMessage, SpaceChooserRow } from '../bridge';
 import { PhiIcon } from '../app/PhiIcon';
 import { phiIconId } from '../app/phi-icon-value';
@@ -18,8 +18,12 @@ interface SpaceChooserProps {
   readonly onDismiss: (reason: 'escape' | 'outside') => void;
 }
 
-/** A row's colours, both appearances (Mac PhiChromiumCoordinator.swift:2196-2224). */
-function rowVariables(row: SpaceChooserRow): CSSProperties {
+/**
+ * A row's colours, both appearances (Mac PhiChromiumCoordinator.swift:2196-2224);
+ * an action's are the style sheet's.
+ */
+function rowVariables(row: SpaceChooserRow): CSSProperties | undefined {
+  if (row.action) return undefined;
   const color = findTheme(row.theme).themeColor;
   return {
     '--row-bg-light': tinted(color.light),
@@ -46,7 +50,8 @@ function RowIcon({ row }: { readonly row: SpaceChooserRow }) {
  * (:168-173), the pointer over a row selects it once it moved (:151-153), Return opens the
  * selected row (:89), a press opens a row (:154); Escape (:90) or a press on
  * the dimmed ground (:66-69) keeps the page where it is. A press on the box
- * around the rows does nothing.
+ * around the rows does nothing. A line sets an action (Kiosk) apart from the
+ * rows above it (spaceList), in the same keyboard order.
  */
 export function SpaceChooser({ chooser, onChoose, onDismiss }: SpaceChooserProps) {
   const [selected, setSelected] = useState(chooser.items[0]?.id ?? '');
@@ -117,38 +122,41 @@ export function SpaceChooser({ chooser, onChoose, onDismiss }: SpaceChooserProps
           }}
         >
           {chooser.items.map((row) => (
-            // The keyboard is the listbox's (aria-activedescendant): a row
-            // takes the pointer only.
-            // eslint-disable-next-line jsx-a11y/click-events-have-key-events
-            <div
-              key={row.id}
-              id={optionId(row)}
-              role="option"
-              tabIndex={-1}
-              aria-selected={row.id === selected}
-              className="space-chooser-row"
-              style={rowVariables(row)}
-              onPointerMove={(event) => {
-                const seen = pointer.current;
-                if (!seen) {
-                  pointer.current = { x: event.clientX, y: event.clientY };
-                  return;
+            <Fragment key={row.id}>
+              {row.action ? <div className="space-chooser-line" role="presentation" /> : null}
+              {/* The keyboard is the listbox's (aria-activedescendant): a row takes the pointer only. */}
+              {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events */}
+              <div
+                id={optionId(row)}
+                role="option"
+                tabIndex={-1}
+                aria-selected={row.id === selected}
+                className={
+                  row.action ? 'space-chooser-row space-chooser-action' : 'space-chooser-row'
                 }
-                moved.current ||= seen.x !== event.clientX || seen.y !== event.clientY;
-                if (moved.current) setSelected(row.id);
-              }}
-              onClick={() => {
-                onChoose(row.id);
-              }}
-            >
-              <RowIcon row={row} />
-              <span className="space-chooser-name">{row.name}</span>
-              {row.current ? (
-                <span className="space-chooser-current">
-                  {t('sidebar.spaceChooser.currentStatus')}
-                </span>
-              ) : null}
-            </div>
+                style={rowVariables(row)}
+                onPointerMove={(event) => {
+                  const seen = pointer.current;
+                  if (!seen) {
+                    pointer.current = { x: event.clientX, y: event.clientY };
+                    return;
+                  }
+                  moved.current ||= seen.x !== event.clientX || seen.y !== event.clientY;
+                  if (moved.current) setSelected(row.id);
+                }}
+                onClick={() => {
+                  onChoose(row.id);
+                }}
+              >
+                <RowIcon row={row} />
+                <span className="space-chooser-name">{row.name}</span>
+                {row.current ? (
+                  <span className="space-chooser-current">
+                    {t('sidebar.spaceChooser.currentStatus')}
+                  </span>
+                ) : null}
+              </div>
+            </Fragment>
           ))}
         </div>
       </div>

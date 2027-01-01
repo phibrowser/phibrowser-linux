@@ -19,6 +19,14 @@
       "icon": "emoji:1F977",
       "theme": "",
       "current": false
+    },
+    {
+      "id": "__phi_kiosk__",
+      "name": "Kiosk",
+      "icon": "phi:phi-icon-window",
+      "theme": "",
+      "current": false,
+      "action": true
     }
   ]
 }

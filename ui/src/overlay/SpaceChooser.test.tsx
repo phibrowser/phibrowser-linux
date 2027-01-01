@@ -14,9 +14,32 @@ const CHOOSER: OpenSpaceChooserMessage = {
   id: 24,
   theme: 'mint',
   items: [
-    { id: 's1', name: 'Work', icon: 'emoji:1F4BC', theme: 'mint', current: true },
-    { id: 's2', name: 'Play', icon: '', theme: 'coral', current: false },
-    { id: 'space.incognito', name: 'Incognito', icon: 'emoji:1F977', theme: '', current: false },
+    { id: 's1', name: 'Work', icon: 'emoji:1F4BC', theme: 'mint', current: true, action: false },
+    { id: 's2', name: 'Play', icon: '', theme: 'coral', current: false, action: false },
+    {
+      id: 'space.incognito',
+      name: 'Incognito',
+      icon: 'emoji:1F977',
+      theme: '',
+      current: false,
+      action: false,
+    },
+  ],
+};
+
+// With the Kiosk row the client adds last.
+const WITH_KIOSK: OpenSpaceChooserMessage = {
+  ...CHOOSER,
+  items: [
+    ...CHOOSER.items,
+    {
+      id: '__phi_kiosk__',
+      name: 'Kiosk',
+      icon: 'phi:phi-icon-window',
+      theme: '',
+      current: false,
+      action: true,
+    },
   ],
 };
 
@@ -163,6 +186,43 @@ describe('the space chooser', () => {
     expect(play.style.getPropertyValue('--row-fg-light')).toBe('#FFFFFF');
     const box = container.querySelector<HTMLElement>('.space-chooser')!;
     expect(box.style.getPropertyValue('--space-sidebar-light')).toBe('#B5D896');
+  });
+
+  // Mac SpaceChooserItem.startsSection and the Kiosk item's colours
+  // (SpaceChooserView.swift spaceList, PhiChromiumCoordinator.swift:562-571).
+  it('draws a line before the Kiosk row only, and no Space colour on it', () => {
+    const { container, rows } = setup(WITH_KIOSK);
+    const lines = container.querySelectorAll('.space-chooser-line');
+    expect(lines).toHaveLength(1);
+    const kiosk = rows()[3]!;
+    expect(lines[0]?.previousElementSibling).toBe(rows()[2]);
+    expect(lines[0]?.nextElementSibling).toBe(kiosk);
+    expect(kiosk.classList.contains('space-chooser-action')).toBe(true);
+    expect(kiosk.style.getPropertyValue('--row-bg-light')).toBe('');
+    expect(kiosk.querySelector('svg')).not.toBeNull();
+    expect(rows()[2]!.classList.contains('space-chooser-action')).toBe(false);
+  });
+
+  it('draws no line without one', () => {
+    expect(setup().container.querySelector('.space-chooser-line')).toBeNull();
+  });
+
+  it('starts on the current Space and reaches Kiosk last with Down', () => {
+    const { list, selected, onChoose } = setup(WITH_KIOSK);
+    const seen = [selected()[0]];
+    for (let i = 0; i < 4; i += 1) {
+      fireEvent.keyDown(list, { key: 'ArrowDown' });
+      seen.push(selected()[0]);
+    }
+    expect(seen).toEqual(['Work Current', 'Play', 'Incognito', 'Kiosk', 'Kiosk']);
+    fireEvent.keyDown(list, { key: 'Enter' });
+    expect(onChoose).toHaveBeenCalledExactlyOnceWith('__phi_kiosk__');
+  });
+
+  it('opens Kiosk on a press', () => {
+    const { rows, onChoose } = setup(WITH_KIOSK);
+    fireEvent.click(rows()[3]!);
+    expect(onChoose).toHaveBeenCalledExactlyOnceWith('__phi_kiosk__');
   });
 
   it('reads brightness as Mac does', () => {

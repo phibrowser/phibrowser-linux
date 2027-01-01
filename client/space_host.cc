@@ -50,6 +50,10 @@ void FrameworkInstanceHost::SetSpaceMenu(const char* json) {
   }
 }
 
+bool FrameworkInstanceHost::OpenUrlInKiosk(int64_t source, const char* url) {
+  return framework_ && framework_->OpenUrlInKiosk(source, url);
+}
+
 int FrameworkInstanceHost::MaterializeGhostWindow(const char* profile_id,
                                                   int window_id) {
   return framework_ ? framework_->MaterializeGhostWindow(profile_id, window_id)

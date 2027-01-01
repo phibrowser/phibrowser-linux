@@ -1920,6 +1920,17 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // SpaceManager.swift:8084-8091): in place in a new tab it came from, else
   // a new tab; nothing when the Browser is gone.
   void KeepUrlHere(const SpaceAsk& ask);
+  // `url` in a new Kiosk of the profile of the Browser `source`. False when
+  // none was made, and always for an agent Space's Browser.
+  bool OpenKioskFrom(int64_t source, const std::string& url);
+  // The chooser's Kiosk row (Mac routeAskedURL's Kiosk branch, SpaceManager.
+  // swift:8142-8157): a Kiosk of the source's profile, the source left as it
+  // is; kept here when none was made.
+  void OpenAskedKiosk(const SpaceAsk& ask);
+  // An ask of a rule for Kiosk whose Browser is gone (Mac
+  // PhiChromiumCoordinator.swift:492-508): a Kiosk from the normal Phi window
+  // used last, else the default Space takes the URL.
+  void OpenKioskWithoutSource(const std::string& url);
   // The chooser's rows for a hit of the Browser `source` (Mac :2165-2230).
   SpaceChooserSpec ChooserFor(int64_t source) const;
   // Pushes the Space URL routing table of the store, the Spaces it holds and

@@ -480,12 +480,16 @@ std::string MakeOverlayOpenSpaceChooser(uint32_t id,
                                         const SpaceChooserSpec& chooser) {
   base::ListValue items;
   for (const SpaceChooserItem& item : chooser.items) {
-    items.Append(base::DictValue()
-                     .Set("id", item.id)
-                     .Set("name", item.name)
-                     .Set("icon", item.icon)
-                     .Set("theme", item.theme)
-                     .Set("current", item.current));
+    base::DictValue row = base::DictValue()
+                              .Set("id", item.id)
+                              .Set("name", item.name)
+                              .Set("icon", item.icon)
+                              .Set("theme", item.theme)
+                              .Set("current", item.current);
+    if (item.action) {
+      row.Set("action", true);
+    }
+    items.Append(std::move(row));
   }
   return WriteJson(Open(id, "space_chooser")
                        .Set("theme", chooser.theme)
