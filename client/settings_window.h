@@ -278,8 +278,8 @@ class SettingsActions : public SyncPaneActions {
   virtual bool OpenKioskOnCtrlAltClick() const = 0;
   virtual void SetOpenKioskOnCtrlAltClick(bool on) = 0;
   // "Archive inactive Kiosk windows after", in minutes (default 0, Off), Mac
-  // PhiPreferences kioskAutoArchiveInterval. What could not be stored is left
-  // as it was; every open settings window is sent the state either way.
+  // PhiPreferences kioskAutoArchiveInterval. Off when the last change could
+  // not be stored; every open settings window is sent the state either way.
   virtual int KioskArchiveAfterMinutes() const = 0;
   virtual void SetKioskArchiveAfterMinutes(int minutes) = 0;
   virtual PeekSize PeekPanelSize() const = 0;

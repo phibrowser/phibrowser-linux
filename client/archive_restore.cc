@@ -279,11 +279,13 @@ void ArchiveRestore::OnBrowser(uint64_t id, int64_t window) {
     return;
   }
   // TAC:530-531: the store is still the account's, and the Browser is of
-  // the profile and the Space.
+  // the profile and the Space: the Browser itself, for a Space that is
+  // changing its profile still has the old one's.
   const auto still_valid = [this, &request, window] {
     const std::optional<AutoArchiveWindow> live = port_.LiveWindow(window);
     return request.store_generation == store_generation_ && port_.Store() &&
            live && live->profile_id == request.profile_id &&
+           live->browser_profile_id == request.profile_id &&
            live->space_id == request.space_id;
   };
   if (!still_valid()) {

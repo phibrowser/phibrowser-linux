@@ -132,7 +132,8 @@ class AutoArchiver final : public AutoArchiveSink {
   void OnWindowClosed(int64_t window);
   // What came of CloseKiosk: the Kiosk's window is gone, or its page stays.
   void OnKioskAnswer(int64_t window, bool closed);
-  // The data account's store was reopened: what is in flight is dropped
+  // Another archive file, or none, is the data account's (not when the same
+  // account's store is opened again): what is in flight is dropped
   // with nothing written (its draft stays pending in the old account's
   // file) and no notice is shown for it.
   void OnStoreChanged();
@@ -141,7 +142,8 @@ class AutoArchiver final : public AutoArchiveSink {
 
   // The records whose close is in flight, from the draft until the close
   // settled (Mac closingArchiveIds, TabArchiveCoordinator.swift:53, :216,
-  // :220): the History page does not list them.
+  // :220), and the withdrawn drafts that could not be removed yet: the
+  // History page does not list them.
   std::set<std::string> ClosingRecordIds() const;
 
   // A tab of a unit whose close is in flight.
@@ -183,9 +185,11 @@ class AutoArchiver final : public AutoArchiveSink {
   };
 
   void Discard(const AutoArchiveDueUnit& unit);
-  void Archive(const AutoArchiveDueUnit& unit);
+  // Writes the draft and starts the close; false when nothing was started,
+  // and the caller gives the tabs free.
+  bool Archive(const AutoArchiveDueUnit& unit);
   // A Kiosk's page: the same steps, and its window is closed.
-  void ArchiveKiosk(const AutoArchiveDueUnit& unit);
+  bool ArchiveKiosk(const AutoArchiveDueUnit& unit);
   // The record written as a draft and its unit counted in the scan's batch;
   // 0 when it could not be written.
   uint64_t Draft(const AutoArchiveDueUnit& unit,
@@ -217,7 +221,9 @@ class AutoArchiver final : public AutoArchiveSink {
   // Ends every flight with nothing written.
   void DropFlights();
   std::vector<uint64_t> FlightsIn(int64_t window) const;
-  // Deletes a draft ("" for a close-list flight's none).
+  // Tries to remove the withdrawn drafts that are still in the store.
+  void DeleteDrafts();
+  // Withdraws a draft ("" for a close-list flight's none).
   void DropDraft(const std::string& record_id);
   // An archive of `batch` ended before its close (nothing archived).
   void Unopen(uint64_t batch);
@@ -233,8 +239,13 @@ class AutoArchiver final : public AutoArchiveSink {
   AutoArchive* scanner_ = nullptr;
   bool stopped_ = false;
   uint64_t next_id_ = 0;
-  // How often the store was replaced or reopened.
+  // How often OnStoreChanged was told of another archive file.
   uint64_t store_changes_ = 0;
+  // Withdrawn drafts that are still in the store: hidden, and removed by a
+  // later scan.
+  std::set<std::string> undeleted_;
+  // The record being written, until its flight is there.
+  std::set<std::string> drafting_;
   std::map<uint64_t, Flight> flights_;
   std::set<int32_t> in_flight_;
   std::map<uint64_t, Batch> batches_;

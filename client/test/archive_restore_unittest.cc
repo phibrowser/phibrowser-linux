@@ -63,6 +63,7 @@ class ArchiveRestoreTest : public testing::Test {
     AutoArchiveWindow window;
     window.window = kWindow;
     window.profile_id = kProfile;
+    window.browser_profile_id = kProfile;
     window.space_id = kSpace;
     window.stored_space = true;
     AutoArchiveTab tab;

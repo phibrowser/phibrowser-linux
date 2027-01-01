@@ -363,6 +363,51 @@ TEST_F(AutoArchiverTest, ADraftThatCannotBeWrittenClosesNothing) {
   EXPECT_FALSE(archiver_->InFlight(2));
 }
 
+// A listener of the store that hands the same unit over again.
+TEST_F(AutoArchiverTest, AUnitInsideItsOwnDraftIsNotTakenTwice) {
+  AddTab(2, "https://a.test/", "A");
+  Start();
+  AutoArchiveDueUnit due;
+  sink_.before = [&due](const AutoArchiveDueUnit& unit) { due = unit; };
+  bool again = false;
+  store_.SetOnRecordsChanged([this, &due, &again] {
+    if (!again) {
+      again = true;
+      archiver_->OnDue(due);
+    }
+  });
+  Scan();
+  store_.SetOnRecordsChanged(nullptr);
+  EXPECT_TRUE(again);
+  EXPECT_EQ(Closed(), Tabs({2}));
+  EXPECT_EQ(Records(true).size(), 1U);
+}
+
+// The account changes while the page's state is read for the re-check: the
+// record of the same id in its store is not this draft.
+TEST_F(AutoArchiverTest, AStoreReplacedInTheReCheckIsLeftAlone) {
+  AddTab(2, "https://a.test/", "A");
+  Start();
+  bool replaced = false;
+  store_.SetOnRecordsChanged([this, &replaced] {
+    port_.on_state_read = [this, &replaced](int64_t) {
+      port_.on_state_read = nullptr;
+      replaced = true;
+      store_.SetOnRecordsChanged(nullptr);
+      const TabArchiveRecord same = Records(true).at(0);
+      ASSERT_EQ(store_.Open((root_ / "b").string()),
+                TabArchiveStore::OpenResult::kOk);
+      ASSERT_TRUE(store_.AddPending(same));
+      archiver_->OnStoreChanged();
+    };
+  });
+  Scan();
+  store_.SetOnRecordsChanged(nullptr);
+  EXPECT_TRUE(replaced);
+  EXPECT_TRUE(Closed().empty());
+  EXPECT_EQ(Records(true).size(), 1U);
+}
+
 // --- Step 4: the re-check after the draft ---
 
 class AutoArchiverRecheckTest : public AutoArchiverTest {

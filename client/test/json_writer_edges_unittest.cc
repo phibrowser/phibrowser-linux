@@ -133,6 +133,7 @@ class SplitFractionWriter {
     port_.browser_for["space"] = 7;
     port_.windows[7].window = 7;
     port_.windows[7].profile_id = "Default";
+    port_.windows[7].browser_profile_id = "Default";
     port_.windows[7].space_id = "space";
     port_.windows[7].stored_space = true;
   }

@@ -315,6 +315,7 @@ std::optional<int64_t> AutoArchive::KioskDueLastActive(
       kept == kiosk_uses_.end()) {
     return std::nullopt;
   }
+  const int64_t last_used = kept->second;  // The read below may call back.
   const KioskArchiveDecision decision =
       JudgeKiosk(*live, port_.StoredSpaces(), port_.WallClockMs());
   // A page that is due has its one tab.
@@ -326,7 +327,7 @@ std::optional<int64_t> AutoArchive::KioskDueLastActive(
   // The use as kept, not as sampled now: the framework's elapsed time and
   // the wall clock do not step together, so a new sample of the same use can
   // differ by a millisecond.
-  return kept->second;
+  return last_used;
 }
 
 KioskArchiveDecision AutoArchive::JudgeKiosk(
@@ -445,9 +446,14 @@ bool AutoArchive::IsOn(const std::string& profile_id) const {
 
 void AutoArchive::ArmForPreferences() {
   // With every profile and the Kiosks Off no timer stays armed (Mac keeps its
-  // timer).
+  // timer), but for the one scan below.
   if (!AnyOn()) {
     Disarm();
+    if (!kiosk_uses_.empty()) {
+      // One last scan: it forgets the uses, as Mac's next one does (TAC:
+      // 74-80, :366-369).
+      ScanSoon();
+    }
     return;
   }
   ScanSoon();
@@ -520,6 +526,7 @@ void AutoArchive::ScanStore(TabArchiveStore& store) {
   if (!AnyOn()) {
     kiosk_uses_.clear();
     Disarm();
+    sink_.OnScanEnd();
     return;
   }
   const uint64_t store_generation = store_generation_;

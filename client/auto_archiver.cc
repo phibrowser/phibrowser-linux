@@ -132,11 +132,17 @@ void AutoArchiver::OnDue(const AutoArchiveDueUnit& unit) {
     Discard(unit);
     return;
   }
-  if (unit.kiosk) {
-    ArchiveKiosk(unit);
-  } else {
-    Archive(unit);
+  // Taken before the draft is written, which may call back (TAC:215-216).
+  for (const AutoArchiveDueUnit::Member& member : unit.members) {
+    in_flight_.insert(member.tab);
   }
+  const std::set<std::string> drafting = drafting_;
+  if (!(unit.kiosk ? ArchiveKiosk(unit) : Archive(unit))) {
+    for (const AutoArchiveDueUnit::Member& member : unit.members) {
+      in_flight_.erase(member.tab);
+    }
+  }
+  drafting_ = drafting;  // Its flight hides the record now, if there is one.
 }
 
 void AutoArchiver::Discard(const AutoArchiveDueUnit& unit) {
@@ -153,32 +159,32 @@ void AutoArchiver::Discard(const AutoArchiveDueUnit& unit) {
   Launch(std::move(flight));
 }
 
-void AutoArchiver::Archive(const AutoArchiveDueUnit& unit) {
+bool AutoArchiver::Archive(const AutoArchiveDueUnit& unit) {
   TabArchiveStore* store = port_.Store();
   const std::optional<AutoArchiveWindow> live = port_.LiveWindow(unit.window);
   if (!store || !live || !live->stored_space) {
-    return;
+    return false;
   }
   // Step 1, before anything is written (TAC:199-203): the split still has
   // as many panes as the unit, and every member is still an ordinary tab of
   // the Browser with an archivable URL.
   const AutoArchiveSplit* split = SplitOf(*live, unit.members[0].tab);
   if ((split ? split->tabs.size() : size_t{1}) != unit.members.size()) {
-    return;
+    return false;
   }
   TabArchiveRecord record;
   for (size_t i = 0; i < unit.members.size(); ++i) {
     const AutoArchiveTab* tab = FindTab(*live, unit.members[i].tab);
     if (!tab || tab->bound || !IsArchivableTabUrl(tab->url) ||
         (split && split->tabs[i] != tab->id)) {
-      return;
+      return false;
     }
     record.members.push_back({tab->url, tab->title});
   }
   // TAC:202: no member is protected (nor anything else the re-check asks)
   // before anything is written.
   if (!scanner_ || !scanner_->DueLastActive(unit)) {
-    return;
+    return false;
   }
   // Step 2, the record (TAC:207-213).
   record.id = port_.NewRecordId();
@@ -198,13 +204,19 @@ void AutoArchiver::Archive(const AutoArchiveDueUnit& unit) {
     }
   }
   // Step 3, the draft first (TAC:224).
+  const uint64_t store_changes = store_changes_;
   const uint64_t batch = Draft(unit, record);
   if (batch == 0) {
-    return;
+    return false;
   }
   // Step 4, the re-check after the draft (TAC:225-234).
   const std::optional<int64_t> due =
       scanner_ ? scanner_->DueLastActive(unit) : std::nullopt;
+  if (store_changes != store_changes_) {
+    // The draft is in the store before; this one is another account's.
+    Unopen(batch);
+    return false;
+  }
   const std::optional<AutoArchiveWindow> now = port_.LiveWindow(unit.window);
   const AutoArchiveSplit* split_now =
       now ? SplitOf(*now, unit.members[0].tab) : nullptr;
@@ -213,7 +225,7 @@ void AutoArchiver::Archive(const AutoArchiveDueUnit& unit) {
   if (!due || *due != record.last_active_at_ms || !same_split) {
     DropDraft(record.id);
     Unopen(batch);
-    return;
+    return false;
   }
   Flight flight;
   flight.window = unit.window;
@@ -224,12 +236,13 @@ void AutoArchiver::Archive(const AutoArchiveDueUnit& unit) {
     flight.tabs.push_back(member.tab);
   }
   Launch(std::move(flight));
+  return true;
 }
 
-void AutoArchiver::ArchiveKiosk(const AutoArchiveDueUnit& unit) {
+bool AutoArchiver::ArchiveKiosk(const AutoArchiveDueUnit& unit) {
   const std::optional<AutoArchiveKiosk> live = port_.LiveKiosk(unit.window);
   if (!live || !scanner_ || !scanner_->DueLastActive(unit)) {
-    return;
+    return false;
   }
   TabArchiveRecord record;
   record.id = port_.NewRecordId();
@@ -245,20 +258,20 @@ void AutoArchiver::ArchiveKiosk(const AutoArchiveDueUnit& unit) {
   const uint64_t store_changes = store_changes_;
   const uint64_t batch = Draft(unit, record);
   if (batch == 0) {
-    return;
-  }
-  if (store_changes != store_changes_) {
-    // The draft is in the store before; this one is another account's.
-    Unopen(batch);
-    return;
+    return false;
   }
   // The re-check after the draft (TAC:225-234).
   const std::optional<int64_t> due =
       scanner_ ? scanner_->DueLastActive(unit) : std::nullopt;
+  if (store_changes != store_changes_) {
+    // The draft is in the store before; this one is another account's.
+    Unopen(batch);
+    return false;
+  }
   if (!due || *due != record.last_active_at_ms) {
     DropDraft(record.id);
     Unopen(batch);
-    return;
+    return false;
   }
   const uint64_t id = ++next_id_;
   const int32_t tab = unit.members[0].tab;
@@ -268,13 +281,13 @@ void AutoArchiver::ArchiveKiosk(const AutoArchiveDueUnit& unit) {
   flight.batch = batch;
   flight.tabs = {tab};
   flight.kiosk = true;
-  in_flight_.insert(tab);
   flights_[id] = std::move(flight);
   // The answer may come inside the call (TAC:241).
   if (!port_.CloseKiosk(unit.window, tab) && flights_.count(id)) {
     DropDraft(record.id);
     Settle(id, 0);
   }
+  return true;
 }
 
 uint64_t AutoArchiver::Draft(const AutoArchiveDueUnit& unit,
@@ -291,6 +304,7 @@ uint64_t AutoArchiver::Draft(const AutoArchiveDueUnit& unit,
   // A failed write never authorizes a close (Windows
   // phi_tab_archive.cc:573-578).
   TabArchiveStore* store = port_.Store();
+  drafting_.insert(record.id);
   if (!store || !store->AddPending(record)) {
     port_.Log("auto archive: the record could not be saved");
     Unopen(batch);
@@ -817,9 +831,21 @@ void AutoArchiver::OnWindowClosed(int64_t window) {
 }
 
 void AutoArchiver::DropDraft(const std::string& record_id) {
+  if (record_id.empty()) {
+    return;
+  }
+  undeleted_.insert(record_id);
+  DeleteDrafts();
+}
+
+void AutoArchiver::DeleteDrafts() {
   TabArchiveStore* store = port_.Store();
-  if (store && !record_id.empty()) {
-    store->Delete({record_id}, std::string());
+  if (undeleted_.empty() || !store) {
+    return;
+  }
+  const std::set<std::string> drafts = undeleted_;
+  for (const std::string& id : store->Delete(drafts, std::string())) {
+    undeleted_.erase(id);
   }
 }
 
@@ -837,6 +863,7 @@ void AutoArchiver::OnStoreChanged() {
   // account's file, so nothing more is written. A repair ends as a failed
   // one (Mac's create and formSplit check the store, TAC:471, :483).
   ++store_changes_;
+  undeleted_.clear();
   std::map<int64_t, std::vector<int32_t>> reopened;
   for (const auto& [id, flight] : flights_) {
     if (flight.repairing) {
@@ -865,6 +892,7 @@ void AutoArchiver::DropFlights() {
 }
 
 void AutoArchiver::OnScanEnd() {
+  DeleteDrafts();
   std::vector<uint64_t> ended;
   ended.reserve(scan_batches_.size());
   for (const auto& [profile, batch] : scan_batches_) {
@@ -881,7 +909,8 @@ void AutoArchiver::OnScanEnd() {
 }
 
 std::set<std::string> AutoArchiver::ClosingRecordIds() const {
-  std::set<std::string> ids;
+  std::set<std::string> ids = undeleted_;
+  ids.insert(drafting_.begin(), drafting_.end());
   for (const auto& [id, flight] : flights_) {
     if (!flight.discard && !flight.record.id.empty()) {
       ids.insert(flight.record.id);

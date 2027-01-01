@@ -141,27 +141,33 @@ class FileGlobalPreferences final : public GlobalPreferences {
     Write(key.name, base::Value(value));
   }
   TabArchivePreference KioskArchive() const override {
+    if (kiosk_archive_failed_) {
+      return {};
+    }
     const int minutes =
         file_.dict().FindInt(kKioskArchiveIntervalKey).value_or(0);
     // Whole milliseconds fit a double exactly up to here.
     constexpr double kMaxMs = 9007199254740992.0;
     const double at =
         file_.dict().FindDouble(kKioskArchiveEnabledAtKey).value_or(0);
-    if (!IsKioskArchiveInterval(minutes) || !(at >= 1 && at <= kMaxMs)) {
+    if (!IsKioskArchiveInterval(minutes)) {
       return {};
     }
-    return {minutes, static_cast<int64_t>(at)};
+    // Mac keeps the interval without its start, as which it is never due
+    // (PhiPreferences.swift:315-320, TabArchiveRecord.swift:163-166).
+    return {minutes, at >= 1 && at <= kMaxMs ? static_cast<int64_t>(at) : 0};
   }
   bool SetKioskArchive(const TabArchivePreference& value) override {
     base::DictValue next = file_.dict().Clone();
     next.Set(kKioskArchiveIntervalKey, value.idle_minutes);
-    if (value.idle_minutes == 0) {
+    if (value.enabled_at_ms == 0) {
       next.Remove(kKioskArchiveEnabledAtKey);
     } else {
       next.Set(kKioskArchiveEnabledAtKey,
                static_cast<double>(value.enabled_at_ms));
     }
-    return Save(std::move(next));
+    kiosk_archive_failed_ = !Save(std::move(next));
+    return !kiosk_archive_failed_;
   }
 
  private:
@@ -176,6 +182,8 @@ class FileGlobalPreferences final : public GlobalPreferences {
   }
 
   JsonDictFile file_;
+  // The last change of the Kiosk archive could not be written: Off here.
+  bool kiosk_archive_failed_ = false;
 };
 
 }  // namespace

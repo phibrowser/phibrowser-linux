@@ -610,10 +610,10 @@ struct ClientDelegate::Account final
     return preferences->KioskArchive().idle_minutes;
   }
   void SetKioskArchiveAfterMinutes(int minutes) override {
-    // What could not be written stays as it was, and the page is told so.
-    if (preferences->SetKioskArchive(ChangeKioskArchiveInterval(
-            preferences->KioskArchive(), minutes, owner->WallClockMs())) &&
-        owner->auto_archive_) {
+    // What could not be written is Off, and the page is told so.
+    preferences->SetKioskArchive(ChangeKioskArchiveInterval(
+        preferences->KioskArchive(), minutes, owner->WallClockMs()));
+    if (owner->auto_archive_) {
       // The scan starts, waits again or stops, as for the tabs' setting.
       owner->auto_archive_->OnPreferenceChanged();
     }
@@ -1982,6 +1982,9 @@ struct ClientDelegate::ArchiveLink final
     }
   }
   std::string TabArchiveStateJson(int64_t window) override {
+    if (owner->tab_archive_states_override_) {
+      return owner->tab_archive_states_override_(window);
+    }
     // Framework-owned scratch (rule 5): copied at once.
     const char* json = owner->framework_
                            ? owner->framework_->TabArchiveStateJson(window)
@@ -1996,7 +1999,8 @@ struct ClientDelegate::ArchiveLink final
     return owner->drives_ && owner->drives_->IsDriven(tab);
   }
   bool Quitting() override {
-    return owner->shell_ && owner->shell_->quitting();
+    // The host's word: the shell's own mark outlives a quit a page took back.
+    return owner->shell_ && owner->shell_->QuitInProgress();
   }
   void Log(const std::string& line) override {
     std::fprintf(stderr, "[PhiClient] %s\n", line.c_str());
@@ -2264,7 +2268,10 @@ void ClientDelegate::ReopenDataAccount() {
   shell_->ReplaceStore(next.get());
   space_source_ = std::move(next);
   FollowSyncedSettings();
-  StoreChangedForArchives();
+  // Not the archiver: a close it asked for goes on, its record in the same
+  // file (Mac keeps both to the close's end, TabArchiveCoordinator.swift:
+  // 228-268).
+  StoreChangedForScans();
   TellSettingsOfSyncHost();
 }
 
@@ -2279,6 +2286,10 @@ void ClientDelegate::StoreChangedForArchives() {
   if (auto_archiver_) {
     auto_archiver_->OnStoreChanged();
   }
+  StoreChangedForScans();
+}
+
+void ClientDelegate::StoreChangedForScans() {
   if (auto_archive_) {
     auto_archive_->OnStoreChanged();
   }

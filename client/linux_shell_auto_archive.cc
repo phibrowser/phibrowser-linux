@@ -124,6 +124,10 @@ std::optional<AutoArchiveWindow> LinuxShellController::AutoArchiveWindowOf(
   out.space_id = space_id;
   out.stored_space = stored != nullptr && !IsIncognito(*shown);
   out.profile_id = stored ? stored->profile_id : std::string();
+  if (const auto own = browser_profiles_.find(browser);
+      own != browser_profiles_.end()) {
+    out.browser_profile_id = own->second.id;
+  }
   out.space_name = stored ? stored->name : std::string();
   out.presented = shown->presented == browser;
   out.in_front = out.presented && shown->shell == active_shell_;

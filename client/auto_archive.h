@@ -52,7 +52,10 @@ struct AutoArchiveSplit {
 // none and is not woken).
 struct AutoArchiveWindow {
   int64_t window = 0;
+  // Its Space's. While the Space moves to another profile its Browser is
+  // still the old one's: `browser_profile_id` is the Browser's own.
   std::string profile_id;
+  std::string browser_profile_id;
   std::string space_id;
   // The stored Space's name ("" for no stored Space).
   std::string space_name;
@@ -139,8 +142,9 @@ class AutoArchivePort {
   virtual std::string TabArchiveStateJson(int64_t window) = 0;
   // An agent drives the tab (AgentDriveTable::IsDriven).
   virtual bool IsDriven(int32_t tab) = 0;
-  // The quit has started (LinuxShellController's quitting): nothing is
-  // scanned or written meanwhile (Mac stop(), AppController.swift:1319).
+  // The application is quitting (LinuxShellController::QuitInProgress; no
+  // longer once a page took the quit back): nothing is scanned or written
+  // meanwhile (Mac stop(), AppController.swift:1319).
   virtual bool Quitting() = 0;
   virtual void Log(const std::string& line) = 0;
 };
@@ -195,7 +199,7 @@ class AutoArchive {
 
   // The data account's store was opened, closed or changed (also the first
   // time): what was kept of the old one goes, unwritten; with some profile
-  // on, a T2 scan and T1; with none, no timer.
+  // or the Kiosks on, a T2 scan and T1; with none, no timer.
   void OnStoreChanged();
   // A profile's "Archive tabs after" changed (TAC:61-70).
   void OnPreferenceChanged();

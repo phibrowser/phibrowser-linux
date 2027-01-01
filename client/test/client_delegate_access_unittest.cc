@@ -6433,6 +6433,332 @@ TEST_F(ArchiveRestoreDelegateTest,
   }
 }
 
+// The data account's store of the test's: its Spaces are stored ones.
+class ArchiveSpaceSource final : public FakeSpaceSource {
+ public:
+  ArchiveSpaceSource() {
+    SpaceInfo home;
+    home.id = "default-space";
+    home.name = "Default";
+    home.profile_id = "Default";
+    SpaceInfo moving;
+    moving.id = "s2";
+    moving.name = "Moving";
+    moving.profile_id = "Work";
+    spaces = {home, moving};
+  }
+  bool HasStoredSpaces() override { return true; }
+};
+
+// An idle Kiosk from the delegate down: the setting, the scans on the host's
+// clock, the account's archive file, the close asked of the shell and its
+// answer; and what the History page is told of the record meanwhile.
+class KioskArchiveDelegateTest : public ArchiveRestoreDelegateTest {
+ protected:
+  static constexpr int64_t kStart = 1765000000000;
+  static constexpr int64_t kKiosk = 400;
+  static constexpr int32_t kPage = 700;
+  static constexpr int64_t kMinuteMs = 60000;
+
+  void SetUp() override {
+    ArchiveRestoreDelegateTest::SetUp();
+    // The data account's store makes it; this one is the test's.
+    fs::create_directories(archive_dir_);
+    shell_.SetOverlayPort(&overlay_);
+    delegate_.SetSettingsWindow(&settings_);
+    shell_.SetSettings(&settings_);
+    delegate_.SetSpaceSourceOpenerForTest([this](const std::string&) {
+      auto made = std::make_unique<ArchiveSpaceSource>();
+      source_ = made.get();
+      return made;
+    });
+    host_.delays_count = true;
+    delegate_.SetWallClockForTest([this] { return kStart + host_.now_ms; });
+    delegate_.SetTabArchiveStatesForTest([](int64_t window) {
+      return window == kKiosk ? std::string(R"([{"id":700,)"
+                                            R"("lastActiveElapsedMs":-1}])")
+                              : std::string("[]");
+    });
+    OpenGlobalPreferences(root_.string())->SetKioskArchive({60, kStart});
+  }
+  void TearDown() override {
+    // The periodic scan posts itself again while the setting is on.
+    Choose("0");
+    host_.RunFor(10 * kMinuteMs);
+    shell_.SetSettings(nullptr);
+    shell_.SetOverlayPort(nullptr);
+    ArchiveRestoreDelegateTest::TearDown();
+  }
+  void Settings(const std::string& json) {
+    shell_.OnShellPageMessage(settings_.shell(), json.c_str());
+    host_.RunTasks();
+  }
+  void Choose(const std::string& minutes) {
+    Settings(R"({"v":1,"type":"set_kiosk_archive_after","text":")" + minutes +
+             "\"}");
+  }
+  // What the settings page shows, "(absent)" for Off.
+  std::string Shown() {
+    for (size_t i = host_.posts.size(); i-- > 0;) {
+      if (host_.posts[i].shell == settings_.shell()) {
+        return Member(host_.posts[i].json, "kiosk_archive_after");
+      }
+    }
+    return "(no state)";
+  }
+  // A Phi window with the History tab, and a Kiosk used until now.
+  void StartWithKiosk() {
+    space_ = StartWithHistoryTab();
+    settings_.Open();
+    shell_.OnShellPageReady(settings_.shell());
+    kiosk_ = framework_.Create({.window = kKiosk,
+                                .kind = phi_framework::WindowKind::kKiosk,
+                                .profile = "Default"});
+    ASSERT_NE(kiosk_, 0);
+    TabItem page;
+    page.id = kPage;
+    page.url = "http://127.0.0.1:9/kiosk";
+    page.title = "Kiosk";
+    page.active = true;
+    tabs_.windows[kKiosk].items = {page};
+    Snapshot(/*tabs=*/1);
+    host_.RunTasks();
+    Use();
+  }
+  void Snapshot(int tabs) {
+    phi_framework::TabSnapshotView tab;
+    tab.id = phi_framework::TabId{kPage};
+    tab.active = true;
+    tab.url = "http://127.0.0.1:9/kiosk";
+    tab.visible_url = tab.url;
+    phi_framework::WindowSnapshotView view;
+    view.window = phi_framework::WindowId{kKiosk};
+    view.profile_id = "Default";
+    view.version = ++version_;
+    view.tabs = &tab;
+    view.tab_count = tabs;
+    delegate_.OnWindowChanged(view, phi_framework::WindowChangeReason::kTabs);
+  }
+  void Use() {
+    shell_.OnShellActivated(kiosk_);
+    shell_.OnShellDeactivated(kiosk_);
+    shell_.OnShellActivated(phi_);
+  }
+  // The hour passes, and the scan after it.
+  void Idle(int64_t minutes = 66) { host_.RunFor(minutes * kMinuteMs); }
+  bool Asked() const {
+    return std::find(host_.close_requests.begin(), host_.close_requests.end(),
+                     kiosk_) != host_.close_requests.end();
+  }
+  // The page lets go: its window goes, then the shell.
+  void Leave() {
+    tabs_.windows.erase(kKiosk);
+    host_.KillWindow(kKiosk);
+    delegate_.OnBrowserWindowClosing(kKiosk);
+    host_.Destroy(kiosk_);
+    shell_.OnShellClosed(kiosk_);
+  }
+  // How many records the History page lists.
+  size_t Listed() {
+    host_.panel_log.clear();
+    shell_.OnPagePanelMessage(
+        phi_, kPanel,
+        R"({"v":1,"type":"archive_query","id":9,"query":{"keyword":"",)"
+        R"("host":"","begin":0,"end":4000000000,"source":"","cursor":"","limit":100}})");
+    size_t rows = 0;
+    for (const std::string& line : Posted()) {
+      for (size_t at = 0; (at = line.find("http://127.0.0.1:9/kiosk", at)) !=
+                          std::string::npos;
+           ++at) {
+        ++rows;
+      }
+    }
+    return rows;
+  }
+  // The store ends by itself and the user presses Try Again.
+  void TryAgain() {
+    const ArchiveSpaceSource* before = source_;
+    ASSERT_NE(source_->observer, nullptr);
+    source_->observer->OnStoreEnded();
+    host_.RunTasks();
+    uint32_t dialog = 0;
+    for (const auto& post : overlay_.posts) {
+      if (post.json.find("\"try_again\"") != std::string::npos) {
+        dialog = OverlayId(post.json);
+      }
+    }
+    ASSERT_NE(dialog, 0u);
+    shell_.OnOverlayMessage(
+        phi_, (R"({"v":1,"type":"button","id":)" + std::to_string(dialog) +
+               R"(,"button":"try_again"})")
+                  .c_str());
+    host_.RunTasks();
+    ASSERT_NE(source_, before);  // The account's store was opened again.
+  }
+
+  FakeOverlayPort overlay_;
+  SettingsWindow settings_{&host_};
+  ArchiveSpaceSource* source_ = nullptr;
+  std::string space_;
+  ShellId kiosk_ = 0;
+  uint64_t version_ = 0;
+};
+
+TEST_F(KioskArchiveDelegateTest, AnIdleKioskIsClosedAndListed) {
+  StartWithKiosk();
+  Idle(59);
+  EXPECT_FALSE(Asked());
+  EXPECT_TRUE(StoredIds().empty());
+  Idle(7);
+  ASSERT_TRUE(Asked());
+  EXPECT_EQ(StoredIds().size(), 1u);
+  EXPECT_EQ(Listed(), 0u);  // Hidden until the page has let go.
+  Leave();
+  EXPECT_EQ(StoredIds().size(), 1u);
+  EXPECT_EQ(Listed(), 1u);
+}
+
+// The store opened again is the same account's, and the archive file was
+// never closed (Mac keeps the store it began with and its closing ids to the
+// end of the close, TabArchiveCoordinator.swift:228-268).
+TEST_F(KioskArchiveDelegateTest, AStoreOpenedAgainKeepsTheCloseThatIsAsked) {
+  StartWithKiosk();
+  Idle();
+  ASSERT_TRUE(Asked());
+  ASSERT_EQ(StoredIds().size(), 1u);
+  TryAgain();
+  EXPECT_EQ(Listed(), 0u);
+  // The page is still open: its record cannot be restored.
+  Ask(StoredIds().at(0), space_);
+  host_.RunTasks();
+  EXPECT_TRUE(batches_.empty());
+  Leave();
+  EXPECT_EQ(StoredIds().size(), 1u);
+  EXPECT_EQ(Listed(), 1u);
+}
+
+TEST_F(KioskArchiveDelegateTest, AStayAfterTheStoreWasOpenedAgainWithdrawsIt) {
+  StartWithKiosk();
+  Idle();
+  ASSERT_TRUE(Asked());
+  TryAgain();
+  shell_.OnShellCloseCancelled(kiosk_);
+  EXPECT_TRUE(StoredIds().empty());
+  EXPECT_EQ(Listed(), 0u);
+  EXPECT_TRUE(shell_.AutoArchiveKioskOf(kKiosk));
+  // It is due again later, with one record of its own.
+  host_.close_requests.clear();
+  Use();
+  Idle();
+  EXPECT_TRUE(Asked());
+  EXPECT_EQ(StoredIds().size(), 1u);
+}
+
+// A change of the setting that cannot be written ends the archiving for this
+// run, whatever was on before, and the page shows Off.
+TEST_F(KioskArchiveDelegateTest, AChangeThatIsNotStoredTurnsTheArchiveOff) {
+  for (const char* const choice : {"0", "720"}) {
+    SCOPED_TRACE(choice);
+    if (kiosk_ == 0) {
+      StartWithKiosk();
+    }
+    Choose("60");
+    ASSERT_EQ(Shown(), "60");
+    const std::string dir = root_.string() + "/Phi";
+    ASSERT_EQ(0, ::chmod(dir.c_str(), 0500));
+    if (::geteuid() == 0) {
+      GTEST_SKIP() << "root ignores directory permissions";
+    }
+    Choose(choice);
+    ASSERT_EQ(0, ::chmod(dir.c_str(), 0700));
+    EXPECT_EQ(Shown(), "(absent)");
+    Use();
+    Idle(int64_t{24} * 60);
+    EXPECT_FALSE(Asked());
+    EXPECT_TRUE(StoredIds().empty());
+  }
+  // The next choice that is stored counts from then.
+  Choose("60");
+  EXPECT_EQ(Shown(), "60");
+  Idle(59);
+  EXPECT_FALSE(Asked());
+  Idle(7);
+  EXPECT_TRUE(Asked());
+}
+
+// A quit a page took back, with no key or press in Phi after it (shell rule
+// 40: the host says whether a quit is going on).
+TEST_F(KioskArchiveDelegateTest, AQuitTakenBackDoesNotStopTheArchive) {
+  StartWithKiosk();
+  shell_.RequestQuit();
+  host_.RunTasks();
+  ASSERT_TRUE(host_.quit_in_progress);
+  Idle();
+  EXPECT_FALSE(Asked());
+  host_.quit_in_progress = false;
+  Idle(6);
+  EXPECT_TRUE(Asked());
+}
+
+// A Space on its way to another profile is listed under the new one while
+// its Browser is still the old one's (Mac checks the Browser that takes the
+// page, TabArchiveCoordinator.swift:557-568): nothing is opened there.
+TEST_F(KioskArchiveDelegateTest, ASpaceChangingItsProfileTakesNoRestore) {
+  port_.profiles_json = R"([{"id":"Default","name":"Person 1","loaded":true},)"
+                        R"({"id":"Work","name":"Work","loaded":true}])";
+  StartWithKiosk();
+  const auto show = [this](const std::string& space) {
+    shell_.OnShellPageMessage(
+        phi_, (R"({"v":1,"type":"space_select","space_id":")" + space + "\"}")
+                  .c_str());
+    host_.RunTasks();
+  };
+  // s2, of the profile Work, in the Phi window.
+  uint64_t token = instances_.next_token;
+  show("s2");
+  ASSERT_EQ(instances_.next_token, token + 1);
+  TabItem page;
+  page.id = 21;
+  page.url = "https://work.test/";
+  page.active = true;
+  tabs_.windows[200].items = {page};
+  framework_.RequestedBrowser(200, token, "Work");
+  host_.RunTasks();
+  ASSERT_EQ(
+      shell_.AutoArchiveWindowOf(200).value_or(AutoArchiveWindow()).space_id,
+      "s2");
+  // It moves to Default; the new Browser is asked for and has not come.
+  token = instances_.next_token;
+  shell_.ChangeSpaceProfileForSettings("s2", "Default");
+  ASSERT_EQ(instances_.next_token, token + 1);
+  ASSERT_EQ(source_->spaces[1].profile_id, "Default");
+  show("default-space");
+  Seed("R1", "default-space");
+  Ask("R1", "s2");
+  host_.RunTasks();
+  EXPECT_TRUE(batches_.empty());
+  EXPECT_EQ(tabs_.windows[200].items.size(), 1u);
+  EXPECT_EQ(StoredIds(), std::vector<std::string>{"R1"});
+  const std::vector<std::string> posted = Posted();
+  EXPECT_TRUE(std::any_of(posted.begin(), posted.end(),
+                          [](const std::string& message) {
+                            return Member(message, "error") ==
+                                   "\"unavailable\"";
+                          }))
+      << testing::PrintToString(posted);
+
+  // With the new Browser there the same restore goes to it.
+  tabs_.windows[201].items = {};
+  framework_.RequestedBrowser(201, token, "Default");
+  host_.RunTasks();
+  show("default-space");
+  Ask("R1", "s2");
+  host_.RunTasks();
+  EXPECT_EQ(batches_.size(), 1u);
+  EXPECT_EQ(tabs_.windows[201].items.size(), 1u);
+  EXPECT_TRUE(StoredIds().empty());
+}
+
 // The synced settings follow the mounted store (Mac
 // SpaceManager.swift:8546-8551, :15473-15480; DataCoreSyncedSettings.swift).
 // A store of the test's with scripted registers.

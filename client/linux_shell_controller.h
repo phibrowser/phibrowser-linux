@@ -492,8 +492,12 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // `browser` (NewTabAnchor: the first normal tab while new tabs open at the
   // top, else 0; Mac TabArchiveCoordinator.swift:543-545).
   int32_t ArchiveRestoreNewTabAnchor(int64_t browser);
-  // The quit has started and no page has taken it back yet (QuitNow).
+  // The quit has started (QuitNow) and the user has not acted in the shell
+  // since; a page's "stay" alone does not end it.
   bool quitting() const { return quitting_; }
+  // Whether the application is quitting now; false once a page said "stay"
+  // (shell rule 40).
+  bool QuitInProgress() const { return host_->IsQuitInProgress(); }
   // "Keep pinned tabs loaded" (Mac PhiPreferences keepPinnedTabsLoaded,
   // default true): the opened pinned tabs of every Phi window are marked or
   // unmarked at once.

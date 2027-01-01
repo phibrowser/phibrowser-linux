@@ -184,8 +184,9 @@ class GlobalPreferences {
                                 const std::string& value) = 0;
   // "Archive inactive Kiosk windows after" and when it was turned on (Mac
   // PhiPreferences.swift:312-333; kept on this machine, not synced): Off when
-  // unset or not usable. The two are written together; false when they were
-  // not, and the setting is then as it was.
+  // unset or not usable; an interval with no usable start keeps 0 for it and
+  // is never due. The two are written together; false when they were not,
+  // and the setting is then Off until a write succeeds or the next start.
   virtual TabArchivePreference KioskArchive() const = 0;
   virtual bool SetKioskArchive(const TabArchivePreference& value) = 0;
 };

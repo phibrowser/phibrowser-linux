@@ -281,6 +281,11 @@ class ClientDelegate : public phi_framework::PhiFrameworkDelegate,
   void SetArchiveRestoreTabsForTest(RestoreTabsCall call) {
     restore_tabs_override_ = std::move(call);
   }
+  // For a unit test: the framework's TabArchiveStateJson as Auto Archive
+  // reads it (window; the rows' text).
+  void SetTabArchiveStatesForTest(std::function<std::string(int64_t)> read) {
+    tab_archive_states_override_ = std::move(read);
+  }
   // For a unit test: sees what each opened store is given of the client
   // (its profile functions), the opener above or not.
   void SetDataCoreHostProbeForTest(
@@ -474,6 +479,8 @@ class ClientDelegate : public phi_framework::PhiFrameworkDelegate,
   std::unique_ptr<SpaceSource> OpenSpaceSource(const std::string& wanted);
   // Auto Archive and the archive restore follow the account's store.
   void StoreChangedForArchives();
+  // The scans and the restore only: the same archive file, read anew.
+  void StoreChangedForScans();
   // The synced settings follow the store that was just opened: before any
   // Phi window of its account is built.
   void FollowSyncedSettings();
@@ -577,6 +584,7 @@ class ClientDelegate : public phi_framework::PhiFrameworkDelegate,
   // unset (SetWallClockForTest).
   std::function<int64_t()> wall_clock_;
   RestoreTabsCall restore_tabs_override_;
+  std::function<std::string(int64_t)> tab_archive_states_override_;
   std::function<void(const DataCoreHost&)> data_core_host_probe_;
   bool spaces_enabled_ = false;
   LinuxShellController* shell_ = nullptr;

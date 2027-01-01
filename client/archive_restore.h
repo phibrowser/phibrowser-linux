@@ -50,7 +50,7 @@ class ArchiveRestorePort {
   // The data account's archive store, null when there is none or it is not
   // open.
   virtual TabArchiveStore* Store() = 0;
-  // The records whose close is still running (AutoArchiver::
+  // The records that are not archived pages (AutoArchiver::
   // ClosingRecordIds).
   virtual std::set<std::string> ClosingRecordIds() = 0;
   // The profile is loaded (Mac ProfileManager.profile(for:) != nil).

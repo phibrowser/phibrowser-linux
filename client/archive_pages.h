@@ -31,8 +31,9 @@ class ArchivePagesPort {
   // The data account's archive store, null when there is none or it is not
   // open (Mac isCurrentStore, LocalArchiveProvider.swift:21-23).
   virtual TabArchiveStore* Store() = 0;
-  // The records whose close is still running (Mac closingArchiveIds,
-  // TabArchiveCoordinator.swift:53, :216, :220).
+  // The records that are not archived pages (AutoArchiver::
+  // ClosingRecordIds; Mac closingArchiveIds, TabArchiveCoordinator.swift:53,
+  // :216, :220).
   virtual std::set<std::string> ClosingRecordIds() = 0;
   // Every stored Space of `profile_id` (id -> its current name), asleep or
   // not, shown in this session or not: Mac store.getAllSpaces(profileId:)

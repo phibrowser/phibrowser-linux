@@ -15,6 +15,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -231,6 +232,7 @@ TEST_F(KioskArchiveTest, WithEverythingOffNothingIsArmed) {
   Set(60, 5);
   EXPECT_TRUE(scanner_->armed());
   Set(0, 6);
+  port_.RunFor(30 * kSecond);
   EXPECT_FALSE(scanner_->armed());
 }
 
@@ -381,14 +383,42 @@ TEST_F(KioskArchiveTest, ChangingTheIntervalKeepsTheStart) {
   EXPECT_EQ(Scan(43300), Windows{kKiosk});
 }
 
+// Only the scans the product runs (Mac TAC:74-87, :109-122: one 30 s after
+// the change finds it off and forgets the use).
 TEST_F(KioskArchiveTest, OffAndOnAgainStartsTheTimeAgain) {
+  const auto to = [this](double at) { port_.RunFor(Ms(at) - port_.wall); };
+  port_.wall = Ms(0);
+  scanner_->OnPreferenceChanged();
+  to(100);
   Focus(100);
+  to(200);
   Set(0, 200);
-  Scan(230);
+  to(1000);
+  EXPECT_TRUE(port_.tasks.empty());  // That one scan, and no more.
   Set(60, 1000);
-  EXPECT_EQ(Scan(1030), Windows{});
+  to(1030);
+  sink_.units.clear();
+  // The use before the Off is gone: the time runs from that scan.
   EXPECT_EQ(Scan(4600), Windows{});
+  EXPECT_EQ(Scan(4629.999), Windows{});
   EXPECT_EQ(Scan(4630), Windows{kKiosk});
+}
+
+TEST_F(KioskArchiveTest, AShortOffKeepsTheUseInTheScansThatRun) {
+  const auto to = [this](double at) { port_.RunFor(Ms(at) - port_.wall); };
+  port_.wall = Ms(0);
+  scanner_->OnPreferenceChanged();
+  to(100);
+  Focus(100);
+  to(200);
+  Set(0, 200);
+  to(210);
+  Set(60, 210);
+  to(3800);
+  EXPECT_TRUE(sink_.units.empty());
+  EXPECT_EQ(Scan(3809.999), Windows{});
+  EXPECT_EQ(Scan(3810), Windows{kKiosk});
+  EXPECT_EQ(sink_.units[0].last_active_at_ms, Ms(100));
 }
 
 TEST_F(KioskArchiveTest, OffAndOnWithNoScanBetweenCountsFromTheSecondStart) {
@@ -690,6 +720,93 @@ TEST_F(KioskArchiveTest, AStoreReplacedAfterTheDraftIsLeftAlone) {
   EXPECT_EQ(Records()[0].archived_at_ms, Ms(1));
 }
 
+// The same while the page's state is read for the re-check.
+TEST_F(KioskArchiveTest, AStoreReplacedInTheReCheckIsLeftAlone) {
+  StartArchiver();
+  Focus(100);
+  AfterDraft([this] {
+    port_.on_state_read = [this](int64_t) {
+      port_.on_state_read = nullptr;
+      TabArchiveRecord same = Records()[0];
+      ASSERT_EQ(store_.Open((root_ / "b").string()),
+                TabArchiveStore::OpenResult::kOk);
+      same.archived_at_ms = Ms(1);
+      ASSERT_TRUE(store_.AddPending(same));
+      archiver_->OnStoreChanged();
+      scanner_->OnStoreChanged();
+    };
+  });
+  Scan(3700);
+  EXPECT_TRUE(changed_);
+  EXPECT_TRUE(port_.kiosk_closes.empty());
+  ASSERT_EQ(Records().size(), 1u);
+  EXPECT_EQ(Records()[0].archived_at_ms, Ms(1));
+}
+
+TEST_F(KioskArchiveTest, TheSamePageInsideItsDraftIsNotTakenTwice) {
+  StartArchiver();
+  Focus(100);
+  AfterDraft([this] {
+    const AutoArchiveDueUnit unit = sink_.units[0];
+    archiver_->OnDue(unit);
+  });
+  Scan(3700);
+  EXPECT_TRUE(changed_);
+  EXPECT_EQ(Records().size(), 1u);
+  EXPECT_EQ(port_.kiosk_closes.size(), 1u);
+}
+
+TEST_F(KioskArchiveTest, ADraftThatCannotBeWithdrawnStaysHidden) {
+  Due();
+  ASSERT_EQ(Records().size(), 1u);
+  const std::string id = Records()[0].id;
+  store_.Close();  // Nothing can be removed.
+  archiver_->OnKioskAnswer(kKiosk, /*closed=*/false);
+  ASSERT_EQ(store_.Open((root_ / "a").string()),
+            TabArchiveStore::OpenResult::kOk);
+  ASSERT_EQ(Records().size(), 1u);
+  EXPECT_EQ(archiver_->ClosingRecordIds(), std::set<std::string>{id});
+  EXPECT_FALSE(archiver_->InFlight(kTab));
+  Focus(3800);
+  Scan(3900);  // The next scan removes it.
+  EXPECT_TRUE(Records().empty());
+  EXPECT_TRUE(archiver_->ClosingRecordIds().empty());
+}
+
+// Also by the last scan after everything was turned off.
+TEST_F(KioskArchiveTest, TheLastScanRemovesADraftThatWasLeft) {
+  Due();
+  ASSERT_EQ(Records().size(), 1u);
+  Set(0, 3701);
+  store_.Close();
+  archiver_->OnKioskAnswer(kKiosk, /*closed=*/false);
+  ASSERT_EQ(store_.Open((root_ / "a").string()),
+            TabArchiveStore::OpenResult::kOk);
+  ASSERT_EQ(Records().size(), 1u);
+  port_.RunFor(30 * kSecond);
+  EXPECT_FALSE(scanner_->armed());
+  EXPECT_TRUE(Records().empty());
+  EXPECT_TRUE(archiver_->ClosingRecordIds().empty());
+}
+
+// Mac inserts closingArchiveIds before the save (TAC:216).
+TEST_F(KioskArchiveTest, ADraftIsHiddenFromTheMomentItIsStored) {
+  StartArchiver();
+  Focus(100);
+  std::set<std::string> hidden;
+  std::string id;
+  AfterDraft([this, &hidden, &id] {
+    hidden = archiver_->ClosingRecordIds();
+    id = Records()[0].id;
+  });
+  Scan(3700);
+  ASSERT_TRUE(changed_);
+  EXPECT_EQ(hidden, std::set<std::string>{id});
+  Goes();
+  archiver_->OnKioskAnswer(kKiosk, /*closed=*/true);
+  EXPECT_TRUE(archiver_->ClosingRecordIds().empty());
+}
+
 TEST_F(KioskArchiveTest, AWindowClosedOrMovedBeforeTheDraftIsNotRecorded) {
   StartArchiver();
   Focus(100);
@@ -707,6 +824,7 @@ TEST_F(KioskArchiveTest, AWindowClosedOrMovedBeforeTheDraftIsNotRecorded) {
 TEST_F(KioskArchiveTest, TurningTheSettingOffDoesNotUndoAStartedClose) {
   Due();
   Set(0, 3701);
+  port_.RunFor(30 * kSecond);  // The last scan, which forgets the uses.
   EXPECT_FALSE(scanner_->armed());
   Goes();
   archiver_->OnKioskAnswer(kKiosk, true);
