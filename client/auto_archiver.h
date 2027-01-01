@@ -26,6 +26,13 @@ class AutoArchiverPort : public AutoArchivePort {
   // is recorded for Reopen Closed Tab; asynchronous, and a page may refuse
   // it (beforeunload). False when it was not started.
   virtual bool CloseTab(int64_t window, int32_t tab) = 0;
+  // Asks the Kiosk `window`, which shows `tab`, to close as its user would.
+  // The page may refuse. The answer comes once, in
+  // AutoArchiver::OnKioskAnswer, possibly before this returns. False when
+  // nothing was asked: no answer comes.
+  virtual bool CloseKiosk(int64_t window, int32_t tab) = 0;
+  // `tab` is now in another live Browser than `window`.
+  virtual bool TabOpenElsewhere(int64_t window, int32_t tab) = 0;
   // A new record id (a UUID).
   virtual std::string NewRecordId() = 0;
   // The Phi window that holds the Browser `window`, 0 for none.
@@ -123,6 +130,8 @@ class AutoArchiver final : public AutoArchiveSink {
   void OnWindowChanged(int64_t window);
   // The Browser `window` closes.
   void OnWindowClosed(int64_t window);
+  // What came of CloseKiosk: the Kiosk's window is gone, or its page stays.
+  void OnKioskAnswer(int64_t window, bool closed);
   // The data account's store was reopened: what is in flight is dropped
   // with nothing written (its draft stays pending in the old account's
   // file) and no notice is shown for it.
@@ -148,6 +157,9 @@ class AutoArchiver final : public AutoArchiveSink {
     TabArchiveRecord record;  // The draft; no id for a close-list close.
     std::string split_id;     // The unit's split, "" for a single tab.
     uint64_t batch = 0;       // 0: counted in no notice.
+    // A Kiosk's page. Only its window's own answer settles it: no deadline,
+    // no empty tab list and no Browser going away.
+    bool kiosk = false;
     // The repair of a split that was only partly closed (TAC:255-274): the
     // panes in slot order (0: not opened yet), the tabs it opened, the split
     // it forms or grows (`split_id` is the unit's own at the draft), and
@@ -172,6 +184,14 @@ class AutoArchiver final : public AutoArchiveSink {
 
   void Discard(const AutoArchiveDueUnit& unit);
   void Archive(const AutoArchiveDueUnit& unit);
+  // A Kiosk's page: the same steps, and its window is closed.
+  void ArchiveKiosk(const AutoArchiveDueUnit& unit);
+  // The record written as a draft and its unit counted in the scan's batch;
+  // 0 when it could not be written.
+  uint64_t Draft(const AutoArchiveDueUnit& unit,
+                 const TabArchiveRecord& record);
+  // The Kiosk flights whose page is now in another window: not archived.
+  void WithdrawMovedKiosks();
   void Launch(Flight flight);
   // The flight's tabs left the Browser, or its Browser is gone.
   void Check(uint64_t id);
@@ -213,6 +233,8 @@ class AutoArchiver final : public AutoArchiveSink {
   AutoArchive* scanner_ = nullptr;
   bool stopped_ = false;
   uint64_t next_id_ = 0;
+  // How often the store was replaced or reopened.
+  uint64_t store_changes_ = 0;
   std::map<uint64_t, Flight> flights_;
   std::set<int32_t> in_flight_;
   std::map<uint64_t, Batch> batches_;

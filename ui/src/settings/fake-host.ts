@@ -12,6 +12,7 @@ import {
   type DataPage,
   type NewSpace,
   type NewTabBehaviour,
+  type KioskArchiveInterval,
   type PeekPanelSize,
   type PinScope,
   type SettingsHost,
@@ -215,6 +216,9 @@ export class FakeSettingsHost implements SettingsHost {
   }
   setKioskCtrlAltClick(on: boolean): void {
     this.calls.push(`setKioskCtrlAltClick:${on ? 'on' : 'off'}`);
+  }
+  setKioskArchiveAfter(minutes: KioskArchiveInterval): void {
+    this.calls.push(`setKioskArchiveAfter:${String(minutes)}`);
   }
   setPeekPanelSize(size: PeekPanelSize): void {
     this.calls.push(`setPeekPanelSize:${size}`);

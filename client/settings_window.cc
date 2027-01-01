@@ -179,6 +179,16 @@ std::optional<int> ArchiveMinutes(const std::string& text) {
   return std::nullopt;
 }
 
+// The choice of "Archive inactive Kiosk windows after" the page names.
+std::optional<int> KioskArchiveMinutes(const std::string& text) {
+  for (const int minutes : {0, 60, 360, 720}) {
+    if (text == std::to_string(minutes)) {
+      return minutes;
+    }
+  }
+  return std::nullopt;
+}
+
 // The switch of content blocking the page names.
 std::optional<ContentBlockingCategory> ContentBlockingCategoryOf(
     const std::string& text) {
@@ -308,6 +318,7 @@ void SettingsWindow::Send() {
     view.auto_peek_view = actions_->AutoPeekViewEnabled();
     view.auto_peek_same_site = actions_->AutoPeekSameSiteLinks();
     view.kiosk_ctrl_alt_click = actions_->OpenKioskOnCtrlAltClick();
+    view.kiosk_archive_after = actions_->KioskArchiveAfterMinutes();
     view.peek_panel_size = actions_->PeekPanelSize();
     view.default_browser = DefaultBrowserText(actions_->DefaultBrowserStatus());
     view.appearance = actions_->Appearance();
@@ -611,6 +622,12 @@ void SettingsWindow::OnPageMessage(phi_framework::ShellId shell,
       break;
     case SettingsMessage::Type::kHideProfile:
       intent = Intent::kHideProfile;
+      break;
+    case SettingsMessage::Type::kKioskArchiveAfter:
+      if (!KioskArchiveMinutes(message.text)) {
+        return;
+      }
+      intent = Intent::kKioskArchiveAfter;
       break;
     case SettingsMessage::Type::kPeekPanelSize:
       if (message.text != PeekSizeName(PeekSizeFromName(message.text))) {
@@ -1020,6 +1037,12 @@ void SettingsWindow::RunPosted(void* context) {
     case Intent::kKioskCtrlAltClick:
       if (window->actions_) {
         window->actions_->SetOpenKioskOnCtrlAltClick(posted->text == "on");
+      }
+      break;
+    case Intent::kKioskArchiveAfter:
+      if (const std::optional<int> minutes = KioskArchiveMinutes(posted->text);
+          minutes && window->actions_) {
+        window->actions_->SetKioskArchiveAfterMinutes(*minutes);
       }
       break;
     case Intent::kPeekPanelSize:

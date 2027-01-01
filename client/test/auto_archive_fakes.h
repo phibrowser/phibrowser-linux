@@ -22,6 +22,7 @@
 #include "client/auto_archive.h"
 #include "client/auto_archiver.h"
 #include "client/overlay_content.h"
+#include "client/space_model.h"
 #include "client/store/tab_archive_store.h"
 
 namespace phi_client {
@@ -73,15 +74,48 @@ class AutoArchiveFakePort : public AutoArchiverPort {
     }
     return it->second;
   }
+  TabArchivePreference KioskPreference() override { return kiosk_preference; }
+  std::vector<AutoArchiveKiosk> LiveKiosks() override {
+    std::vector<AutoArchiveKiosk> out;
+    out.reserve(kiosks.size());
+    for (const auto& [id, kiosk] : kiosks) {
+      out.push_back(kiosk);
+    }
+    return out;
+  }
+  std::optional<AutoArchiveKiosk> LiveKiosk(int64_t window) override {
+    const auto it = kiosks.find(window);
+    return it == kiosks.end() ? std::nullopt : std::optional(it->second);
+  }
+  std::vector<SpaceInfo> StoredSpaces() override { return spaces; }
+  bool CloseKiosk(int64_t window, int32_t tab) override {
+    kiosk_closes.emplace_back(window, tab);
+    if (on_kiosk_close) {
+      on_kiosk_close(window);
+    }
+    return kiosk_close_ok;
+  }
+  bool TabOpenElsewhere(int64_t window, int32_t tab) override {
+    return std::any_of(windows.begin(), windows.end(), [&](const auto& entry) {
+      return entry.first != window && HasTab(entry.first, tab);
+    });
+  }
+  TabArchivePreference kiosk_preference;
+  std::map<int64_t, AutoArchiveKiosk> kiosks;
+  std::vector<SpaceInfo> spaces;
+  std::vector<std::pair<int64_t, int32_t>> kiosk_closes;
+  bool kiosk_close_ok = true;
+  std::function<void(int64_t)> on_kiosk_close;
   std::string TabArchiveStateJson(int64_t window) override {
     if (on_state_read) {
       on_state_read(window);
     }
-    if (!windows.count(window)) {
+    if (!windows.count(window) && !kiosks.count(window)) {
       return "[]";
     }
     std::string json = "[";
-    for (const AutoArchiveTab& tab : windows[window].tabs) {
+    for (const AutoArchiveTab& tab :
+         kiosks.count(window) ? kiosks[window].tabs : windows[window].tabs) {
       const auto state = states.find(tab.id);
       if (state == states.end()) {
         continue;

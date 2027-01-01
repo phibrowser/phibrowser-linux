@@ -429,6 +429,11 @@ class FakeSettingsActions final : public SettingsActions {
     calls.push_back(on ? "kiosk_click:on" : "kiosk_click:off");
     kiosk_click = on;
   }
+  int KioskArchiveAfterMinutes() const override { return kiosk_archive; }
+  void SetKioskArchiveAfterMinutes(int minutes) override {
+    calls.push_back("kiosk_archive:" + std::to_string(minutes));
+    kiosk_archive = minutes;
+  }
   PeekSize PeekPanelSize() const override {
     return PeekSizeFromName(peek_size);
   }
@@ -578,6 +583,7 @@ class FakeSettingsActions final : public SettingsActions {
   bool auto_peek_view = true;  // Mac's defaults.
   bool auto_peek_same_site = false;
   bool kiosk_click = true;
+  int kiosk_archive = 0;
   std::string peek_size = "large";
   int appearance = 0;  // System, Mac's default.
   bool always_show_url_path = false;
@@ -1624,6 +1630,29 @@ TEST_F(SettingsWindowTest, TheKioskClickSwitchReachesTheActionsFromATask) {
   EXPECT_TRUE(actions_.calls.empty());
   host_.RunTasks();
   EXPECT_EQ(actions_.calls, (std::vector<std::string>{"kiosk_click:off"}));
+}
+
+// "Archive inactive Kiosk windows after" (default Off, Mac
+// PhiPreferences.swift:312-320): left out of the state while Off; only Mac's
+// four choices reach the actions, from a task.
+TEST_F(SettingsWindowTest, TheKioskArchiveChoiceIsShownAndReachesTheActions) {
+  const auto shell = Up();
+  EXPECT_EQ(Member(LastPost(), "kiosk_archive_after"), "(absent)")
+      << LastPost();
+  for (const char* text : {"720", "61", "", "-60", "60 ", "1440", "0"}) {
+    window_.OnPageMessage(
+        shell, (std::string(R"({"v":1,"type":"set_kiosk_archive_after",)") +
+                R"("text":")" + text + "\"}")
+                   .c_str());
+  }
+  EXPECT_TRUE(actions_.calls.empty());
+  host_.RunTasks();
+  EXPECT_EQ(actions_.calls,
+            (std::vector<std::string>{"kiosk_archive:720", "kiosk_archive:0"}));
+  actions_.kiosk_archive = 360;
+  window_.Refresh();
+  EXPECT_TRUE(JsonEq("360", Member(LastPost(), "kiosk_archive_after")))
+      << LastPost();
 }
 
 // The state carries the stored value, left out

@@ -7,6 +7,7 @@ import {
   PIN_SCOPES,
   type AccountKind,
   type AppearanceChoice,
+  KIOSK_ARCHIVE_INTERVALS,
   type PeekPanelSize,
   type AgentProfile,
   type ContentBlockingAddAnswer,
@@ -876,6 +877,7 @@ export type SettingsPageMessage =
   | { readonly type: 'set_auto_peek_view'; readonly text: 'on' | 'off' }
   | { readonly type: 'set_auto_peek_same_site'; readonly text: 'on' | 'off' }
   | { readonly type: 'set_kiosk_ctrl_alt_click'; readonly text: 'on' | 'off' }
+  | { readonly type: 'set_kiosk_archive_after'; readonly text: string }
   | { readonly type: 'set_peek_panel_size'; readonly text: PeekPanelSize }
   | { readonly type: 'set_appearance'; readonly text: AppearanceChoice }
   | { readonly type: 'set_agent_access'; readonly text: 'on' | 'off' }
@@ -1302,6 +1304,11 @@ export function parseSettingsState(raw: unknown): SettingsState | null {
   const autoPeekSameSite = value['auto_peek_same_site'] ?? false;
   // Left out while on, Mac's default.
   const kioskCtrlAltClick = value['kiosk_ctrl_alt_click'] ?? true;
+  // Left out while Off, Mac's default.
+  const rawKioskArchiveAfter = value['kiosk_archive_after'] ?? 0;
+  const kioskArchiveAfter = KIOSK_ARCHIVE_INTERVALS.find(
+    (minutes) => minutes === rawKioskArchiveAfter,
+  );
   const rawPeekPanelSize = value['peek_panel_size'];
   const peekPanelSize: PeekPanelSize | undefined =
     rawPeekPanelSize === undefined
@@ -1383,6 +1390,7 @@ export function parseSettingsState(raw: unknown): SettingsState | null {
     typeof autoPeekView !== 'boolean' ||
     typeof autoPeekSameSite !== 'boolean' ||
     typeof kioskCtrlAltClick !== 'boolean' ||
+    kioskArchiveAfter === undefined ||
     peekPanelSize === undefined ||
     layoutMode === undefined ||
     appearance === undefined ||
@@ -1523,6 +1531,7 @@ export function parseSettingsState(raw: unknown): SettingsState | null {
     autoPeekView,
     autoPeekSameSite,
     kioskCtrlAltClick,
+    kioskArchiveAfter,
     peekPanelSize,
     appearance,
     agentAccess,

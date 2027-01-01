@@ -52,6 +52,8 @@ class SpacesSource {
   // the built-in Space when it lists none. A Space's theme is its row's
   // (SpaceRow.appearance.theme, Mac DataCoreSpaceThemes.swift:41-58).
   std::vector<SpaceInfo> LoadSpaces() const;
+  // Whether that list is the store's, not `built_in` standing in for it.
+  bool HasStoredSpaces() const;
   // The core's own answer (SpacesSnapshot.default_space).
   std::string DefaultSpace() const;
 

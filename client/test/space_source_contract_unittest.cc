@@ -96,6 +96,7 @@ TEST_P(SpaceSourceContractTest, AnEmptyStoreGetsTheDefaultSpace) {
   EXPECT_EQ(spaces[0].name, "Default");
   EXPECT_EQ(spaces[0].color, "#3A6FF8");
   EXPECT_EQ(spaces[0].profile_id, "Default");  // Read from the store.
+  EXPECT_TRUE(source->HasStoredSpaces());
 }
 
 TEST_P(SpaceSourceContractTest, TheLastActiveSpaceSurvivesARestart) {

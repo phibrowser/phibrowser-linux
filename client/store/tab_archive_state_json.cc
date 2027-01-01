@@ -25,9 +25,10 @@ std::optional<int64_t> WholeNumber(const base::Value* value) {
   }
   if (value->is_double()) {
     const double number = value->GetDouble();
-    if (number == static_cast<double>(static_cast<int64_t>(number)) &&
-        number >= static_cast<double>(std::numeric_limits<int64_t>::min()) &&
-        number < static_cast<double>(std::numeric_limits<int64_t>::max())) {
+    // The range first: a conversion out of it is undefined.
+    if (number >= static_cast<double>(std::numeric_limits<int64_t>::min()) &&
+        number < static_cast<double>(std::numeric_limits<int64_t>::max()) &&
+        number == static_cast<double>(static_cast<int64_t>(number))) {
       return static_cast<int64_t>(number);
     }
   }

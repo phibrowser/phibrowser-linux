@@ -3,7 +3,13 @@
 
 import { useId } from 'react';
 
-import type { PeekPanelSize, SettingsHost, SettingsState } from './host';
+import {
+  KIOSK_ARCHIVE_INTERVALS,
+  type KioskArchiveInterval,
+  type PeekPanelSize,
+  type SettingsHost,
+  type SettingsState,
+} from './host';
 import { t } from './i18n';
 import { ToggleRow } from './ToggleRow';
 
@@ -14,10 +20,18 @@ const PEEK_SIZES: readonly { readonly size: PeekPanelSize; readonly label: strin
   { size: 'small', label: t('settings.navigations.peek.size.smallOption') },
 ];
 
+/** Mac's titles of the choices (NavigationsSettingsView.swift:223-233). */
+const KIOSK_ARCHIVE_TITLES: Readonly<Record<KioskArchiveInterval, string>> = {
+  0: t('settings.navigations.kiosk.autoArchive.off'),
+  60: t('settings.navigations.kiosk.autoArchive.oneHour'),
+  360: t('settings.navigations.kiosk.autoArchive.sixHours'),
+  720: t('settings.navigations.kiosk.autoArchive.twelveHours'),
+};
+
 /**
  * Mac's "Kiosk" section (NavigationsSettingsView.swift:42-101). Of its rows
  * Linux has the one for a link clicked with Ctrl+Alt held (Mac's Command and
- * Option).
+ * Option) and, below it, the archive of unused windows (:78-97).
  */
 function KioskSection({
   host,
@@ -27,6 +41,7 @@ function KioskSection({
   readonly state: SettingsState;
 }) {
   const headingId = useId();
+  const archiveTitle = t('settings.navigations.kiosk.autoArchive.title');
   return (
     <section className="section" aria-labelledby={headingId}>
       <h2 id={headingId} className="section-title">
@@ -41,6 +56,26 @@ function KioskSection({
           host.setKioskCtrlAltClick(on);
         }}
       />
+      <div className="row">
+        <span className="row-title">{archiveTitle}</span>
+        <select
+          className="popup"
+          aria-label={archiveTitle}
+          value={state.kioskArchiveAfter}
+          onChange={(event) => {
+            const picked = KIOSK_ARCHIVE_INTERVALS.find(
+              (minutes) => String(minutes) === event.target.value,
+            );
+            if (picked !== undefined) host.setKioskArchiveAfter(picked);
+          }}
+        >
+          {KIOSK_ARCHIVE_INTERVALS.map((minutes) => (
+            <option key={minutes} value={minutes}>
+              {KIOSK_ARCHIVE_TITLES[minutes]}
+            </option>
+          ))}
+        </select>
+      </div>
     </section>
   );
 }

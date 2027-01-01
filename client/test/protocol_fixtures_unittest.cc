@@ -2725,6 +2725,7 @@ TEST(SettingsFixturesTest, TheFixturesAreTheOnesThisTestKnows) {
                                    "open-tab-indicators",
                                    "peek-auto",
                                    "peek-auto-same-site",
+                                   "kiosk-archive-after",
                                    "kiosk-ctrl-alt-click",
                                    "peek-panel-size",
                                    "peek-view",
@@ -2840,6 +2841,7 @@ TEST(SettingsFixturesTest, TheStateIsTheFixture) {
   view.auto_peek_view = false;
   view.auto_peek_same_site = true;
   view.kiosk_ctrl_alt_click = false;
+  view.kiosk_archive_after = 360;
   view.appearance = 2;
   view.agent_access = true;
   view.unstyled_operating_page = true;
@@ -3694,6 +3696,10 @@ TEST(SettingsFixturesTest, ThePageFixturesAreRead) {
       LoadCompact("settings-to-client", "kiosk-ctrl-alt-click"), &message));
   EXPECT_EQ(SettingsMessage::Type::kKioskCtrlAltClick, message.type);
   EXPECT_EQ("off", message.text);
+  ASSERT_TRUE(ParseSettingsMessage(
+      LoadCompact("settings-to-client", "kiosk-archive-after"), &message));
+  EXPECT_EQ(SettingsMessage::Type::kKioskArchiveAfter, message.type);
+  EXPECT_EQ("360", message.text);
   ASSERT_TRUE(ParseSettingsMessage(
       LoadCompact("settings-to-client", "unstyled-operating-page"), &message));
   EXPECT_EQ(SettingsMessage::Type::kUnstyledOperatingPage, message.type);

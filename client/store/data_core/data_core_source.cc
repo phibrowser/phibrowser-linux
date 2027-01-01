@@ -215,6 +215,7 @@ class DataCoreSource final : public SpaceSource, private MountListener {
     WakeForHeld();
     return changed;
   }
+  bool HasStoredSpaces() override { return spaces_.HasStoredSpaces(); }
   std::string DefaultSpace() override { return spaces_.DefaultSpace(); }
   int32_t LastSidebarWidth() override { return defaults_.LastSidebarWidth(); }
   void SaveSidebarWidth(int32_t width) override {

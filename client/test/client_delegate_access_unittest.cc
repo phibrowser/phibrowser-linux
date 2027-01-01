@@ -4962,6 +4962,52 @@ TEST_F(DeveloperSettingsTest, TheKioskClickSwitchOffIsPushedAtTheNextStart) {
   EXPECT_EQ(std::count(port_.log.begin(), port_.log.end(), "kiosk-click=1"), 0);
 }
 
+// "Archive inactive Kiosk windows after" (Mac PhiPreferences.swift:312-333):
+// stored at once with the time it was turned on, which another interval
+// keeps and Off ends; a start reads it again.
+TEST_F(DeveloperSettingsTest, TheKioskArchiveChoiceIsStoredWithItsStart) {
+  int64_t now = 1765000000000;
+  delegate_.SetWallClockForTest([&now] { return now; });
+  const auto choose = [this](const std::string& text) {
+    Send(R"({"v":1,"type":"set_kiosk_archive_after","text":")" + text + "\"}");
+  };
+  const auto stored = [this] {
+    return OpenGlobalPreferences(root_.string())->KioskArchive();
+  };
+  Start();
+  OpenSettings();
+  EXPECT_EQ(Member(Last(), "kiosk_archive_after"), "(absent)") << Last();
+  choose("60");
+  EXPECT_TRUE(JsonEq("60", Member(Last(), "kiosk_archive_after"))) << Last();
+  EXPECT_EQ(stored().idle_minutes, 60);
+  EXPECT_EQ(stored().enabled_at_ms, now);
+  now += 5000;
+  choose("720");
+  EXPECT_EQ(stored().idle_minutes, 720);
+  EXPECT_EQ(stored().enabled_at_ms, now - 5000);
+  choose("0");
+  EXPECT_EQ(Member(Last(), "kiosk_archive_after"), "(absent)") << Last();
+  EXPECT_EQ(stored().idle_minutes, 0);
+  choose("60");
+  EXPECT_EQ(stored().enabled_at_ms, now);
+  choose("0");  // Nothing stays armed for the next test.
+}
+
+TEST_F(DeveloperSettingsTest, AKioskArchiveChoiceThatIsNotStoredStaysOff) {
+  Start();
+  OpenSettings();
+  const std::string dir = root_.string() + "/Phi";
+  ASSERT_EQ(0, ::chmod(dir.c_str(), 0500));
+  if (::geteuid() == 0) {
+    GTEST_SKIP() << "root ignores directory permissions";
+  }
+  Send(R"({"v":1,"type":"set_kiosk_archive_after","text":"60"})");
+  ASSERT_EQ(0, ::chmod(dir.c_str(), 0700));
+  EXPECT_EQ(Member(Last(), "kiosk_archive_after"), "(absent)") << Last();
+  EXPECT_EQ(OpenGlobalPreferences(root_.string())->KioskArchive().idle_minutes,
+            0);
+}
+
 TEST_F(DeveloperSettingsTest, TheSameSitePeekSwitchOnIsPushedAtTheNextStart) {
   OpenGlobalPreferences(root_.string())
       ->SetSetting(kAutoPeekSameSiteLinksEnabled, true);

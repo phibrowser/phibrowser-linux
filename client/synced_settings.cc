@@ -14,6 +14,7 @@
 
 #include "client/access_controller.h"
 #include "client/layout_mode.h"
+#include "client/store/tab_archive_store.h"
 
 namespace phi_client {
 
@@ -130,6 +131,12 @@ class WatchedPreferences final : public GlobalPreferences {
     const std::string before = file_->StringSetting(key);
     file_->SetStringSetting(key, value);
     Report(before != file_->StringSetting(key));
+  }
+  TabArchivePreference KioskArchive() const override {
+    return file_->KioskArchive();
+  }
+  bool SetKioskArchive(const TabArchivePreference& value) override {
+    return file_->SetKioskArchive(value);
   }
 
  private:

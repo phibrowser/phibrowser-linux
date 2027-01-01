@@ -16,6 +16,8 @@
 #include <utility>
 #include <vector>
 
+#include "client/kiosk_archive_policy.h"
+#include "client/space_model.h"
 #include "client/store/tab_archive_store.h"
 #include "client/tab_archive_state.h"
 
@@ -203,6 +205,7 @@ void AutoArchive::OnStoreChanged() {
   ++flush_generation_;
   uses_.clear();
   dirty_.clear();
+  kiosk_uses_.clear();
   preferences_.clear();
   ReadPreferences();
   ArmForPreferences();
@@ -243,6 +246,13 @@ void AutoArchive::OnActiveTab(int64_t window, int32_t tab) {
 
 void AutoArchive::OnWindowClosed(int64_t window) {
   active_.erase(window);
+  kiosk_uses_.erase(window);
+}
+
+void AutoArchive::OnKioskFocus(int64_t window) {
+  if (!stopped_) {
+    kiosk_uses_[window] = port_.WallClockMs();
+  }
 }
 
 void AutoArchive::ScanSoon(int delay_ms) {
@@ -260,6 +270,9 @@ std::optional<int64_t> AutoArchive::DueLastActive(
   TabArchiveStore* store = port_.Store();
   if (stopped_ || port_.Quitting() || !store || unit.members.empty()) {
     return std::nullopt;
+  }
+  if (unit.kiosk) {
+    return KioskDueLastActive(unit);
   }
   // TAC:225: the setting is read again.
   const std::optional<TabArchivePreference> preference =
@@ -293,6 +306,96 @@ std::optional<int64_t> AutoArchive::DueLastActive(
   return latest;
 }
 
+std::optional<int64_t> AutoArchive::KioskDueLastActive(
+    const AutoArchiveDueUnit& unit) {
+  kiosk_preference_ = port_.KioskPreference();
+  const std::optional<AutoArchiveKiosk> live = port_.LiveKiosk(unit.window);
+  const auto kept = kiosk_uses_.find(unit.window);
+  if (!live || live->profile_id != unit.profile_id ||
+      kept == kiosk_uses_.end()) {
+    return std::nullopt;
+  }
+  const KioskArchiveDecision decision =
+      JudgeKiosk(*live, port_.StoredSpaces(), port_.WallClockMs());
+  // A page that is due has its one tab.
+  if (!decision.source || decision.source->id != unit.space_id ||
+      live->tabs[0].id != unit.members[0].tab ||
+      live->tabs[0].url != unit.members[0].url) {
+    return std::nullopt;
+  }
+  // The use as kept, not as sampled now: the framework's elapsed time and
+  // the wall clock do not step together, so a new sample of the same use can
+  // differ by a millisecond.
+  return kept->second;
+}
+
+KioskArchiveDecision AutoArchive::JudgeKiosk(
+    const AutoArchiveKiosk& kiosk,
+    const std::vector<SpaceInfo>& spaces,
+    int64_t now) {
+  KioskArchiveWindow window;
+  window.live_in_current_store = true;
+  window.profile_id = kiosk.profile_id;
+  window.preferred_space_id = kiosk.preferred_space_id;
+  window.initial_space_id = kiosk.initial_space_id;
+  window.tabs = kiosk.tabs;
+  window.incognito = kiosk.incognito;
+  window.closing = kiosk.busy;
+  if (kiosk.tabs.size() == 1) {
+    const int32_t tab = kiosk.tabs[0].id;
+    const std::map<int32_t, TabArchiveTabState> rows =
+        ReadTabArchiveStates(port_.TabArchiveStateJson(kiosk.window));
+    // With no row nothing says that the page is not in use.
+    if (const auto row = rows.find(tab); row != rows.end()) {
+      KioskArchiveProtection facts;
+      facts.tab_id = tab;
+      facts.state = row->second;
+      facts.key_window = kiosk.key;
+      facts.app_active = kiosk.key;
+      facts.agent_active = port_.IsDriven(tab);
+      window.protection = facts;
+    }
+  }
+  if (const auto kept = kiosk_uses_.find(kiosk.window);
+      kept != kiosk_uses_.end()) {
+    window.last_used_ms = kept->second;
+  }
+  return EvaluateKioskArchive(window, kiosk_preference_, spaces, now);
+}
+
+void AutoArchive::ScanKiosks(int64_t now) {
+  const uint64_t store_generation = store_generation_;
+  const std::vector<SpaceInfo> spaces = port_.StoredSpaces();
+  std::vector<AutoArchiveDueUnit> due;
+  for (const AutoArchiveKiosk& kiosk : port_.LiveKiosks()) {
+    const KioskArchiveDecision decision = JudgeKiosk(kiosk, spaces, now);
+    if (!decision.last_used_ms) {
+      kiosk_uses_.erase(kiosk.window);
+      continue;
+    }
+    kiosk_uses_[kiosk.window] = *decision.last_used_ms;
+    if (!decision.source) {
+      continue;
+    }
+    AutoArchiveDueUnit unit;
+    unit.window = kiosk.window;
+    unit.profile_id = kiosk.profile_id;
+    unit.space_id = decision.source->id;
+    unit.space_name = decision.source->name;
+    unit.members = {{kiosk.tabs[0].id, kiosk.tabs[0].url, false}};
+    unit.last_active_at_ms = *decision.last_used_ms;
+    unit.kiosk = true;
+    due.push_back(std::move(unit));
+  }
+  for (const AutoArchiveDueUnit& unit : due) {
+    sink_.OnDue(unit);
+    // The sink may have stopped this object or changed the account.
+    if (stopped_ || store_generation_ != store_generation) {
+      return;
+    }
+  }
+}
+
 // Mac protected (TAC:173-182): in use, playing sound, capturing, sharing,
 // in fullscreen, or driven by an agent.
 bool AutoArchive::IsProtected(
@@ -312,9 +415,10 @@ void AutoArchive::Stop() {
 }
 
 bool AutoArchive::AnyOn() const {
-  return std::any_of(
-      preferences_.begin(), preferences_.end(),
-      [](const auto& entry) { return entry.second.idle_minutes != 0; });
+  return kiosk_preference_.idle_minutes != 0 ||
+         std::any_of(
+             preferences_.begin(), preferences_.end(),
+             [](const auto& entry) { return entry.second.idle_minutes != 0; });
 }
 
 bool AutoArchive::ReadPreferences() {
@@ -325,10 +429,12 @@ bool AutoArchive::ReadPreferences() {
     // No store for this account: nothing is on.
     if (!store) {
       preferences_.clear();
+      kiosk_preference_ = {};
     }
     return false;
   }
   preferences_ = std::move(*read);
+  kiosk_preference_ = port_.KioskPreference();
   return true;
 }
 
@@ -338,7 +444,8 @@ bool AutoArchive::IsOn(const std::string& profile_id) const {
 }
 
 void AutoArchive::ArmForPreferences() {
-  // With every profile Off no timer stays armed (Mac keeps its timer).
+  // With every profile and the Kiosks Off no timer stays armed (Mac keeps its
+  // timer).
   if (!AnyOn()) {
     Disarm();
     return;
@@ -411,6 +518,7 @@ void AutoArchive::ScanStore(TabArchiveStore& store) {
     return;
   }
   if (!AnyOn()) {
+    kiosk_uses_.clear();
     Disarm();
     return;
   }
@@ -540,6 +648,10 @@ void AutoArchive::ScanStore(TabArchiveStore& store) {
     if (stopped_ || store_generation_ != store_generation) {
       return;
     }
+  }
+  ScanKiosks(now);
+  if (stopped_ || store_generation_ != store_generation) {
+    return;
   }
   sink_.OnScanEnd();
   if (stopped_ || store_generation_ != store_generation) {

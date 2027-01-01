@@ -112,6 +112,14 @@ export const PIN_SCOPES: readonly PinScope[] = ['space', 'profile', 'app'];
 export type PinScopeResult = 'changed' | 'unchanged' | 'unavailable' | 'failed' | 'blocked';
 
 /**
+ * "Archive inactive Kiosk windows after" in minutes, in Mac's order
+ * (KioskArchivePreference.Interval, TabArchiveRecord.swift:136-146, without
+ * the developer-only values): 0 is Off.
+ */
+export type KioskArchiveInterval = 0 | 60 | 360 | 720;
+export const KIOSK_ARCHIVE_INTERVALS: readonly KioskArchiveInterval[] = [0, 60, 360, 720];
+
+/**
  * "Archive tabs after" in minutes (Mac TabArchivePreference.Interval,
  * TabArchiveRecord.swift:91-103, without the developer-only values): 0
  * is Off.
@@ -874,6 +882,11 @@ export interface SettingsState {
    * openKioskOnCommandOptionClick, default on).
    */
   readonly kioskCtrlAltClick: boolean;
+  /**
+   * "Archive inactive Kiosk windows after" (Mac PhiPreferences
+   * kioskAutoArchiveInterval, default Off).
+   */
+  readonly kioskArchiveAfter: KioskArchiveInterval;
   /** "Peek panel size" (Mac PhiPreferences peekPanelSize, default Large). */
   readonly peekPanelSize: PeekPanelSize;
   /** "Color appearance" (Mac PhiUserAppearanceChoice, default System). */
@@ -1023,6 +1036,8 @@ export interface SettingsHost {
   setAutoPeekSameSite(on: boolean): void;
   /** The "Open Kiosk when clicking links with Ctrl+Alt held" switch. */
   setKioskCtrlAltClick(on: boolean): void;
+  /** An "Archive inactive Kiosk windows after" choice. */
+  setKioskArchiveAfter(minutes: KioskArchiveInterval): void;
   /** A "Peek panel size" choice (the client stores it and places shown cards again). */
   setPeekPanelSize(size: PeekPanelSize): void;
   /** A "Layout mode" card (the client stores it; every Phi window follows at once). */
@@ -1203,6 +1218,7 @@ export const INITIAL_STATE: SettingsState = {
   autoPeekView: true,
   autoPeekSameSite: false,
   kioskCtrlAltClick: true,
+  kioskArchiveAfter: 0,
   peekPanelSize: 'large',
   appearance: 'system',
   agentAccess: false,

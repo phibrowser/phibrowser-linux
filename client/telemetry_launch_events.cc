@@ -17,6 +17,7 @@
 #include "client/default_browser.h"
 #include "client/layout_mode.h"
 #include "client/phi_version.h"
+#include "client/store/tab_archive_store.h"
 #include "client/store/telemetry_uploader.h"
 #include "client/telemetry_properties.h"
 
@@ -134,6 +135,9 @@ base::DictValue UserDefaultsSnapshotProperties(
                  preferences.Setting(kCDPAgentAccessEnabled));
   properties.Set("open_kiosk_on_command_option_click",
                  preferences.Setting(kOpenKioskOnCommandOptionClick));
+  // Mac AppControlle+LaunchInfo.swift:481.
+  properties.Set("kiosk_auto_archive_enabled",
+                 preferences.KioskArchive().idle_minutes != 0);
   properties.Set("auto_tab_groups_enabled",
                  preferences.Setting(kGroupTabsOpenedFromLinks));
   // Mac has no such switch; Windows' key (phi_client_analytics.cc:85).

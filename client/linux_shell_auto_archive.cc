@@ -54,6 +54,59 @@ int32_t LinuxShellController::ArchiveRestoreNewTabAnchor(int64_t browser) {
   return NewTabAnchor(browser);
 }
 
+std::vector<AutoArchiveKiosk> LinuxShellController::AutoArchiveKiosks() {
+  std::vector<AutoArchiveKiosk> live;
+  for (const auto& [browser, kiosk] : kiosks_) {
+    if (std::optional<AutoArchiveKiosk> one = AutoArchiveKioskOf(browser)) {
+      live.push_back(std::move(*one));
+    }
+  }
+  return live;
+}
+
+std::optional<AutoArchiveKiosk> LinuxShellController::AutoArchiveKioskOf(
+    int64_t browser) {
+  const auto it = kiosks_.find(browser);
+  TabsSnapshot snapshot;
+  if (it == kiosks_.end() || it->second.phase == Kiosk::Phase::kGone ||
+      it->second.account != account_generation_ || !tab_backend_ ||
+      !tab_backend_->Snapshot(browser, &snapshot)) {
+    return std::nullopt;
+  }
+  const Kiosk& kiosk = it->second;
+  AutoArchiveKiosk out;
+  out.window = browser;
+  out.profile_id = kiosk.profile;
+  out.preferred_space_id = kiosk.preferred_space_id;
+  out.initial_space_id = kiosk.initial_space_id;
+  out.key = active_kiosk_ != 0 && active_kiosk_ == kiosk.shell;
+  out.incognito = kiosk.off_the_record;
+  out.busy = kiosk.phase != Kiosk::Phase::kShown || KioskIsBusy(kiosk);
+  out.tabs.reserve(snapshot.items.size());
+  for (const TabItem& item : snapshot.items) {
+    AutoArchiveTab tab;
+    tab.id = item.id;
+    tab.url = item.url;
+    tab.title = item.title;
+    tab.active = item.active;
+    out.tabs.push_back(std::move(tab));
+  }
+  return out;
+}
+
+bool LinuxShellController::ArchiveKiosk(int64_t browser, int32_t tab) {
+  const auto it = kiosks_.find(browser);
+  if (it == kiosks_.end() || it->second.phase != Kiosk::Phase::kShown ||
+      it->second.account != account_generation_ || it->second.off_the_record ||
+      it->second.active_tab != tab || KioskIsBusy(it->second) ||
+      host_->IsQuitInProgress()) {
+    return false;
+  }
+  it->second.archiving = true;
+  OnShellCloseRequested(it->second.shell);
+  return true;
+}
+
 std::optional<AutoArchiveWindow> LinuxShellController::AutoArchiveWindowOf(
     int64_t browser) {
   const std::string space_id = space_model_.SpaceOfWindow(browser);

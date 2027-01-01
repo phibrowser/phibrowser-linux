@@ -132,7 +132,11 @@ void AutoArchiver::OnDue(const AutoArchiveDueUnit& unit) {
     Discard(unit);
     return;
   }
-  Archive(unit);
+  if (unit.kiosk) {
+    ArchiveKiosk(unit);
+  } else {
+    Archive(unit);
+  }
 }
 
 void AutoArchiver::Discard(const AutoArchiveDueUnit& unit) {
@@ -193,21 +197,9 @@ void AutoArchiver::Archive(const AutoArchiveDueUnit& unit) {
       record.split_fractions = split->fractions;
     }
   }
-  // One notice per profile per scan (TAC:353, :362-364).
-  uint64_t batch = scan_batches_[unit.profile_id];
+  // Step 3, the draft first (TAC:224).
+  const uint64_t batch = Draft(unit, record);
   if (batch == 0) {
-    batch = ++next_id_;
-    scan_batches_[unit.profile_id] = batch;
-    batches_[batch].profile_id = unit.profile_id;
-  }
-  batches_[batch].windows.insert(unit.window);
-  ++batches_[batch].open;
-
-  // Step 3, the draft first (TAC:224); a failed write never authorizes a
-  // close (Windows phi_tab_archive.cc:573-578).
-  if (!store->AddPending(record)) {
-    port_.Log("auto archive: the record could not be saved");
-    Unopen(batch);
     return;
   }
   // Step 4, the re-check after the draft (TAC:225-234).
@@ -232,6 +224,125 @@ void AutoArchiver::Archive(const AutoArchiveDueUnit& unit) {
     flight.tabs.push_back(member.tab);
   }
   Launch(std::move(flight));
+}
+
+void AutoArchiver::ArchiveKiosk(const AutoArchiveDueUnit& unit) {
+  const std::optional<AutoArchiveKiosk> live = port_.LiveKiosk(unit.window);
+  if (!live || !scanner_ || !scanner_->DueLastActive(unit)) {
+    return;
+  }
+  TabArchiveRecord record;
+  record.id = port_.NewRecordId();
+  record.archived_at_ms = port_.WallClockMs();
+  record.last_active_at_ms = unit.last_active_at_ms;
+  record.source_profile_id = unit.profile_id;
+  record.source_space_id = unit.space_id;
+  record.source_space_name =
+      unit.space_name.empty() ? unit.space_id : unit.space_name;
+  record.reason = "autoArchived";
+  record.from_kiosk = true;
+  record.members = {{live->tabs[0].url, live->tabs[0].title}};
+  const uint64_t store_changes = store_changes_;
+  const uint64_t batch = Draft(unit, record);
+  if (batch == 0) {
+    return;
+  }
+  if (store_changes != store_changes_) {
+    // The draft is in the store before; this one is another account's.
+    Unopen(batch);
+    return;
+  }
+  // The re-check after the draft (TAC:225-234).
+  const std::optional<int64_t> due =
+      scanner_ ? scanner_->DueLastActive(unit) : std::nullopt;
+  if (!due || *due != record.last_active_at_ms) {
+    DropDraft(record.id);
+    Unopen(batch);
+    return;
+  }
+  const uint64_t id = ++next_id_;
+  const int32_t tab = unit.members[0].tab;
+  Flight flight;
+  flight.window = unit.window;
+  flight.record = record;
+  flight.batch = batch;
+  flight.tabs = {tab};
+  flight.kiosk = true;
+  in_flight_.insert(tab);
+  flights_[id] = std::move(flight);
+  // The answer may come inside the call (TAC:241).
+  if (!port_.CloseKiosk(unit.window, tab) && flights_.count(id)) {
+    DropDraft(record.id);
+    Settle(id, 0);
+  }
+}
+
+uint64_t AutoArchiver::Draft(const AutoArchiveDueUnit& unit,
+                             const TabArchiveRecord& record) {
+  // One notice per profile per scan (TAC:353, :362-364).
+  uint64_t batch = scan_batches_[unit.profile_id];
+  if (batch == 0) {
+    batch = ++next_id_;
+    scan_batches_[unit.profile_id] = batch;
+    batches_[batch].profile_id = unit.profile_id;
+  }
+  batches_[batch].windows.insert(unit.window);
+  ++batches_[batch].open;
+  // A failed write never authorizes a close (Windows
+  // phi_tab_archive.cc:573-578).
+  TabArchiveStore* store = port_.Store();
+  if (!store || !store->AddPending(record)) {
+    port_.Log("auto archive: the record could not be saved");
+    Unopen(batch);
+    return 0;
+  }
+  return batch;
+}
+
+void AutoArchiver::OnKioskAnswer(int64_t window, bool closed) {
+  const auto it = std::find_if(
+      flights_.begin(), flights_.end(), [window](const auto& entry) {
+        return entry.second.kiosk && entry.second.window == window;
+      });
+  if (stopped_ || it == flights_.end()) {
+    return;
+  }
+  const uint64_t id = it->first;
+  const std::string record = it->second.record.id;
+  if (!closed || port_.TabOpenElsewhere(window, it->second.tabs[0])) {
+    // The page is still open. A "stay" also ends a quit, so this does not
+    // ask whether one is going on.
+    DropDraft(record);
+    Settle(id, 0);
+    return;
+  }
+  if (port_.Quitting()) {
+    // As an ordinary tab's: nothing is written, the draft stays.
+    Settle(id, 0);
+    return;
+  }
+  TabArchiveStore* store = port_.Store();
+  if (store && store->Finalize(record)) {
+    Settle(id, 1);
+  } else {
+    port_.Log("auto archive: the record could not be finalized");
+    Settle(id, 0);
+  }
+}
+
+void AutoArchiver::WithdrawMovedKiosks() {
+  std::vector<uint64_t> moved;
+  for (const auto& [id, flight] : flights_) {
+    if (flight.kiosk && port_.TabOpenElsewhere(flight.window, flight.tabs[0])) {
+      moved.push_back(id);
+    }
+  }
+  for (uint64_t id : moved) {
+    if (const Flight* flight = FlightOf(id)) {
+      DropDraft(flight->record.id);
+      Settle(id, 0);
+    }
+  }
 }
 
 void AutoArchiver::Launch(Flight flight) {
@@ -663,7 +774,7 @@ void AutoArchiver::CloseOrphans(int64_t window) {
 std::vector<uint64_t> AutoArchiver::FlightsIn(int64_t window) const {
   std::vector<uint64_t> ids;
   for (const auto& [id, flight] : flights_) {
-    if (flight.window == window) {
+    if (flight.window == window && !flight.kiosk) {
       ids.push_back(id);
     }
   }
@@ -671,7 +782,11 @@ std::vector<uint64_t> AutoArchiver::FlightsIn(int64_t window) const {
 }
 
 void AutoArchiver::OnWindowChanged(int64_t window) {
-  if (stopped_ || port_.Quitting()) {
+  if (stopped_) {
+    return;
+  }
+  WithdrawMovedKiosks();
+  if (port_.Quitting()) {
     return;
   }
   for (uint64_t id : FlightsIn(window)) {
@@ -721,6 +836,7 @@ void AutoArchiver::OnStoreChanged() {
   // notice for it (:377); here the one store object now holds the new
   // account's file, so nothing more is written. A repair ends as a failed
   // one (Mac's create and formSplit check the store, TAC:471, :483).
+  ++store_changes_;
   std::map<int64_t, std::vector<int32_t>> reopened;
   for (const auto& [id, flight] : flights_) {
     if (flight.repairing) {

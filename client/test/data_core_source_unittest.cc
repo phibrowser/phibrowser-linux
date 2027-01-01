@@ -520,6 +520,7 @@ TEST(DataCoreSpacesSourceTest, TheStripIsTheCoresWithItsThemes) {
   EXPECT_EQ("", listed[1].theme);
   EXPECT_EQ("default-space", listed[1].id);
   EXPECT_EQ("default-space", source.DefaultSpace());
+  EXPECT_TRUE(source.HasStoredSpaces());
 }
 
 TEST(DataCoreSpacesSourceTest, AnEmptyStripIsTheBuiltInSpace) {
@@ -532,6 +533,9 @@ TEST(DataCoreSpacesSourceTest, AnEmptyStripIsTheBuiltInSpace) {
                       [] { return int64_t{0}; });
   ASSERT_EQ(1u, source.LoadSpaces().size());
   EXPECT_EQ("built-in", source.LoadSpaces()[0].id);
+  // A stand-in, though the store is usable.
+  EXPECT_TRUE(loaded.access().usable());
+  EXPECT_FALSE(source.HasStoredSpaces());
 }
 
 // --- Before the first load ---

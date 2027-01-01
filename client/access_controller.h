@@ -147,6 +147,8 @@ inline constexpr BoolSettingKey kAgentNotificationPopupMuted{
 // (PhiPreferences.swift:368-375, key sidebarCollapsed).
 inline constexpr BoolSettingKey kSidebarCollapsed{"sidebarCollapsed", false};
 
+struct TabArchivePreference;  // client/store/tab_archive_store.h
+
 // The device-wide preferences the access state reads and writes: Windows
 // PhiPreferences (phi_preferences.h:249-263, "Browser access") over
 // PhiPreferences.json. The real implementation is
@@ -180,6 +182,12 @@ class GlobalPreferences {
   virtual std::string StringSetting(const StringSettingKey& key) const = 0;
   virtual void SetStringSetting(const StringSettingKey& key,
                                 const std::string& value) = 0;
+  // "Archive inactive Kiosk windows after" and when it was turned on (Mac
+  // PhiPreferences.swift:312-333; kept on this machine, not synced): Off when
+  // unset or not usable. The two are written together; false when they were
+  // not, and the setting is then as it was.
+  virtual TabArchivePreference KioskArchive() const = 0;
+  virtual bool SetKioskArchive(const TabArchivePreference& value) = 0;
 };
 
 // What a signed-in session looks like to the access state. The Auth0 session

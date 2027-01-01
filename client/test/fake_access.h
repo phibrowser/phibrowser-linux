@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "client/access_controller.h"
+#include "client/store/tab_archive_store.h"
 
 namespace phi_client {
 
@@ -51,6 +52,13 @@ class FakePreferences : public GlobalPreferences {
     ints[key.name] = value;
     log.push_back(std::string(key.name) + "=" + std::to_string(value));
   }
+
+  TabArchivePreference KioskArchive() const override { return kiosk_archive; }
+  bool SetKioskArchive(const TabArchivePreference& value) override {
+    kiosk_archive = value;
+    return true;
+  }
+  TabArchivePreference kiosk_archive;
 
   std::vector<std::string> StringList(
       const StringListSettingKey& key) const override {

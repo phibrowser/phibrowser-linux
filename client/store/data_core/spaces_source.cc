@@ -68,6 +68,12 @@ std::vector<SpaceInfo> SpacesSource::LoadSpaces() const {
   return result;
 }
 
+bool SpacesSource::HasStoredSpaces() const {
+  const std::shared_ptr<const model::SpacesView> view =
+      access_.model().spaces();
+  return access_.usable() && view && !view->spaces.empty();
+}
+
 std::string SpacesSource::DefaultSpace() const {
   const std::shared_ptr<const model::SpacesView> view =
       access_.model().spaces();

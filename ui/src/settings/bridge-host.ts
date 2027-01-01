@@ -8,6 +8,7 @@ import {
   type AppearanceChoice,
   type LayoutMode,
   type SpaceStripPosition,
+  type KioskArchiveInterval,
   type PeekPanelSize,
   type ArchiveInterval,
   type ContentBlockingCategory,
@@ -242,6 +243,9 @@ export class BridgeSettingsHost implements SettingsHost {
   }
   setKioskCtrlAltClick(on: boolean): void {
     this.bridge.send({ type: 'set_kiosk_ctrl_alt_click', text: on ? 'on' : 'off' });
+  }
+  setKioskArchiveAfter(minutes: KioskArchiveInterval): void {
+    this.bridge.send({ type: 'set_kiosk_archive_after', text: String(minutes) });
   }
   setPeekPanelSize(size: PeekPanelSize): void {
     this.bridge.send({ type: 'set_peek_panel_size', text: size });

@@ -1763,6 +1763,7 @@ void LinuxShellController::SetSpaces(SpaceSource* source,
   spaces_ = source;
   if (new_store) {
     ++store_generation_;  // An end of the old store says nothing.
+    ++account_generation_;
   }
   instances_host_ = instances;
   if (spaces_) {
@@ -4046,7 +4047,24 @@ void LinuxShellController::OnBrowserCreating(int64_t window_id,
                            profile_id ? profile_id : ""};
 }
 
+void LinuxShellController::SetActiveKiosk(phi_framework::ShellId shell) {
+  if (active_kiosk_ == shell) {
+    return;
+  }
+  const phi_framework::ShellId previous = active_kiosk_;
+  active_kiosk_ = shell;
+  // Both ends are uses (Mac TabArchiveCoordinator.swift:81-87).
+  for (const phi_framework::ShellId changed : {previous, shell}) {
+    const Kiosk* kiosk = KioskOfShell(changed);
+    if (kiosk && kiosk->phase != Kiosk::Phase::kGone &&
+        kiosk_archive_listener_) {
+      kiosk_archive_listener_->OnKioskFocus(kiosk->browser);
+    }
+  }
+}
+
 void LinuxShellController::OnShellActivated(phi_framework::ShellId shell) {
+  SetActiveKiosk(KioskOfShell(shell) ? shell : 0);
   if (KioskOfShell(shell)) {
     extensions_ui_.OnShellActivation(shell, true);
     overlay_manager_.OnShellActivated(shell);
@@ -5408,6 +5426,8 @@ phi_framework::ShellId LinuxShellController::OnKioskNeedsShell(
   created.profile = profile_id;
   created.off_the_record = off_the_record;
   created.birth = ++last_kiosk_birth_;
+  created.initial_space_id = DefaultSpaceId();
+  created.account = account_generation_;
   const auto shell =
       host_->CreateShellOfKind(phi_framework::kShellKindKiosk, 560, 650);
   auto it = kiosks_.find(window_id);
@@ -6152,6 +6172,9 @@ void LinuxShellController::OnOverlayDismissed(phi_framework::ShellId shell,
 }
 
 void LinuxShellController::OnShellDeactivated(phi_framework::ShellId shell) {
+  if (active_kiosk_ == shell) {
+    SetActiveKiosk(0);
+  }
   if (Kiosk* kiosk = KioskOfShell(shell)) {
     ++kiosk->key_generation;
     extensions_ui_.OnShellActivation(shell, false);
@@ -9126,11 +9149,19 @@ void LinuxShellController::OnShellCloseRequested(phi_framework::ShellId shell) {
 void LinuxShellController::OnShellClosed(phi_framework::ShellId shell) {
   if (Kiosk* kiosk = KioskOfShell(shell)) {
     FinishKioskSwitch(*kiosk, KioskProfileReplacement::SourceClose::kClosed);
-    kiosks_.erase(kiosk->browser);
+    const int64_t browser = kiosk->browser;
+    const bool archived = kiosk->archiving;
+    if (active_kiosk_ == shell) {
+      active_kiosk_ = 0;
+    }
+    kiosks_.erase(browser);
     address_panel_.ForgetWindow(shell);
     extensions_ui_.ForgetWindow(shell);
     overlay_manager_.OnShellGone(shell);
     RefreshKioskActions();
+    if (archived && kiosk_archive_listener_) {
+      kiosk_archive_listener_->OnKioskArchiveAnswer(browser, /*closed=*/true);
+    }
     return;
   }
   if (shell == 0) {
@@ -9195,6 +9226,8 @@ void LinuxShellController::OnShellCloseCancelled(phi_framework::ShellId shell) {
   if (Kiosk* kiosk = KioskOfShell(shell)) {
     if (kiosk->closing && kiosk->phase != Kiosk::Phase::kGone) {
       kiosk->closing = false;
+      const int64_t browser = kiosk->browser;
+      const bool archived = std::exchange(kiosk->archiving, false);
       if (kiosk->outgoing) {
         FinishKioskSwitch(*kiosk,
                           KioskProfileReplacement::SourceClose::kCancelled);
@@ -9206,6 +9239,10 @@ void LinuxShellController::OnShellCloseCancelled(phi_framework::ShellId shell) {
       RefreshKioskActions();
       SendKioskState(shell, StateSlices::kContentFullscreen);
       SendKioskState(shell, StateSlices::kNav);
+      if (archived && kiosk_archive_listener_) {
+        kiosk_archive_listener_->OnKioskArchiveAnswer(browser,
+                                                      /*closed=*/false);
+      }
     }
     return;
   }

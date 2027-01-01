@@ -67,6 +67,7 @@ describe('parseSettingsState', () => {
       autoPeekView: true,
       autoPeekSameSite: false,
       kioskCtrlAltClick: true,
+      kioskArchiveAfter: 0,
       peekPanelSize: 'large',
       appearance: 'system',
       agentAccess: false,
@@ -125,6 +126,7 @@ describe('parseSettingsState', () => {
       autoPeekView: true,
       autoPeekSameSite: false,
       kioskCtrlAltClick: true,
+      kioskArchiveAfter: 0,
       peekPanelSize: 'large',
       appearance: 'system',
       agentAccess: false,
@@ -338,6 +340,18 @@ describe('parseSettingsState', () => {
       false,
     );
     expect(parseSettingsState(STATE(',"kiosk_ctrl_alt_click":"off"'))).toBeNull();
+  });
+
+  // Left out while Off, Mac's default (PhiPreferences.swift:312-320).
+  it('reads the Kiosk archive choice, Off when left out', () => {
+    expect(parseSettingsState(STATE(''))?.kioskArchiveAfter).toBe(0);
+    for (const minutes of [60, 360, 720]) {
+      expect(
+        parseSettingsState(STATE(`,"kiosk_archive_after":${String(minutes)}`))?.kioskArchiveAfter,
+      ).toBe(minutes);
+    }
+    expect(parseSettingsState(STATE(',"kiosk_archive_after":61'))).toBeNull();
+    expect(parseSettingsState(STATE(',"kiosk_archive_after":"60"'))).toBeNull();
   });
 
   // Settings Advanced: "Color appearance" is left out at System (Mac's
@@ -919,6 +933,7 @@ describe('the shared settings fixtures', () => {
       'folder',
       'group-tabs-from-links',
       'keep-pinned-tabs-loaded',
+      'kiosk-archive-after',
       'kiosk-ctrl-alt-click',
       'layout-mode',
       'new-tab',
@@ -1074,6 +1089,7 @@ describe('the shared settings fixtures', () => {
       autoPeekView: false,
       autoPeekSameSite: true,
       kioskCtrlAltClick: false,
+      kioskArchiveAfter: 360,
       peekPanelSize: 'medium',
       appearance: 'dark',
       agentAccess: true,
@@ -1997,6 +2013,9 @@ describe('the shared settings fixtures', () => {
     expect(
       JSON.parse(encodeSettingsMessage({ type: 'set_kiosk_ctrl_alt_click', text: 'off' })),
     ).toEqual(JSON.parse(TO_CLIENT.get('kiosk-ctrl-alt-click')!));
+    expect(
+      JSON.parse(encodeSettingsMessage({ type: 'set_kiosk_archive_after', text: '360' })),
+    ).toEqual(JSON.parse(TO_CLIENT.get('kiosk-archive-after')!));
     expect(JSON.parse(encodeSettingsMessage({ type: 'set_appearance', text: 'dark' }))).toEqual(
       JSON.parse(TO_CLIENT.get('appearance')!),
     );

@@ -712,6 +712,9 @@ class CoreSpaceSource final : public SpaceSource,
     return true;
   }
 
+  bool HasStoredSpaces() override {
+    return store_.is_open() && !store_.Spaces().empty();
+  }
   std::string DefaultSpace() override { return defaults_.DefaultSpace(); }
 
   int32_t LastSidebarWidth() override { return defaults_.LastSidebarWidth(); }

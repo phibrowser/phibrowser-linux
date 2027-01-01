@@ -23,6 +23,7 @@
 #include "base/values.h"
 #include "chrome/browser/phinomenon/phi_framework/phi_framework_api.h"
 #include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
+#include "client/auto_archive.h"
 #include "client/json_write.h"
 #include "client/key_commands.h"
 #include "client/linux_shell_controller.h"
@@ -82,6 +83,30 @@ class KioskSpaceTransferPeer {
 namespace {
 
 using phi_framework::ShellId;
+
+// What the controller tells the archive, as text.
+class KioskArchiveLog final
+    : public LinuxShellController::KioskArchiveListener {
+ public:
+  explicit KioskArchiveLog(LinuxShellController* controller)
+      : controller_(controller) {
+    controller_->SetKioskArchiveListener(this);
+  }
+  KioskArchiveLog(const KioskArchiveLog&) = delete;
+  KioskArchiveLog& operator=(const KioskArchiveLog&) = delete;
+  ~KioskArchiveLog() override { controller_->SetKioskArchiveListener(nullptr); }
+  void OnKioskFocus(int64_t browser) override {
+    log_ += "focus " + std::to_string(browser) + ";";
+  }
+  void OnKioskArchiveAnswer(int64_t browser, bool closed) override {
+    log_ += (closed ? "closed " : "stays ") + std::to_string(browser) + ";";
+  }
+  std::string Take() { return std::exchange(log_, {}); }
+
+ private:
+  LinuxShellController* const controller_;
+  std::string log_;
+};
 using session_restore::RestoreEntry;
 using session_restore::RestoreRecord;
 
@@ -2770,6 +2795,150 @@ TEST_F(SessionRestoreTest, KioskActionsTransferHoldsThePage) {
   Page(first_, R"({"v":1,"type":"space_select","space_id":"s2"})");
   Transfer(shell, "w1");
   EXPECT_GT(controller_.SwitchKioskProfile(400, "Work"), id);
+}
+
+// What the archive reads of the Kiosk `browser`; a failure when it has none.
+AutoArchiveKiosk ArchiveViewOf(LinuxShellController& controller,
+                               int64_t browser) {
+  const std::optional<AutoArchiveKiosk> kiosk =
+      controller.AutoArchiveKioskOf(browser);
+  EXPECT_TRUE(kiosk.has_value());
+  return kiosk.value_or(AutoArchiveKiosk());
+}
+
+// What the archive reads of a Kiosk (Mac TabArchiveCoordinator.swift:81-87,
+// 166-194): its page, whether its window has the keyboard, and the two
+// Spaces its record may go to. Mac: KioskBrowserWindowController.swift:296,
+// the second is the default Space when the window was made.
+TEST_F(SessionRestoreTest, KioskArchiveReadsThePageAndTheFocus) {
+  KioskArchiveLog log(&controller_);
+  RestoreForKioskActions();
+  EXPECT_TRUE(controller_.AutoArchiveKiosks().empty());
+  const auto shell = TransferSource("https://example.test/");
+  const AutoArchiveKiosk kiosk = ArchiveViewOf(controller_, 400);
+  EXPECT_EQ(kiosk.profile_id, "Default");
+  EXPECT_EQ(kiosk.preferred_space_id, "");
+  EXPECT_EQ(kiosk.initial_space_id, "default-space");
+  ASSERT_EQ(kiosk.tabs.size(), 1u);
+  EXPECT_EQ(kiosk.tabs[0].id, 700);
+  EXPECT_EQ(kiosk.tabs[0].url, "https://example.test/");
+  EXPECT_EQ(kiosk.tabs[0].title, "Page");
+  EXPECT_FALSE(kiosk.key);
+  EXPECT_FALSE(kiosk.busy);
+  EXPECT_FALSE(kiosk.incognito);
+  Prefer(400, "s2");
+  EXPECT_EQ(ArchiveViewOf(controller_, 400).preferred_space_id, "s2");
+
+  controller_.OnShellActivated(shell);
+  EXPECT_TRUE(ArchiveViewOf(controller_, 400).key);
+  EXPECT_EQ(log.Take(), "focus 400;");
+  controller_.OnShellDeactivated(shell);
+  EXPECT_FALSE(ArchiveViewOf(controller_, 400).key);
+  EXPECT_EQ(log.Take(), "focus 400;");
+  controller_.OnShellActivated(first_);
+  EXPECT_EQ(log.Take(), "");
+
+  // A second one at the same address; each has its own.
+  const auto other = TransferSource("https://example.test/", 410);
+  EXPECT_EQ(controller_.AutoArchiveKiosks().size(), 2u);
+  controller_.OnShellActivated(other);
+  controller_.OnShellActivated(shell);  // No deactivation came between.
+  EXPECT_FALSE(ArchiveViewOf(controller_, 410).key);
+  EXPECT_TRUE(ArchiveViewOf(controller_, 400).key);
+  EXPECT_EQ(log.Take(), "focus 410;focus 410;focus 400;");
+  EXPECT_FALSE(controller_.AutoArchiveKioskOf(300));
+  EXPECT_FALSE(controller_.AutoArchiveKioskOf(999));
+}
+
+// The answer belongs to the close the archive asked for, and comes once:
+// shell rules 17-19 and 70.
+TEST_F(SessionRestoreTest, KioskArchiveIsAnsweredOnce) {
+  KioskArchiveLog log(&controller_);
+  RestoreForKioskActions();
+  const auto shell = TransferSource("https://example.test/");
+  EXPECT_FALSE(controller_.ArchiveKiosk(400, 701));  // Another page.
+  EXPECT_FALSE(controller_.ArchiveKiosk(300, 700));  // Not a Kiosk.
+  EXPECT_TRUE(host_.close_requests.empty());
+  ASSERT_TRUE(controller_.ArchiveKiosk(400, 700));
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{shell});
+  EXPECT_TRUE(ArchiveViewOf(controller_, 400).busy);
+  EXPECT_FALSE(controller_.ArchiveKiosk(400, 700));
+  // The user's own close while the page asks is the same close.
+  controller_.OnShellCloseRequested(shell);
+  EXPECT_EQ(host_.close_requests.size(), 1u);
+  EXPECT_EQ(log.Take(), "");
+  controller_.OnShellCloseCancelled(shell);
+  EXPECT_EQ(log.Take(), "stays 400;");
+  controller_.OnShellCloseCancelled(shell);
+  EXPECT_FALSE(ArchiveViewOf(controller_, 400).busy);
+
+  // A close the archive did not ask for is no answer to it.
+  controller_.OnShellCloseRequested(shell);
+  controller_.OnShellCloseCancelled(shell);
+  EXPECT_EQ(log.Take(), "");
+
+  ASSERT_TRUE(controller_.ArchiveKiosk(400, 700));
+  // An empty strip and the Browser going are not the answer either.
+  phi_framework::WindowSnapshotView empty;
+  empty.window = phi_framework::WindowId{400};
+  controller_.OnWindowChanged(empty, phi_framework::WindowChangeReason::kTabs);
+  controller_.OnBrowserWindowClosing(400);
+  EXPECT_EQ(log.Take(), "");
+  controller_.OnShellClosed(shell);
+  EXPECT_EQ(log.Take(), "closed 400;");
+  EXPECT_FALSE(controller_.AutoArchiveKioskOf(400));
+
+  const auto second = TransferSource("https://example.test/", 410);
+  controller_.OnShellCloseRequested(second);
+  controller_.OnBrowserWindowClosing(410);
+  controller_.OnShellClosed(second);
+  EXPECT_EQ(log.Take(), "");
+}
+
+TEST_F(SessionRestoreTest, KioskArchiveWaitsForAPageOnItsWay) {
+  KioskArchiveLog log(&controller_);
+  RestoreForKioskActions();
+  const auto shell = TransferSource("https://example.test/");
+  // To a Space that has no window yet.
+  Transfer(shell, "s3");
+  EXPECT_TRUE(ArchiveViewOf(controller_, 400).busy);
+  EXPECT_FALSE(controller_.ArchiveKiosk(400, 700));
+  // To another profile.
+  TransferSource("https://example.test/", 410);
+  const auto id = controller_.SwitchKioskProfile(410, "Work");
+  ASSERT_GT(id, 0);
+  EXPECT_TRUE(ArchiveViewOf(controller_, 410).busy);
+  EXPECT_FALSE(controller_.ArchiveKiosk(410, 710));
+  controller_.OnKioskRequestFinished(id, 0);
+  EXPECT_FALSE(ArchiveViewOf(controller_, 410).busy);
+
+  // And neither starts once the archive has asked.
+  ASSERT_TRUE(controller_.ArchiveKiosk(410, 710));
+  const auto asked = instances_.next_token;
+  Transfer(host_.close_requests.back(), "w1");
+  EXPECT_EQ(instances_.next_token, asked);
+  EXPECT_EQ(controller_.SwitchKioskProfile(410, "Work"), 0);
+  EXPECT_EQ(log.Take(), "");
+}
+
+TEST_F(SessionRestoreTest, KioskArchiveKnowsItsAccountAndTheQuit) {
+  KioskArchiveLog log(&controller_);
+  RestoreForKioskActions();
+  TransferSource("https://example.test/");
+  host_.quit_in_progress = true;
+  EXPECT_FALSE(controller_.ArchiveKiosk(400, 700));
+  host_.quit_in_progress = false;
+  // The same account's store opened again keeps the window.
+  controller_.ReplaceStore(&source_);
+  EXPECT_TRUE(controller_.AutoArchiveKioskOf(400));
+  // Another account's Spaces do not take its page.
+  FakeSpaceSource other;
+  controller_.SetSpaces(&other, &instances_);
+  EXPECT_FALSE(controller_.AutoArchiveKioskOf(400));
+  EXPECT_TRUE(controller_.AutoArchiveKiosks().empty());
+  EXPECT_FALSE(controller_.ArchiveKiosk(400, 700));
+  controller_.SetSpaces(&source_, &instances_);
+  EXPECT_TRUE(host_.close_requests.empty());
 }
 
 // Choice: a replacement is on screen before its reply (shell rule 71). A

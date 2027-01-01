@@ -3,13 +3,16 @@
 
 #include "client/store/global_preferences_file.h"
 
+#include <cstdint>
 #include <cstdio>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "client/kiosk_archive_policy.h"
 #include "client/store/json_dict_file.h"
+#include "client/store/tab_archive_store.h"
 
 namespace phi_client {
 
@@ -21,6 +24,9 @@ constexpr int kSchema = 1;
 constexpr char kGuestKey[] = "guestModeEnabled";
 constexpr char kPhaseKey[] = "phiLoginPhase";
 constexpr char kAnalyticsKey[] = "analyticsEnabled";
+// Mac's keys (PhiPreferences.swift:312-313).
+constexpr char kKioskArchiveIntervalKey[] = "kioskAutoArchiveInterval";
+constexpr char kKioskArchiveEnabledAtKey[] = "kioskAutoArchiveEnabledAt";
 constexpr char kAccountPhasesKey[] = "accountLoginPhases";
 
 class FileGlobalPreferences final : public GlobalPreferences {
@@ -134,6 +140,29 @@ class FileGlobalPreferences final : public GlobalPreferences {
     }
     Write(key.name, base::Value(value));
   }
+  TabArchivePreference KioskArchive() const override {
+    const int minutes =
+        file_.dict().FindInt(kKioskArchiveIntervalKey).value_or(0);
+    // Whole milliseconds fit a double exactly up to here.
+    constexpr double kMaxMs = 9007199254740992.0;
+    const double at =
+        file_.dict().FindDouble(kKioskArchiveEnabledAtKey).value_or(0);
+    if (!IsKioskArchiveInterval(minutes) || !(at >= 1 && at <= kMaxMs)) {
+      return {};
+    }
+    return {minutes, static_cast<int64_t>(at)};
+  }
+  bool SetKioskArchive(const TabArchivePreference& value) override {
+    base::DictValue next = file_.dict().Clone();
+    next.Set(kKioskArchiveIntervalKey, value.idle_minutes);
+    if (value.idle_minutes == 0) {
+      next.Remove(kKioskArchiveEnabledAtKey);
+    } else {
+      next.Set(kKioskArchiveEnabledAtKey,
+               static_cast<double>(value.enabled_at_ms));
+    }
+    return Save(std::move(next));
+  }
 
  private:
   void Write(const char* key, base::Value value) {
@@ -141,9 +170,9 @@ class FileGlobalPreferences final : public GlobalPreferences {
     next.Set(key, std::move(value));
     Save(std::move(next));
   }
-  void Save(base::DictValue next) {
+  bool Save(base::DictValue next) {
     next.Set(kSchemaKey, kSchema);
-    file_.Save(std::move(next));
+    return file_.Save(std::move(next));
   }
 
   JsonDictFile file_;

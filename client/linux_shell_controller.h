@@ -467,6 +467,27 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // TabDialogState, rule 61): the archiver waits on while it is the leave
   // dialog.
   int32_t AutoArchiveTabDialog(int64_t browser, int32_t tab);
+  // The same for the Kiosks of the open account (Mac
+  // TabArchiveCoordinator.swift:166-194).
+  std::vector<AutoArchiveKiosk> AutoArchiveKiosks();
+  std::optional<AutoArchiveKiosk> AutoArchiveKioskOf(int64_t browser);
+  // Asks the Kiosk `browser`, which shows `tab`, to close as its user would;
+  // false when it cannot be asked now. The answer comes once, in
+  // OnKioskArchiveAnswer, possibly before this returns.
+  bool ArchiveKiosk(int64_t browser, int32_t tab);
+  // What the archive follows of the Kiosks. Calls come on the UI thread.
+  class KioskArchiveListener {
+   public:
+    virtual ~KioskArchiveListener() = default;
+    // The Kiosk `browser` became the active window or stopped being it.
+    virtual void OnKioskFocus(int64_t browser) = 0;
+    // The answer to ArchiveKiosk, and to no other close: the window is gone,
+    // or its page stays.
+    virtual void OnKioskArchiveAnswer(int64_t browser, bool closed) = 0;
+  };
+  void SetKioskArchiveListener(KioskArchiveListener* listener) {
+    kiosk_archive_listener_ = listener;
+  }
   // The tab the Archived Tabs restore's pages go before in the Browser
   // `browser` (NewTabAnchor: the first normal tab while new tabs open at the
   // top, else 0; Mac TabArchiveCoordinator.swift:543-545).
@@ -2497,6 +2518,12 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
     uint64_t birth = 0;
     bool claimed = false;
     std::string preferred_space_id;
+    // The default Space when the window was made: where its page's archive
+    // record goes when there is no preferred one (Mac
+    // KioskBrowserWindowController.swift:296).
+    std::string initial_space_id;
+    // The account it was made in (account_generation_).
+    uint64_t account = 0;
     // Only the two instances in a confirmed handoff share this attempt.
     KioskProfileReplacement::Attempt outgoing = nullptr;
     KioskProfileReplacement::Attempt incoming = nullptr;
@@ -2509,8 +2536,13 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
     uint64_t layout_version = 0;
     bool fullscreen = false;
     bool closing = false;
+    // The close under way is the archive's: its answer is told once.
+    bool archiving = false;
   };
   std::map<int64_t, Kiosk> kiosks_;
+  // The Kiosk that is the active window, 0 for none.
+  phi_framework::ShellId active_kiosk_ = 0;
+  void SetActiveKiosk(phi_framework::ShellId shell);
   struct KioskPreparation {
     int64_t source;
     phi_framework::ShellId shell;
@@ -2610,6 +2642,8 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // a source's address may be reused), and the end of the store of that
   // number whose dialog waits for a Phi window.
   uint64_t store_generation_ = 0;
+  // Counts the accounts only: the same one's store opened again keeps it.
+  uint64_t account_generation_ = 0;
   std::optional<uint64_t> store_ended_held_;
   // The first shell: the Browser Chromium opens at startup goes to it.
   phi_framework::ShellId startup_shell_ = 0;
@@ -2862,6 +2896,7 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // whose close task has not run).
   std::set<phi_framework::ShellId> sign_in_shells_;
   SignInWindowListener* sign_in_listener_ = nullptr;
+  KioskArchiveListener* kiosk_archive_listener_ = nullptr;
   bool IsSignInShell(phi_framework::ShellId shell) const {
     return shell != 0 && sign_in_shells_.count(shell) != 0;
   }

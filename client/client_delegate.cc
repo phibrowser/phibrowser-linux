@@ -60,6 +60,7 @@
 #include "client/fresh_sign_in_opener.h"
 #include "client/history_page.h"
 #include "client/http_client.h"
+#include "client/kiosk_archive_policy.h"
 #include "client/layout_mode.h"
 #include "client/link_opener.h"
 #include "client/linux_shell_controller.h"
@@ -91,6 +92,7 @@
 #include "client/store/telemetry_uploader.h"
 #include "client/sync_gate.h"
 #include "client/synced_settings.h"
+#include "client/tab_state.h"
 #include "client/telemetry_identity.h"
 #include "client/telemetry_launch_events.h"
 #include "client/telemetry_properties.h"
@@ -602,6 +604,19 @@ struct ClientDelegate::Account final
   }
   void SetOpenKioskOnCtrlAltClick(bool on) override {
     preferences->SetSetting(kOpenKioskOnCommandOptionClick, on);
+    SettingsChanged();
+  }
+  int KioskArchiveAfterMinutes() const override {
+    return preferences->KioskArchive().idle_minutes;
+  }
+  void SetKioskArchiveAfterMinutes(int minutes) override {
+    // What could not be written stays as it was, and the page is told so.
+    if (preferences->SetKioskArchive(ChangeKioskArchiveInterval(
+            preferences->KioskArchive(), minutes, owner->WallClockMs())) &&
+        owner->auto_archive_) {
+      // The scan starts, waits again or stops, as for the tabs' setting.
+      owner->auto_archive_->OnPreferenceChanged();
+    }
     SettingsChanged();
   }
   PeekSize PeekPanelSize() const override {
@@ -1884,7 +1899,9 @@ struct ClientDelegate::ArchiveRestoreLink final : public ArchiveRestorePort {
 // Auto Archive's framework calls (the scan's and the archiver's): the Phi
 // windows' live Browsers from the shell, the timers as the drive table's,
 // the closes as the tab backend's, the notice as the overlay's.
-struct ClientDelegate::ArchiveLink final : public AutoArchiverPort {
+struct ClientDelegate::ArchiveLink final
+    : public AutoArchiverPort,
+      public LinuxShellController::KioskArchiveListener {
   explicit ArchiveLink(ClientDelegate* owner) : owner(owner) {}
   bool PostDelayed(int delay_ms, std::function<void()> task) override {
     if (!owner->shell_) {
@@ -1920,6 +1937,49 @@ struct ClientDelegate::ArchiveLink final : public AutoArchiverPort {
   std::optional<AutoArchiveWindow> LiveWindow(int64_t window) override {
     return owner->shell_ ? owner->shell_->AutoArchiveWindowOf(window)
                          : std::nullopt;
+  }
+  TabArchivePreference KioskPreference() override {
+    return owner->account_ ? owner->account_->preferences->KioskArchive()
+                           : TabArchivePreference();
+  }
+  std::vector<AutoArchiveKiosk> LiveKiosks() override {
+    return owner->shell_ ? owner->shell_->AutoArchiveKiosks()
+                         : std::vector<AutoArchiveKiosk>();
+  }
+  std::optional<AutoArchiveKiosk> LiveKiosk(int64_t window) override {
+    return owner->shell_ ? owner->shell_->AutoArchiveKioskOf(window)
+                         : std::nullopt;
+  }
+  std::vector<SpaceInfo> StoredSpaces() override {
+    // No page is recorded for a built-in stand-in (space_host.h).
+    SpaceSource* source = owner->space_source_.get();
+    return source && source->HasStoredSpaces() ? source->LoadSpaces()
+                                               : std::vector<SpaceInfo>();
+  }
+  bool CloseKiosk(int64_t window, int32_t tab) override {
+    return owner->shell_ && owner->shell_->ArchiveKiosk(window, tab);
+  }
+  bool TabOpenElsewhere(int64_t window, int32_t tab) override {
+    return owner->tab_backend_ &&
+           std::any_of(owner->browsers_.begin(), owner->browsers_.end(),
+                       [this, window, tab](int64_t browser) {
+                         TabsSnapshot tabs;
+                         return browser != window &&
+                                owner->tab_backend_->Snapshot(browser, &tabs) &&
+                                std::ranges::find(tabs.items, tab,
+                                                  &TabItem::id) !=
+                                    tabs.items.end();
+                       });
+  }
+  void OnKioskFocus(int64_t browser) override {
+    if (owner->auto_archive_) {
+      owner->auto_archive_->OnKioskFocus(browser);
+    }
+  }
+  void OnKioskArchiveAnswer(int64_t browser, bool closed) override {
+    if (owner->auto_archiver_) {
+      owner->auto_archiver_->OnKioskAnswer(browser, closed);
+    }
   }
   std::string TabArchiveStateJson(int64_t window) override {
     // Framework-owned scratch (rule 5): copied at once.
@@ -2050,6 +2110,9 @@ ClientDelegate::~ClientDelegate() {
   }
   if (auto_archiver_) {
     auto_archiver_->Stop();
+  }
+  if (shell_ && archive_link_) {
+    shell_->SetKioskArchiveListener(nullptr);
   }
   // The Reader channel goes before the agent tasks' framework calls.
   agent_browsers_.set_reader(nullptr);
@@ -2611,6 +2674,9 @@ void ClientDelegate::OnFrameworkReady(phi_framework::PhiFramework* framework,
     auto_archive_ =
         std::make_unique<AutoArchive>(*archive_link_, *auto_archiver_);
     auto_archiver_->SetScanner(auto_archive_.get());
+    if (shell_) {
+      shell_->SetKioskArchiveListener(archive_link_.get());
+    }
     // The Archived Tabs restore.
     archive_restore_link_ = std::make_unique<ArchiveRestoreLink>(this);
     archive_restore_ = std::make_unique<ArchiveRestore>(*archive_restore_link_);

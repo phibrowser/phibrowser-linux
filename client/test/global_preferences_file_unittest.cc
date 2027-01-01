@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -24,6 +25,7 @@
 #include "client/agent_autoview.h"
 #include "client/agent_page_theme.h"
 #include "client/agent_user_space.h"
+#include "client/store/tab_archive_store.h"
 #include "gtest/gtest.h"
 #include "port/store/phi_store_files.h"
 
@@ -421,6 +423,50 @@ TEST_F(GlobalPreferencesFileTest, AFileThatIsNotAnObjectIsSetAsideAndReplaced) {
                  "PhiPreferences.json.corrupt-") == 0;
   }
   EXPECT_EQ(1, aside);
+}
+
+// Mac PhiPreferences.swift:312-333 and its keys: Off without a usable pair.
+TEST_F(GlobalPreferencesFileTest, TheKioskArchiveSettingIsAPair) {
+  constexpr int64_t kAt = 1765000000123;
+  auto prefs = OpenGlobalPreferences(UserDataDir());
+  EXPECT_EQ(prefs->KioskArchive().idle_minutes, 0);
+  EXPECT_TRUE(prefs->SetKioskArchive({360, kAt}));
+  prefs = OpenGlobalPreferences(UserDataDir());
+  EXPECT_EQ(prefs->KioskArchive().idle_minutes, 360);
+  EXPECT_EQ(prefs->KioskArchive().enabled_at_ms, kAt);
+  EXPECT_TRUE(prefs->SetKioskArchive({}));
+  prefs = OpenGlobalPreferences(UserDataDir());
+  EXPECT_EQ(prefs->KioskArchive().idle_minutes, 0);
+  EXPECT_EQ(prefs->KioskArchive().enabled_at_ms, 0);
+  prefs.reset();
+  for (
+      const char* text : {
+          R"({"kioskAutoArchiveInterval":60})",
+          R"({"kioskAutoArchiveInterval":61,"kioskAutoArchiveEnabledAt":5})",
+          R"({"kioskAutoArchiveInterval":60,"kioskAutoArchiveEnabledAt":0})",
+          R"({"kioskAutoArchiveInterval":60,"kioskAutoArchiveEnabledAt":-5})",
+          R"({"kioskAutoArchiveInterval":60,"kioskAutoArchiveEnabledAt":1e30})",
+          R"({"kioskAutoArchiveInterval":"60","kioskAutoArchiveEnabledAt":5})",
+      }) {
+    SCOPED_TRACE(text);
+    WriteRaw(text);
+    const TabArchivePreference read =
+        OpenGlobalPreferences(UserDataDir())->KioskArchive();
+    EXPECT_EQ(read.idle_minutes, 0);
+    EXPECT_EQ(read.enabled_at_ms, 0);
+  }
+}
+
+TEST_F(GlobalPreferencesFileTest, AKioskArchiveWriteThatFailsChangesNothing) {
+  fs::create_directories(File().parent_path());
+  ASSERT_EQ(0, ::chmod(File().parent_path().c_str(), 0500));
+  if (::geteuid() == 0) {
+    GTEST_SKIP() << "root ignores directory permissions";
+  }
+  auto prefs = OpenGlobalPreferences(UserDataDir());
+  EXPECT_FALSE(prefs->SetKioskArchive({60, 5}));
+  EXPECT_EQ(prefs->KioskArchive().idle_minutes, 0);
+  ::chmod(File().parent_path().c_str(), 0700);
 }
 
 TEST_F(GlobalPreferencesFileTest, AWriteThatFailsLeavesTheValueAsItWas) {

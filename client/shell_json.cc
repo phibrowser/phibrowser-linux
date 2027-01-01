@@ -1158,6 +1158,8 @@ bool ParseSettingsMessage(std::string_view json, SettingsMessage* message) {
        true},
       {"set_kiosk_ctrl_alt_click", SettingsMessage::Type::kKioskCtrlAltClick,
        true},
+      {"set_kiosk_archive_after", SettingsMessage::Type::kKioskArchiveAfter,
+       true},
       {"set_peek_panel_size", SettingsMessage::Type::kPeekPanelSize, true},
       {"set_appearance", SettingsMessage::Type::kAppearance, true},
       {"set_agent_access", SettingsMessage::Type::kAgentAccess, true},
@@ -1891,6 +1893,9 @@ std::string MakeSettingsState(const SettingsView& view) {
   }
   if (!view.pin_scope_result.empty()) {
     state.Set("pin_scope_result", view.pin_scope_result);
+  }
+  if (view.kiosk_archive_after != 0) {
+    state.Set("kiosk_archive_after", view.kiosk_archive_after);
   }
   if (view.peek_panel_size != PeekSize::kLarge) {
     state.Set("peek_panel_size", PeekSizeName(view.peek_panel_size));

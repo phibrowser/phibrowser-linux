@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "client/space_model.h"
 #include "client/store/tab_archive_store.h"
 #include "client/tab_archive_state.h"
 
@@ -65,6 +66,27 @@ struct AutoArchiveWindow {
   bool in_front = false;
 };
 
+// One live Kiosk: a window of its own around one page, in no Space. It is
+// used while its window has the keyboard, not because its only tab is active
+// (Mac protected, TabArchiveCoordinator.swift:186-194).
+struct AutoArchiveKiosk {
+  int64_t window = 0;
+  std::string profile_id;
+  // The Space it was opened for ("" for none), and the default Space at the
+  // time it was made: where its record goes, in this order.
+  std::string preferred_space_id;
+  std::string initial_space_id;
+  std::vector<AutoArchiveTab> tabs;
+  // Its window is the browser's active one.
+  bool key = false;
+  bool incognito = false;
+  // Its page is on its way to a Space or to another profile, or its window
+  // is closing.
+  bool busy = false;
+};
+
+struct KioskArchiveDecision;  // client/kiosk_archive_policy.h
+
 // A unit the scan found due: one tab, or a whole split (Mac unit,
 // TabArchiveCoordinator.swift:168-171).
 struct AutoArchiveDueUnit {
@@ -79,6 +101,10 @@ struct AutoArchiveDueUnit {
   std::vector<Member> members;  // Slot order for a split.
   // The latest last use of the members (ms since 1970).
   int64_t last_active_at_ms = 0;
+  // A Kiosk's page: `space_id` is the Space that takes its record, and this
+  // is that Space's name.
+  bool kiosk = false;
+  std::string space_name;
 };
 
 // What Auto Archive needs of the framework and the process (ClientDelegate;
@@ -101,6 +127,14 @@ class AutoArchivePort {
   // Every live Browser, and one of them (nullopt when it is not live).
   virtual std::vector<AutoArchiveWindow> LiveWindows() = 0;
   virtual std::optional<AutoArchiveWindow> LiveWindow(int64_t window) = 0;
+  // The app-wide "Archive inactive Kiosk windows after".
+  virtual TabArchivePreference KioskPreference() = 0;
+  // Every Kiosk on screen, and one of them (nullopt when it is not live).
+  virtual std::vector<AutoArchiveKiosk> LiveKiosks() = 0;
+  virtual std::optional<AutoArchiveKiosk> LiveKiosk(int64_t window) = 0;
+  // The open account's Spaces in the store's order; empty until they are
+  // loaded (never a stand-in for them).
+  virtual std::vector<SpaceInfo> StoredSpaces() = 0;
   // PhiFramework::TabArchiveStateJson(window) ("[]" for an unknown window).
   virtual std::string TabArchiveStateJson(int64_t window) = 0;
   // An agent drives the tab (AgentDriveTable::IsDriven).
@@ -170,6 +204,10 @@ class AutoArchive {
   // BrowserState.swift:317-330).
   void OnActiveTab(int64_t window, int32_t tab);
   void OnWindowClosed(int64_t window);
+  // The Kiosk `window` became the active window or stopped being it: it was
+  // used now. Noted while the setting is off too (Mac TAC:81-87); a scan
+  // with it off forgets it.
+  void OnKioskFocus(int64_t window);
   // A T2 scan (for the sink, Mac scheduleCheck(after:)); a new request
   // replaces the pending one. `delay_ms` 0 is Mac's scheduleCheck(after: 0).
   void ScanSoon(int delay_ms = kSettleDelayMs);
@@ -204,6 +242,14 @@ class AutoArchive {
   void Disarm();
   void OnPeriodicTick(uint64_t generation);
   void OnSettleTick(uint64_t generation);
+  // The Kiosks' last uses, and the ones that are due handed to the sink.
+  void ScanKiosks(int64_t now);
+  // A Kiosk judged by kiosk_preference_ with its page's state read now.
+  KioskArchiveDecision JudgeKiosk(const AutoArchiveKiosk& kiosk,
+                                  const std::vector<SpaceInfo>& spaces,
+                                  int64_t now);
+  // DueLastActive of a Kiosk's page.
+  std::optional<int64_t> KioskDueLastActive(const AutoArchiveDueUnit& unit);
   void Scan();
   // The scan itself, on the store that was open when it began.
   void ScanStore(TabArchiveStore& store);
@@ -221,6 +267,7 @@ class AutoArchive {
   bool stopped_ = false;
   bool scanning_ = false;
   std::map<std::string, TabArchivePreference> preferences_;
+  TabArchivePreference kiosk_preference_;
   bool periodic_armed_ = false;
   uint64_t periodic_generation_ = 0;
   int64_t periodic_due_ms_ = 0;
@@ -233,6 +280,10 @@ class AutoArchive {
   std::map<std::string, Use> uses_;
   std::set<std::string> dirty_;
   std::map<int64_t, int32_t> active_;
+  // Each Kiosk's last use (wall clock), by Browser and only in memory: a
+  // Kiosk does not outlive the run, and two may show one address (Mac
+  // kioskActivity, TAC:48-50).
+  std::map<int64_t, int64_t> kiosk_uses_;
   // False once this object is gone: a posted task does nothing then.
   std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };

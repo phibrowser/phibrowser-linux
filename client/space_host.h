@@ -176,6 +176,10 @@ class SpaceSource {
   // same profile, the store not open); nothing changes then.
   virtual bool ChangeSpaceProfile(const std::string& space_id,
                                   const std::string& profile_id) = 0;
+  // Whether LoadSpaces lists Spaces read from the store: false while the
+  // store is not usable or holds none, when it gives a built-in stand-in
+  // that nothing may be recorded for.
+  virtual bool HasStoredSpaces() { return false; }
   // The Space the default role was last handed to ("" when never): the
   // account's defaultSpaceId (Mac SpaceManager.currentDefaultSpaceId).
   virtual std::string DefaultSpace() = 0;
