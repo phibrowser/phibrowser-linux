@@ -165,6 +165,8 @@ const std::vector<GroupSpec>& Groups() {
         kCommandIdCloseTabsToRight, kCommandIdMoveTabToNewWindow,
         kCommandIdCreateNewTabGroup}},
       {"spaces", {kCommandIdNextSpace, kCommandIdPreviousSpace}},
+      // Mac Shortcuts+Custom.swift:190-201,321.
+      {"kiosk", {kCommandIdKioskOpenInSpace, kCommandIdKioskChooseSpace}},
   };
   return kGroups;
 }
@@ -191,7 +193,8 @@ std::vector<SettingsShortcutConflict> ConflictsOf(const ShortcutTable& table,
       continue;
     }
     for (const int owner : table.OwnersOf(chord)) {
-      if (owner == id || IsAbsentSpace(owner, space_count) ||
+      if (owner == id || !ShortcutScopesOverlap(id, owner) ||
+          IsAbsentSpace(owner, space_count) ||
           table.ClientReplacesChromiumBinding(chord, owner)) {
         continue;
       }

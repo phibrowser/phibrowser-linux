@@ -651,6 +651,12 @@ export function ShortcutsPane({
                       <p className="shortcut-group-title" aria-hidden="true">
                         {group.title}
                       </p>
+                      {/* Mac ShortcutsListSection.swift:75-82, Shortcuts+Custom.swift:232. */}
+                      {group.id === 'kiosk' && (
+                        <p className="shortcut-group-subtitle">
+                          {t('settings.shortcuts.group.kiosk.subtitle')}
+                        </p>
+                      )}
                       {group.rows.map((item) => (
                         // The listbox owns the keyboard (arrows), as a listbox does.
                         // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus

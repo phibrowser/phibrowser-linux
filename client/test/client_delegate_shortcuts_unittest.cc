@@ -276,6 +276,23 @@ TEST_F(ClientDelegateShortcutWriteTest, ARecordedKeyIsSavedAndReserved) {
   EXPECT_NE(host_.posts.back().json.find("\"vk\":120"), std::string::npos);
 }
 
+// Mac PhiBrowserTests.swift:202-244,281-312. Linux keeps Ctrl+T reserved
+// for New Tab in ordinary windows while the Kiosk uses it too.
+TEST_F(ClientDelegateShortcutWriteTest, KioskRowsAcceptConflictsClearAndReset) {
+  Record(90025, kVkT, "c");
+  Clear(90026);
+  EXPECT_TRUE(
+      JsonEq(R"([{"commandId":90025,"key":{"vk":84,"ctrl":true,"shift":false,)"
+             R"("alt":false}},{"commandId":90026,"key":null}])",
+             Saved()));
+  EXPECT_TRUE(shell_->shortcut_table().KeysOf(90026).empty());
+  EXPECT_TRUE(Reserved(host_, kVkT));
+  Reset(90025);
+  Reset(90026);
+  EXPECT_TRUE(JsonEq("[]", Saved()));
+  EXPECT_FALSE(shell_->shortcut_table().KeysOf(90026).empty());
+}
+
 TEST_F(ClientDelegateShortcutWriteTest, TheDefaultKeyIsNoOverride) {
   Record(kCommandIdNewTab, kVkF9, "c");
   Record(kCommandIdNewTab, kVkT, "c");

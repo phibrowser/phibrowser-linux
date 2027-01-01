@@ -3702,6 +3702,83 @@ TEST_F(SessionRestoreTest, KioskToolbarKeys) {
   EXPECT_FALSE(press(300, false));
 }
 
+// Mac: CommandDispatcher.swift:442-448,505-517. Both keys change in
+// running windows. The first wins even on New Tab's reserved key.
+TEST_F(SessionRestoreTest, KioskToolbarUsesTheCurrentShortcuts) {
+  RestoreForKioskActions();
+  const std::string url = "http://127.0.0.1/move";
+  const auto shell = TransferSource(url);
+  const auto other = TransferSource("http://127.0.0.1/choose", 401);
+  controller_.OnOverlayReady(other);
+  Prefer(400, "default-space");
+  controller_.OnShellPageReady(shell);
+  controller_.SetShortcutOverrides(
+      {{kCommandIdKioskOpenInSpace,
+        {ShortcutOverride::Kind::kCustom, {'T', phi_framework::kShellKeyCtrl}}},
+       {kCommandIdKioskChooseSpace,
+        {ShortcutOverride::Kind::kCustom,
+         {'Y', phi_framework::kShellKeyCtrl}}}});
+  host_.posts.clear();
+  bool handled = false;
+  controller_.OnPageKey(401, 'O', true, true, false, &handled);
+  host_.RunTasks();
+  EXPECT_TRUE(host_.posts.empty());
+  Key(401, 'Y');
+  ASSERT_EQ(1u, host_.posts.size());
+  EXPECT_EQ(other, host_.posts.front().shell);
+  EXPECT_TRUE(HasMembers(host_.posts.front().json,
+                         R"({"type":"open_kiosk_space_menu"})"));
+
+  handled = false;
+  controller_.OnShellKey(shell, 400, 'T', phi_framework::kShellKeyCtrl,
+                         &handled);
+  EXPECT_TRUE(handled);
+  EXPECT_EQ(0, backend_.CountCalls("open_bypass "));
+  host_.RunTasks();
+  EXPECT_EQ(1, backend_.CountCalls("open_bypass 300 " + url));
+}
+
+// Mac: KioskBrowserWindowController.swift:326-327. Once both Kiosk
+// commands are disabled neither of the window's old keys can leak through.
+TEST_F(SessionRestoreTest, KioskClearedKeysDoNotReachChromium) {
+  host_.chromium_accelerators =
+      R"([{"command":40000,"vk":79,"ctrl":true,"shift":false,"alt":false,"reserved":false}])";
+  RestoreForKioskActions();
+  const auto shell = TransferSource("http://127.0.0.1/cleared");
+  controller_.OnShellPageReady(shell);
+  controller_.SetShortcutOverrides(
+      {{kCommandIdKioskOpenInSpace, {}}, {kCommandIdKioskChooseSpace, {}}});
+  host_.posts.clear();
+  Key(400, 'O');
+  bool handled = false;
+  controller_.OnPageKey(400, 'O', true, true, false, &handled);
+  EXPECT_TRUE(handled);
+  host_.RunTasks();
+  EXPECT_TRUE(host_.posts.empty());
+  EXPECT_TRUE(backend_.calls.empty());
+}
+
+// Mac KioskBrowserWindowController.swift:326-327. If the Kiosk leaves
+// a different binding to Chromium, its native Open File must stay inert.
+TEST_F(SessionRestoreTest, KioskFallbackCannotOpenAFileOnASharedKey) {
+  host_.chromium_accelerators =
+      R"([{"command":40000,"vk":79,"ctrl":true,"shift":false,"alt":false,)"
+      R"("reserved":false}])";
+  RestoreForKioskActions();
+  const auto shell = TransferSource("http://127.0.0.1/shared");
+  controller_.OnShellPageReady(shell);
+  const ShortcutOverride shared{ShortcutOverride::Kind::kCustom,
+                                {'O', phi_framework::kShellKeyCtrl}};
+  for (int id : {kCommandIdPrint, kCommandIdShowHistory}) {
+    controller_.SetShortcutOverrides(
+        {{kCommandIdKioskOpenInSpace, {}}, {id, shared}});
+    host_.posts.clear();
+    Key(400, 'O');
+    EXPECT_TRUE(host_.posts.empty());
+    EXPECT_TRUE(backend_.calls.empty());
+  }
+}
+
 // A failed first insertion is followed by Browser closing, even without
 // a user close request. A late close must never target the next window.
 TEST_F(SessionRestoreTest, KioskFailedNavigationClosesOnlyItsOwnShell) {

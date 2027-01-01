@@ -32,7 +32,7 @@ std::string ChordText(phi_framework::PhiShellChord chord);
 // (ShortcutTable::KeyOf); empty when it has none.
 std::string KeyText(const ShortcutTable& table, int command_id);
 
-// Mac's groups in its order, without Kiosk & Peek and Help. Each group's
+// Mac's groups in its order, without Help. Each group's
 // rows are the commands of that group; the Space rows follow the
 // two Space-switching rows, one for each of the first nine listed Spaces
 // (`space_names`, in the order the Spaces are listed). A row with a key among

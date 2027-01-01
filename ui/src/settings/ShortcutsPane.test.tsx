@@ -462,6 +462,45 @@ describe('recording', () => {
     expect(recording()).toBe(false);
   });
 
+  // Mac Shortcuts+Custom.swift:224-232,321 and ShortcutDescriptions.swift:210-212.
+  it('shows the Kiosk group after Spaces, records a key and flags the shared key', () => {
+    const first = 'Open Kiosk or Peek in current Space';
+    const second = 'Show Kiosk "Open in" Menu';
+    const menu = row(90026, cap('O', { ctrl: true, shift: true }));
+    const kiosk = { id: 'kiosk', rows: [row(90025, cap('O', { ctrl: true })), menu] };
+    const host = open({ shortcuts: [...GROUPS, kiosk] });
+    const groups = within(list()).getAllByRole('group');
+    expect(groups.slice(-2).map((group) => group.getAttribute('aria-label'))).toEqual([
+      'Spaces',
+      'Kiosk & Peek',
+    ]);
+    expect(within(groups.at(-1)!).getByText('Only work in Peek or Kiosk windows.')).toBeTruthy();
+    expect(list().querySelectorAll('.shortcut-group-subtitle')).toHaveLength(1);
+    expect(titles().slice(-2)).toEqual([first, second]);
+    fireEvent.click(rowOf(second));
+    expect(capTexts()).toEqual(['Ctrl', 'Shift', 'O']);
+    expect(
+      within(detail()).getByText('Choose a Space for the current Peek or Kiosk page.'),
+    ).toBeTruthy();
+    fireEvent.click(rowOf(first));
+    expect(capTexts()).toEqual(['Ctrl', 'O']);
+    expect(
+      within(detail()).getByText('Open the current Peek or Kiosk page in a Space.'),
+    ).toBeTruthy();
+    fireEvent.click(rowKey(first));
+    press(84, 't', { ctrlKey: true });
+    expect(host.calls).toContain(`setShortcut:90025:${T({ ctrl: true })}`);
+    const ctrlT = cap('T', { ctrl: true });
+    const changed = row(90025, ctrlT, {
+      overridden: true,
+      conflicts: [{ commandId: NEW_TAB, keys: [ctrlT] }],
+    });
+    act(() => {
+      host.set({ shortcuts: [...GROUPS, { id: 'kiosk', rows: [changed, menu] }] });
+    });
+    expect(within(rowOf(first)).getByRole('img', { name: 'New Tab' })).toBeTruthy();
+  });
+
   it('cancels on Escape without closing the window', () => {
     const host = start();
     press(27, 'Escape');

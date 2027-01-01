@@ -4,6 +4,7 @@
 #include "client/shortcut_table.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <iterator>
 #include <map>
@@ -354,6 +355,70 @@ constexpr ClientRow kClientRows[] = {
      {{kVkO, kCtrl | kShellKeyShift}, kNoKey}},
 };
 
+// Mac Shortcuts+Custom.swift:320-321, Shortcuts.swift:738-739. These
+// independent bindings never replace an ordinary window's defaults or
+// reserve a key across all windows.
+constexpr std::array<ClientRow, 2> kKioskRows = {{
+    {kCommandIdKioskOpenInSpace,
+     Command::kKioskOpenInSpace,
+     0,
+     false,
+     false,
+     {{kVkO, kCtrl}, kNoKey}},
+    {kCommandIdKioskChooseSpace,
+     Command::kKioskChooseSpace,
+     0,
+     false,
+     false,
+     {{kVkO, kCtrl | kShellKeyShift}, kNoKey}},
+}};
+
+const ClientRow* FindKioskRow(int id) {
+  for (const ClientRow& row : kKioskRows) {
+    if (row.id == id) {
+      return &row;
+    }
+  }
+  return nullptr;
+}
+
+// Mac Shortcuts+Custom.swift:740-769. The same commands are inactive
+// for dispatch and conflict warnings. Include Chromium's read-only keys
+// (chrome_command_ids.h) as well as the rows a user can change.
+bool UnavailableInKiosk(int id) {
+  if ((id >= kCommandIdSelectSpace0 &&
+       id < kCommandIdSelectSpace0 + kSpaceKeyCount) ||
+      (id >= 34018 &&
+       id <= 34026)) {  // IDC_SELECT_TAB_0 to IDC_SELECT_LAST_TAB.
+    return true;
+  }
+  switch (id) {
+    case kCommandIdOpenFile:
+    case 40009:  // IDC_SHOW_BOOKMARK_BAR
+    case 35013:  // IDC_WINDOW_PIN_TAB
+    case kCommandIdToggleSidebar:
+    case kCommandIdSplitWithNewTab:
+    case kCommandIdToggleBalancedLayout:
+    case kCommandIdTabSearch:
+    case kCommandIdDuplicateTab:
+    case kCommandIdDevTools:
+    case kCommandIdDevToolsInspect:
+    case kCommandIdDevToolsConsole:
+    case kCommandIdNextTab:
+    case kCommandIdPreviousTab:
+    case 34062:  // IDC_CYCLE_TO_NEXT_TAB
+    case 34063:  // IDC_CYCLE_TO_PREV_TAB
+    case kCommandIdNextSpace:
+    case kCommandIdPreviousSpace:
+    // On Linux Ctrl+Shift+O belongs to the Kiosk menu here, and to
+    // Bookmark Manager everywhere else, including a focused Peek.
+    case kCommandIdShowBookmarkManager:
+      return true;
+    default:
+      return false;
+  }
+}
+
 // The editing commands: not the user's to change and never the client's to
 // run (the page edits), but their keys are taken for conflict checks (Mac
 // Shortcuts+Custom.swift:668-682, isSystemShortcut; Mac's command ids,
@@ -382,7 +447,7 @@ const ClientRow* FindClientRow(int id) {
       return &row;
     }
   }
-  return nullptr;
+  return FindKioskRow(id);
 }
 
 bool IsSystemId(int id) {
@@ -630,8 +695,10 @@ std::vector<Chord> ShortcutTable::OwnKeysOf(int id) const {
 }
 
 std::optional<Chord> ShortcutTable::KeyOf(int id) const {
+  const Context context =
+      FindKioskRow(id) ? Context::kKiosk : Context::kBrowser;
   for (const Chord& chord : KeysOf(id)) {
-    const Answer answer = Resolve(chord);
+    const Answer answer = Resolve(chord, context);
     switch (answer.kind) {
       case Answer::Kind::kClient:
       case Answer::Kind::kChromium:
@@ -652,7 +719,44 @@ std::optional<Chord> ShortcutTable::KeyOf(int id) const {
   return std::nullopt;
 }
 
-ShortcutTable::Answer ShortcutTable::Resolve(Chord chord) const {
+ShortcutTable::Answer ShortcutTable::Resolve(Chord chord,
+                                             Context context) const {
+  const auto matches = [&](const ClientRow& row) {
+    if (const ShortcutOverride* state = OverrideOf(row.id)) {
+      return state->kind == ShortcutOverride::Kind::kCustom &&
+             Same(state->key, chord);
+    }
+    return chord.vk != 0 &&
+           (Same(row.keys[0], chord) || Same(row.keys[1], chord));
+  };
+  // Mac CommandDispatcher.swift:442-448,505-517: before any ordinary
+  // command, in group order, even when the action has no target.
+  if (context == Context::kKiosk) {
+    for (const ClientRow& row : kKioskRows) {
+      if (matches(row)) {
+        return {Answer::Kind::kClient, {row.command, 0}, row.id};
+      }
+    }
+  }
+
+  // Mac PeekPanelController.swift:1324-1346. Close Tab and plain Escape
+  // (handled by the controller) precede expansion. Only the first row
+  // applies here, before even Back and Forward.
+  if (context == Context::kPeek) {
+    for (const Chord& key : KeysOf(kCommandIdCloseTab)) {
+      if (Same(chord, key)) {
+        return {Answer::Kind::kClient,
+                {Command::kCloseTab, 0},
+                kCommandIdCloseTab,
+                true};
+      }
+    }
+    const ClientRow& expand = kKioskRows.front();
+    if (matches(expand)) {
+      return {Answer::Kind::kClient, {expand.command, 0}, expand.id};
+    }
+  }
+
   Answer answer;
   // 1. The client's commands, on the keys the client itself answers for:
   // no override, the default key and its alias (Chromium runs the twins as
@@ -662,14 +766,7 @@ ShortcutTable::Answer ShortcutTable::Resolve(Chord chord) const {
     if (best && Rank(*best) <= Rank(row)) {
       continue;
     }
-    const ShortcutOverride* state = OverrideOf(row.id);
-    bool owns = false;
-    if (!state) {
-      owns = Same(row.keys[0], chord) || Same(row.keys[1], chord);
-    } else if (state->kind == ShortcutOverride::Kind::kCustom) {
-      owns = Same(state->key, chord);
-    }
-    if (owns && chord.vk != 0) {
+    if (matches(row)) {
       best = &row;
     }
   }
@@ -704,6 +801,9 @@ ShortcutTable::Answer ShortcutTable::Resolve(Chord chord) const {
   }
   // 3. An old key of a command that was moved or disabled.
   for (const auto& [id, state] : overrides_) {
+    if (FindKioskRow(id)) {
+      continue;
+    }
     for (const Chord& old : DefaultKeys(id)) {
       if (!Same(old, chord) || (state.kind == ShortcutOverride::Kind::kCustom &&
                                 Same(state.key, chord))) {
@@ -721,10 +821,28 @@ ShortcutTable::Answer ShortcutTable::Resolve(Chord chord) const {
   return answer;
 }
 
+bool ShortcutTable::KioskBlocksChromiumBinding(Chord chord) const {
+  return std::any_of(chromium_.begin(), chromium_.end(),
+                     [chord](const ChromiumAccelerator& accelerator) {
+                       return Same(chord, accelerator.chord) &&
+                              UnavailableInKiosk(accelerator.command);
+                     });
+}
+
 bool ShortcutTable::MapChord(int32_t vk,
                              uint32_t modifiers,
-                             KeyCommand* out) const {
-  const Answer answer = Resolve({vk, modifiers});
+                             KeyCommand* out,
+                             Context context) const {
+  const Chord chord{vk, modifiers};
+  Answer answer = Resolve(chord, context);
+  if (context == Context::kKiosk) {
+    // Mac KioskBrowserWindowController.swift:326-327. A key otherwise
+    // left to Chromium (such as Open File) must also be consumed.
+    if (UnavailableInKiosk(answer.id) || (answer.kind == Answer::Kind::kNone &&
+                                          KioskBlocksChromiumBinding(chord))) {
+      answer = {Answer::Kind::kDead};
+    }
+  }
   if (answer.kind == Answer::Kind::kNone) {
     return false;
   }
@@ -769,22 +887,30 @@ std::vector<Chord> ShortcutTable::ReservedChords() const {
   return declared;
 }
 
+bool ShortcutScopesOverlap(int first, int second) {
+  return !(FindKioskRow(first) && UnavailableInKiosk(second)) &&
+         !(FindKioskRow(second) && UnavailableInKiosk(first));
+}
+
 std::vector<int> ShortcutTable::OwnersOf(Chord chord) const {
   std::vector<int> owners;
-  for (const ClientRow& row : kClientRows) {
-    for (const Chord& key : KeysOf(row.id)) {
+  const auto add_owner = [&](int id) {
+    for (const Chord& key : KeysOf(id)) {
       if (Same(key, chord)) {
-        owners.push_back(row.id);
+        owners.push_back(id);
+        return;
       }
     }
+  };
+  for (const ClientRow& row : kClientRows) {
+    add_owner(row.id);
+  }
+  for (const ClientRow& row : kKioskRows) {
+    add_owner(row.id);
   }
   for (const ChromiumAccelerator& accelerator : chromium_) {
     if (IsChromiumId(accelerator.command)) {
-      for (const Chord& key : KeysOf(accelerator.command)) {
-        if (Same(key, chord)) {
-          owners.push_back(accelerator.command);
-        }
-      }
+      add_owner(accelerator.command);
     }
   }
   for (const auto& [id, state] : overrides_) {

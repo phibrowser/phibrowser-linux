@@ -716,6 +716,129 @@ TEST(ShortcutTableTest, MoveTabLeftAndRightAreTheClientsOnChromiumsKeys) {
   }
 }
 
+// Mac: Shortcuts.swift:155-156,738-739, PhiBrowserTests.swift:202-244.
+// Linux-differs: Ctrl for Cmd, page first in the main window.
+TEST(ShortcutTableTest, KioskRowsLeaveOrdinaryKeysAndReservationsAlone) {
+  ShortcutTable table(LinuxRows());
+  EXPECT_EQ(AsSet(table.KeysOf(90025)), (ChordSet{{'O', kC}}));
+  EXPECT_EQ(AsSet(table.KeysOf(90026)), (ChordSet{{'O', kC | kS}}));
+  EXPECT_FALSE(table.ClientReplacesChromiumBinding({'O', kC}, kIdcOpenFile));
+  EXPECT_FALSE(Maps(table, 'O', kC));
+  ExpectToday(table);
+
+  table.SetOverrides({{90025, Custom(kF9, kC)}, {90026, Custom('T', kC)}});
+  EXPECT_EQ(AsSet(table.KeysOf(90025)), (ChordSet{{kF9, kC}}));
+  EXPECT_EQ(AsSet(table.KeysOf(90026)), (ChordSet{{'T', kC}}));
+  EXPECT_FALSE(Maps(table, kF9, kC));
+  EXPECT_FALSE(Maps(table, 'O', kC));
+  ExpectToday(table);
+
+  table.SetOverrides({{90025, Disabled()}, {90026, Disabled()}});
+  EXPECT_TRUE(table.KeysOf(90025).empty());
+  EXPECT_TRUE(table.KeysOf(90026).empty());
+  ExpectToday(table);
+  table.SetOverrides({{90025, Custom('O', kC)}, {90026, Custom('O', kC | kS)}});
+  EXPECT_TRUE(table.overrides().empty());
+  EXPECT_EQ(AsSet(table.KeysOf(90025)), (ChordSet{{'O', kC}}));
+  EXPECT_EQ(AsSet(table.KeysOf(90026)), (ChordSet{{'O', kC | kS}}));
+}
+
+// Mac: Shortcuts+Custom.swift:748-769 and
+// KioskBrowserWindowController.swift:326-327. Linux also keeps Bookmark
+// Manager out of the Kiosk. Cover defaults, aliases and user assignments.
+TEST(ShortcutTableTest, KioskTakesUnavailableCommandsWithoutRunningThem) {
+  auto rows = LinuxRows();
+  rows.push_back(Row(kIdcToggleBookmarkBar, 'B', kC | kS));
+  rows.push_back(Row(kIdcSelectTab0, '1', kA));
+  rows.push_back(Row(kIdcPinTab, kF9, kA));
+  ShortcutTable table(rows);
+  table.SetOverrides({{90025, Disabled()},
+                      {90026, Disabled()},
+                      {kIdcDuplicateTab, Custom(kF9, kC)}});
+  for (const int id : {kIdcOpenFile,
+                       kIdcToggleBookmarkBar,
+                       kIdcPinTab,
+                       kIdcShowBookmarkManager,
+                       kCommandIdToggleSidebar,
+                       kCommandIdToggleBalancedLayout,
+                       kCommandIdSplitWithNewTab,
+                       kIdcTabSearch,
+                       kIdcDuplicateTab,
+                       kIdcDevTools,
+                       kIdcDevToolsInspect,
+                       kIdcDevToolsConsole,
+                       kIdcSelectNextTab,
+                       kIdcSelectPreviousTab,
+                       kIdcSelectTab0,
+                       kIdcSelectLastTab,
+                       kIdcCycleToNextTab,
+                       kIdcCycleToPrevTab,
+                       kCommandIdNextSpace,
+                       kCommandIdPreviousSpace,
+                       kCommandIdSelectSpace0,
+                       kCommandIdSelectSpace0 + 8}) {
+    SCOPED_TRACE(id);
+    ASSERT_FALSE(table.KeysOf(id).empty());
+    for (const auto chord : table.KeysOf(id)) {
+      KeyCommand key{Command::kNewTab, 0};
+      EXPECT_TRUE(table.MapChord(chord.vk, chord.modifiers, &key,
+                                 ShortcutTable::Context::kKiosk));
+      EXPECT_EQ(Command::kInert, key.command);
+    }
+  }
+  EXPECT_FALSE(
+      table.MapChord('P', kC, nullptr, ShortcutTable::Context::kKiosk));
+  EXPECT_FALSE(Maps(table, 'O', kC));
+  EXPECT_EQ(Command::kDevTools, Map(table, 'I', kC | kS).command);
+}
+
+// Mac PeekPanelController.swift:1324-1346 takes the first row only.
+// Linux-differs: Bookmark Manager shares the menu key outside Kiosks.
+TEST(ShortcutTableTest, KioskAndPeekLookUpTheirOwnCommandsFirst) {
+  using Context = ShortcutTable::Context;
+  ShortcutTable table(LinuxRows());
+  KeyCommand key{Command::kInert, 0};
+  EXPECT_FALSE(table.MapChord('O', kC, &key));
+  EXPECT_TRUE(table.KeyOf(90025));
+  EXPECT_TRUE(table.KeyOf(90026));
+  for (Context context : {Context::kKiosk, Context::kPeek}) {
+    ASSERT_TRUE(table.MapChord('O', kC, &key, context));
+    EXPECT_EQ(Command::kKioskOpenInSpace, key.command);
+    ASSERT_TRUE(table.MapChord('O', kC | kS, &key, context));
+    EXPECT_EQ(context == Context::kKiosk ? Command::kKioskChooseSpace
+                                         : Command::kShowBookmarkManager,
+              key.command);
+  }
+  table.SetOverrides({{90025, Custom('T', kC)}, {90026, Custom('T', kC)}});
+  EXPECT_EQ(Command::kNewTab, Map(table, 'T', kC).command);
+  EXPECT_FALSE(table.MapChord('O', kC, &key, Context::kPeek));
+  for (Context context : {Context::kKiosk, Context::kPeek}) {
+    ASSERT_TRUE(table.MapChord('T', kC, &key, context));
+    EXPECT_EQ(Command::kKioskOpenInSpace, key.command);
+  }
+  table.SetOverrides({{90025, Disabled()}, {90026, Custom('T', kC)}});
+  ASSERT_TRUE(table.MapChord('T', kC, &key, Context::kPeek));
+  EXPECT_EQ(Command::kNewTab, key.command);
+  ASSERT_TRUE(table.MapChord('T', kC, &key, Context::kKiosk));
+  EXPECT_EQ(Command::kKioskChooseSpace, key.command);
+  EXPECT_FALSE(table.MapChord('O', kC, &key, Context::kPeek));
+}
+
+// Mac PeekPanelController.swift:1324-1346. Linux also has Chromium's
+// Close Tab alias. If delivered, it precedes expansion, but the new
+// binding alone must not add it to the global reserved set.
+TEST(ShortcutTableTest, PeekGivesCloseTabItsAliasBeforeExpansion) {
+  ShortcutTable table(LinuxRows());
+  table.SetOverrides({{90025, Custom(kF4, kC)}});
+  ExpectToday(table);
+  KeyCommand key{Command::kInert, 0};
+  ASSERT_TRUE(table.MapChord(kF4, kC, &key, ShortcutTable::Context::kPeek));
+  EXPECT_EQ(Command::kCloseTab, key.command);
+  table.SetOverrides({{90025, Custom(kF4, kC)}, {kIdcCloseTab, Disabled()}});
+  ASSERT_TRUE(table.MapChord(kF4, kC, &key, ShortcutTable::Context::kPeek));
+  EXPECT_EQ(Command::kKioskOpenInSpace, key.command);
+}
+
 // Bookmark Manager is a command of the client on Chromium's Ctrl+Shift+O (Mac
 // Option+Cmd+B, Shortcuts.swift:675): not reserved, the page gets the key
 // first. It can be moved, turned off and reset like Show History.

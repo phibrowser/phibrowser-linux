@@ -81,6 +81,7 @@ SettingsKeycap Cap(int vk, bool ctrl, bool shift, bool alt, std::string key) {
   return keycap;
 }
 
+// Mac Shortcuts+Custom.swift:190-201,321.
 TEST(ShortcutPaneTest, TheGroupsAndRowsFollowMacsOrderWithoutAnyOverride) {
   const std::vector<SettingsShortcutGroup> groups =
       BuildShortcutGroups(ShortcutTable(), {});
@@ -90,9 +91,9 @@ TEST(ShortcutPaneTest, TheGroupsAndRowsFollowMacsOrderWithoutAnyOverride) {
   for (const SettingsShortcutGroup& group : groups) {
     ids.push_back(group.id);
   }
-  EXPECT_EQ(ids,
-            (std::vector<std::string>{"app", "file", "edit", "view", "history",
-                                      "bookmarks", "window", "tab", "spaces"}));
+  EXPECT_EQ(ids, (std::vector<std::string>{"app", "file", "edit", "view",
+                                           "history", "bookmarks", "window",
+                                           "tab", "spaces", "kiosk"}));
   EXPECT_EQ(IdsOf(*GroupOf(groups, "app")), (std::vector<int>{40015}));
   EXPECT_EQ(IdsOf(*GroupOf(groups, "file")),
             (std::vector<int>{34014, 34000, 34001, 90023, 34028, 40000, 39001,
@@ -113,6 +114,8 @@ TEST(ShortcutPaneTest, TheGroupsAndRowsFollowMacsOrderWithoutAnyOverride) {
                               52500, 35023, 35022, 34056, 34101}));
   EXPECT_EQ(IdsOf(*GroupOf(groups, "spaces")),
             (std::vector<int>{90005, 90006}));
+  ASSERT_NE(nullptr, GroupOf(groups, "kiosk"));
+  EXPECT_EQ(IdsOf(*GroupOf(groups, "kiosk")), (std::vector<int>{90025, 90026}));
 }
 
 // Every row of the list, a Chromium command's too, takes an override, or it
@@ -466,9 +469,9 @@ TEST(ShortcutPaneTest, ACommandHasARowOrNot) {
 // keys, and Alt+number) and the F12 toggle.
 std::vector<ChromiumAccelerator> ExportRows() {
   std::vector<ChromiumAccelerator> rows = {
-      {37000, {'F', kC}, false},
-      {35003, {'P', kC}, false},
-      {35004, {'S', kC}, false},
+      {40000, {'O', kC}, false},      {40011, {'O', kC | kS}, false},
+      {40004, {'I', kC | kS}, false}, {37000, {'F', kC}, false},
+      {35003, {'P', kC}, false},      {35004, {'S', kC}, false},
       {40237, {0x7B, 0}, false},
   };
   for (int i = 0; i < 8; ++i) {
@@ -506,6 +509,45 @@ const SettingsReservedShortcut* LineOf(
     }
   }
   return nullptr;
+}
+
+// Mac ShortcutInventory.swift:79-91, Shortcuts+Custom.swift:740-769.
+// Linux also leaves Bookmark Manager out of a Kiosk.
+TEST(ShortcutPaneTest, KioskSharesOnlyWithCommandsActiveThere) {
+  ShortcutTable table(ExportRows());
+  auto groups = BuildShortcutGroups(table, NineSpaces());
+  ASSERT_NE(nullptr, RowOf(groups, 90025));
+  ASSERT_NE(nullptr, RowOf(groups, 90026));
+  EXPECT_EQ(RowOf(groups, 90025)->key, Cap('O', true, false, false, "O"));
+  EXPECT_EQ(RowOf(groups, 90026)->key, Cap('O', true, true, false, "O"));
+  EXPECT_EQ(RowOf(groups, 40000)->key, RowOf(groups, 90025)->key);
+  EXPECT_EQ(RowOf(groups, 40011)->key, RowOf(groups, 90026)->key);
+
+  table.SetOverrides({{90026, Custom('O', kC)}, {90020, Custom('O', kC)}});
+  groups = BuildShortcutGroups(table, NineSpaces());
+  EXPECT_EQ(ConflictIds(groups, 90025), (std::vector<int>{90020, 90026}));
+  EXPECT_EQ(ConflictIds(groups, 90026), (std::vector<int>{90020, 90025}));
+  EXPECT_EQ(ConflictIds(groups, 90020),
+            (std::vector<int>{40000, 90025, 90026}));
+  EXPECT_EQ(ConflictIds(groups, 40000), (std::vector<int>{90020}));
+
+  table.SetOverrides({{90025, Custom('T', kC)}, {90026, Custom('I', kC | kS)}});
+  groups = BuildShortcutGroups(table, NineSpaces(), {{'T', kC}});
+  EXPECT_EQ(ConflictIds(groups, 90025), (std::vector<int>{34014}));
+  EXPECT_EQ(ConflictIds(groups, 34014), (std::vector<int>{90025}));
+  EXPECT_TRUE(ConflictIds(groups, 90026).empty());
+  EXPECT_TRUE(ConflictIds(groups, 40004).empty());
+  EXPECT_TRUE(RowOf(groups, 90025)->system_conflict);
+  EXPECT_FALSE(RowOf(groups, 90026)->system_conflict);
+
+  table.SetOverrides({{90025, Custom('1', kA)}, {90026, Custom('1', kC)}});
+  groups = BuildShortcutGroups(table, NineSpaces());
+  EXPECT_TRUE(ConflictIds(groups, 90025).empty());
+  EXPECT_TRUE(ConflictIds(groups, 90026).empty());
+  EXPECT_TRUE(ConflictIds(groups, kCommandIdSelectSpace0).empty());
+  const auto lines = BuildReservedShortcuts(table, NineSpaces());
+  ASSERT_NE(LineOf(lines, 34018), nullptr);
+  EXPECT_FALSE(LineOf(lines, 34018)->conflicts);
 }
 
 TEST(ShortcutPaneTest, ARecordedChromiumKeyConflictsWithTheChromiumCommand) {

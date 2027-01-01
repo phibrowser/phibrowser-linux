@@ -413,6 +413,68 @@ TEST_F(PeekControllerTest, CtrlOInTheCardOpensItAsATab) {
   EXPECT_FALSE(controller_.peek().IsPeek(kPeek));
 }
 
+// Mac: PeekPanelController.swift:1324-1346. Expansion follows the
+// binding, wins over navigation, and never shadows Close Tab.
+TEST_F(PeekControllerTest, OpenAsTabFollowsItsKeyBeforeNavigation) {
+  Start();
+  tabs_.windows[kPeek] = PeekTab();
+  Announce(kPeek);
+  tabs_.calls.clear();
+  controller_.SetShortcutOverrides({{kCommandIdKioskOpenInSpace, {}}});
+  bool handled = false;
+  controller_.OnPageKey(kPeek, 'O', true, false, false, &handled);
+  EXPECT_FALSE(handled);
+  Run();
+  EXPECT_TRUE(controller_.peek().IsPeek(kPeek));
+  EXPECT_TRUE(Moves(tabs_.calls).empty());
+
+  controller_.SetShortcutOverrides(
+      {{kCommandIdKioskOpenInSpace,
+        {ShortcutOverride::Kind::kCustom,
+         {kVkLeft, phi_framework::kShellKeyAlt}}}});
+  controller_.OnPageKey(kPeek, 'O', true, false, false, &handled);
+  EXPECT_FALSE(handled);
+  Run();
+  EXPECT_TRUE(Moves(tabs_.calls).empty());
+  controller_.OnPageKey(kPeek, kVkLeft, false, false, true, &handled);
+  EXPECT_TRUE(handled);
+  Run();
+  EXPECT_EQ(Moves(tabs_.calls),
+            (std::vector<std::string>{"move 900 50 100", "toend 100 50"}));
+  EXPECT_TRUE(commands_.calls.empty());
+}
+
+TEST_F(PeekControllerTest, CloseTabWinsOverExpansionAndBack) {
+  const ShellId shell = Start();
+  tabs_.windows[kPeek] = PeekTab();
+  Announce(kPeek);
+  const ShortcutOverride same{ShortcutOverride::Kind::kCustom, {'Y', kCtrl}};
+  controller_.SetShortcutOverrides({{kCommandIdKioskOpenInSpace, same},
+                                    {kCommandIdCloseTab, same},
+                                    {kCommandIdBack, same}});
+  bool handled = false;
+  controller_.OnShellKey(shell, kPeek, 'Y', kCtrl, &handled);
+  EXPECT_TRUE(handled);
+  Run();
+  EXPECT_EQ(closed_, (std::vector<int64_t>{kPeek}));
+  EXPECT_TRUE(Moves(tabs_.calls).empty());
+}
+
+TEST_F(PeekControllerTest, PlainEscapeWinsOverExpansion) {
+  Start();
+  tabs_.windows[kPeek] = PeekTab();
+  Announce(kPeek);
+  controller_.SetShortcutOverrides(
+      {{kCommandIdKioskOpenInSpace,
+        {ShortcutOverride::Kind::kCustom, {kVkEscape, 0}}}});
+  bool handled = false;
+  controller_.OnPageKey(kPeek, kVkEscape, false, false, false, &handled);
+  EXPECT_TRUE(handled);
+  Run();
+  EXPECT_EQ(closed_, (std::vector<int64_t>{kPeek}));
+  EXPECT_TRUE(Moves(tabs_.calls).empty());
+}
+
 // With "Open new tabs: At the top" it goes before the first tab of the
 // normal list (Mac :5592-5594, placeAtNewTabPosition :5608-5610).
 TEST_F(PeekControllerTest, OpenAsTabAtTheTopGoesBeforeTheFirstNormalTab) {

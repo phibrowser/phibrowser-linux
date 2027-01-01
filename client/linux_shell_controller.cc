@@ -5127,14 +5127,8 @@ void LinuxShellController::KioskKey(const Kiosk& kiosk,
     return;
   }
   constexpr int kFocusSearch = 39002;  // Chromium IDC_FOCUS_SEARCH.
-  // Mac: CommandDispatcher.swift:442-451. A Kiosk's own two keys come
-  // before every other binding, and are taken even with nothing to do.
-  if (vk == kVkO && modifiers == phi_framework::kShellKeyCtrl) {
-    key.command = Command::kKioskOpenInSpace;
-  } else if (vk == kVkO && modifiers == (phi_framework::kShellKeyCtrl |
-                                         phi_framework::kShellKeyShift)) {
-    key.command = Command::kKioskChooseSpace;
-  } else if (!shortcuts_.MapChord(vk, modifiers, &key)) {
+  if (!shortcuts_.MapChord(vk, modifiers, &key,
+                           ShortcutTable::Context::kKiosk)) {
     // A Chromium default may have aliases. A mapped or disabled chord
     // above always wins, and we don't reserve any new keys.
     const auto owners = shortcuts_.OwnersOf({vk, modifiers});
@@ -5142,6 +5136,12 @@ void LinuxShellController::KioskKey(const Kiosk& kiosk,
       return;
     }
     key = {Command::kNewTab, 0};
+  }
+  // An override can share a native key (e.g. Print on Ctrl+O). If
+  // this window cannot run the override, still block the native action
+  // when it is unavailable here (Mac KioskBrowserWindowController.swift:326).
+  if (shortcuts_.KioskBlocksChromiumBinding({vk, modifiers})) {
+    *handled = true;
   }
   if ((key.command == Command::kFocusAddressBar ||
        key.command == Command::kNewTab) &&
@@ -6448,16 +6448,16 @@ void LinuxShellController::PeekKey(int64_t peek,
     return;
   }
   constexpr int32_t kVkEscape = 0x1B;
-  KeyCommand key;
-  if ((vk == kVkEscape && modifiers == 0) ||
-      (shortcuts_.MapChord(vk, modifiers, &key) &&
-       (key.command == Command::kCloseTab || key.command == Command::kBack ||
-        key.command == Command::kForward))) {
+  KeyCommand key{Command::kInert, 0};
+  shortcuts_.MapChord(vk, modifiers, &key, ShortcutTable::Context::kPeek);
+  if (key.command == Command::kCloseTab ||
+      (vk == kVkEscape && modifiers == 0) || key.command == Command::kBack ||
+      key.command == Command::kForward) {
     *handled = true;
     PostClosure(0, [this, peek] { peek_->Close(peek); });
     return;
   }
-  if (vk == kVkO && modifiers == phi_framework::kShellKeyCtrl) {
+  if (key.command == Command::kKioskOpenInSpace) {
     // The strip's Open as Tab. A Kiosk window has the same key for its page.
     *handled = true;
     PostClosure(0, [this, peek, shell = opener->shell] {

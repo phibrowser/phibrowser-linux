@@ -63,8 +63,8 @@ enum class Command {
   // A key given to it tells the shell page to copy the address of the
   // page in front (the shown Peek's, else the active tab's).
   kCopyUrl,
-  // A Kiosk window's own two, fixed: its page to the Space of its main
-  // button, and the list of Spaces.
+  // A Kiosk's main button (also Open as Tab in a focused Peek) and
+  // its list of Spaces (Mac Shortcuts.swift:155-156).
   kKioskOpenInSpace,
   kKioskChooseSpace,
   // A Chromium command the user gave a key of its own

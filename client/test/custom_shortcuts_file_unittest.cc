@@ -136,6 +136,29 @@ TEST_F(CustomShortcutsFileTest, DisabledAndNoOverrideStayApartAfterReload) {
   EXPECT_EQ("[]", disk_.files[path_]);
 }
 
+// Mac: PhiBrowserTests.swift:202-244. A previous version can already
+// have saved either command id, including an explicit disable.
+TEST_F(CustomShortcutsFileTest, KioskBindingsSurviveReloadAndReset) {
+  CustomShortcutsFile file = Open();
+  ASSERT_TRUE(file.Set(path_, 90025, custom_));
+  ASSERT_TRUE(file.Set(path_, 90026, Disabled()));
+  CustomShortcutsFile loaded = Open();
+  ASSERT_TRUE(loaded.Reload(path_));
+  ShortcutTable table;
+  table.SetOverrides(loaded.overrides());
+  ASSERT_EQ(2u, table.overrides().size());
+  EXPECT_TRUE(SameState(custom_, table.overrides().at(90025)));
+  EXPECT_TRUE(table.KeysOf(90026).empty());
+
+  ASSERT_TRUE(loaded.Set(path_, 90025, std::nullopt));
+  ASSERT_TRUE(loaded.Set(path_, 90026, std::nullopt));
+  ASSERT_TRUE(file.Reload(path_));
+  table.SetOverrides(file.overrides());
+  EXPECT_TRUE(table.overrides().empty());
+  EXPECT_EQ(1u, table.KeysOf(90025).size());
+  EXPECT_EQ(1u, table.KeysOf(90026).size());
+}
+
 // Mac testLegacyOmittedKeyAndUnknownCommandSurviveAnotherEdit.
 TEST_F(CustomShortcutsFileTest, AnOmittedKeyIsDisabledAndUnknownIdsSurvive) {
   disk_.files[path_] =

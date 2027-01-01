@@ -344,6 +344,19 @@ const COMMANDS: Readonly<Record<number, CommandText>> = {
     keywords: ['space', 'previous space', 'backward'],
     macName: 'PHI_SELECT_PREVIOUS_SPACE',
   },
+  // Mac Shortcuts+Custom.swift:830-831, ShortcutsViewModel.swift:608-610.
+  90025: {
+    title: 'settings.shortcuts.command.kioskOpenInSpace',
+    description: 'settings.shortcuts.description.kioskOpenInSpace',
+    keywords: ['kiosk', 'peek', 'open as tab', 'open in space', 'current space', 'move'],
+    macName: 'PHI_KIOSK_OPEN_IN_SPACE',
+  },
+  90026: {
+    title: 'settings.shortcuts.command.kioskChooseSpace',
+    description: 'settings.shortcuts.description.kioskChooseSpace',
+    keywords: ['kiosk', 'choose space', 'open in', 'menu'],
+    macName: 'PHI_KIOSK_CHOOSE_SPACE',
+  },
 };
 
 /**
@@ -407,6 +420,7 @@ const GROUP_TITLES: Readonly<Record<string, Key>> = {
   window: 'settings.shortcuts.group.window',
   tab: 'settings.shortcuts.group.tab',
   spaces: 'settings.shortcuts.group.spaces',
+  kiosk: 'settings.shortcuts.group.kiosk',
 };
 
 /** The key's tokens in the order Ctrl, Alt, Shift, key (Mac keycapTokens :603-618). */

@@ -2146,6 +2146,13 @@ body {
   color: var(--muted);
 }
 
+.shortcut-group-subtitle {
+  margin: 0;
+  padding: 0 10px 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
 .profile-row.shortcut-row {
   justify-content: space-between;
 }

@@ -86,6 +86,8 @@ inline constexpr int kSpaceKeyCount = 9;  // The Spaces that have a key.
 inline constexpr int kCommandIdCopyUrl = 90020;
 inline constexpr int kCommandIdToggleReaderView = 90021;
 inline constexpr int kCommandIdNewIncognitoSpace = 90023;
+inline constexpr int kCommandIdKioskOpenInSpace = 90025;
+inline constexpr int kCommandIdKioskChooseSpace = 90026;
 inline constexpr int kCommandIdSplitWithNewTab = 90030;
 inline constexpr int kCommandIdToggleBalancedLayout = 90032;
 
@@ -122,6 +124,10 @@ struct ReadOnlyBinding {
   std::vector<phi_framework::PhiShellChord> keys;
 };
 
+// A shared key conflicts only if both commands can be active together
+// (Mac ShortcutInventory.swift:79-91). Peek uses the Kiosk scope here.
+bool ShortcutScopesOverlap(int first, int second);
+
 class ShortcutTable {
  public:
   // The defaults alone: no override and no row of Chromium's.
@@ -144,11 +150,20 @@ class ShortcutTable {
   void SetOverrides(const ShortcutOverrides& overrides);
   const ShortcutOverrides& overrides() const { return overrides_; }
 
+  enum class Context { kBrowser, kKiosk, kPeek };
+
   // What a key press runs: false when the key is not the client's (the page
   // or Chromium gets it as if the client had no table). A key that is taken
   // and runs nothing answers Command::kInert; a Chromium command answers
   // Command::kChromiumCommand with its id.
-  bool MapChord(int32_t vk, uint32_t modifiers, KeyCommand* out) const;
+  bool MapChord(int32_t vk,
+                uint32_t modifiers,
+                KeyCommand* out,
+                Context context = Context::kBrowser) const;
+
+  // Would handing this key back to Chromium run a command that has
+  // no action in a Kiosk? Independent of the user's overrides.
+  bool KioskBlocksChromiumBinding(phi_framework::PhiShellChord chord) const;
 
   // The chords to declare with SetReservedKeys, each once: the keys of the
   // reserved commands, a key Chromium reserves that a command took, and the
@@ -201,7 +216,8 @@ class ShortcutTable {
     int id = 0;  // The command's id in the table, for kClient and kChromium.
     bool reserved = false;  // The command is reserved on any key.
   };
-  Answer Resolve(phi_framework::PhiShellChord chord) const;
+  Answer Resolve(phi_framework::PhiShellChord chord,
+                 Context context = Context::kBrowser) const;
   // With no override: the client's default keys of `id` and Chromium's keys
   // of the same command.
   std::vector<phi_framework::PhiShellChord> DefaultKeys(int id) const;
