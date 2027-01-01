@@ -185,6 +185,8 @@ class NoActions final : public SettingsActions {
   void SetAutoPeekViewEnabled(bool /*on*/) override {}
   bool AutoPeekSameSiteLinks() const override { return false; }
   void SetAutoPeekSameSiteLinks(bool /*on*/) override {}
+  bool OpenExternalLinksInKiosk() const override { return false; }
+  void SetOpenExternalLinksInKiosk(bool /*on*/) override {}
   bool OpenKioskOnCtrlAltClick() const override { return true; }
   void SetOpenKioskOnCtrlAltClick(bool /*on*/) override {}
   int KioskArchiveAfterMinutes() const override { return 0; }

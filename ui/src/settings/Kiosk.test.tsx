@@ -3,9 +3,10 @@
 
 // The Navigation pane's Kiosk section. Expectation source (Mac
 // NavigationsSettingsView.swift:42-101, :219-233): the section "Kiosk" with
-// its description, above "Peek"; of its rows Linux has the one for a link
-// clicked with two keys held, with Ctrl+Alt for Mac's Command and Option, and
-// below it the time after which an unused Kiosk is archived.
+// its description, above "Peek"; of its rows Linux has the one for links from
+// other applications, first (:45-51), the one for a link clicked with two keys
+// held, with Ctrl+Alt for Mac's Command and Option, and below them the time
+// after which an unused Kiosk is archived.
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -30,6 +31,9 @@ const toggle = () =>
     name: 'Open Kiosk when clicking links with Ctrl+Alt held',
   });
 
+const external = () =>
+  within(section()).getByRole('switch', { name: 'Open external links in Kiosk' });
+
 const archiveAfter = () =>
   within(section()).getByRole<HTMLSelectElement>('combobox', {
     name: 'Archive inactive Kiosk windows after',
@@ -40,17 +44,20 @@ afterEach(() => {
 });
 
 describe('the Kiosk section of the Navigation pane', () => {
-  it('has Mac\u2019s texts with the Linux keys, a switch, on, and a choice, Off', () => {
+  it('has Mac\u2019s texts with the Linux keys, two switches, and a choice, Off', () => {
     openPane();
     expect(section().textContent).toBe(
       'Kiosk' +
         'Open links in a lightweight window, one page at a time.' +
+        'Open external links in Kiosk' +
+        'Links opened from other apps use a focused, single-page Kiosk window.' +
         'Open Kiosk when clicking links with Ctrl+Alt held' +
         'Hold Ctrl and Alt while clicking a link to open it in a Kiosk window.' +
         'Archive inactive Kiosk windows after' +
         'Off1 hour6 hours12 hours',
     );
-    expect(within(section()).getAllByRole('switch')).toHaveLength(1);
+    expect(within(section()).getAllByRole('switch')).toEqual([external(), toggle()]);
+    expect(external().getAttribute('aria-checked')).toBe('false');
     expect(toggle().getAttribute('aria-checked')).toBe('true');
     expect(archiveAfter().value).toBe('0');
   });
@@ -86,6 +93,20 @@ describe('the Kiosk section of the Navigation pane', () => {
     expect(toggle().getAttribute('aria-checked')).toBe('false');
     fireEvent.click(toggle());
     expect(host.calls).toEqual(['setKioskCtrlAltClick:off', 'setKioskCtrlAltClick:on']);
+  });
+
+  it('sends the external links switch and waits for the client to move it', () => {
+    const host = openPane();
+    fireEvent.click(external());
+    expect(host.calls).toEqual(['setKioskExternalLinks:on']);
+    expect(external().getAttribute('aria-checked')).toBe('false');
+    act(() => {
+      host.set({ kioskExternalLinks: true });
+    });
+    expect(external().getAttribute('aria-checked')).toBe('true');
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(external());
+    expect(host.calls).toEqual(['setKioskExternalLinks:on', 'setKioskExternalLinks:off']);
   });
 
   it('does not depend on Peek', () => {

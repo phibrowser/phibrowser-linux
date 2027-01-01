@@ -64,6 +64,7 @@ describe('BridgeSettingsHost', () => {
       peekView: true,
       autoPeekView: true,
       autoPeekSameSite: false,
+      kioskExternalLinks: false,
       kioskCtrlAltClick: true,
       kioskArchiveAfter: 0,
       peekPanelSize: 'large',
@@ -199,6 +200,7 @@ describe('BridgeSettingsHost', () => {
     host.setPeekView(false);
     host.setAutoPeekView(false);
     host.setAutoPeekSameSite(true);
+    host.setKioskExternalLinks(true);
     host.setKioskCtrlAltClick(false);
     host.setKioskArchiveAfter(720);
     host.setPeekPanelSize('small');
@@ -249,6 +251,7 @@ describe('BridgeSettingsHost', () => {
       { type: 'set_peek_view', text: 'off' },
       { type: 'set_auto_peek_view', text: 'off' },
       { type: 'set_auto_peek_same_site', text: 'on' },
+      { type: 'set_kiosk_external_links', text: 'on' },
       { type: 'set_kiosk_ctrl_alt_click', text: 'off' },
       { type: 'set_kiosk_archive_after', text: '720' },
       { type: 'set_peek_panel_size', text: 'small' },

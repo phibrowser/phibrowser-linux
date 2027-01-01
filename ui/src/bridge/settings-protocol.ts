@@ -876,6 +876,7 @@ export type SettingsPageMessage =
   | { readonly type: 'set_peek_view'; readonly text: 'on' | 'off' }
   | { readonly type: 'set_auto_peek_view'; readonly text: 'on' | 'off' }
   | { readonly type: 'set_auto_peek_same_site'; readonly text: 'on' | 'off' }
+  | { readonly type: 'set_kiosk_external_links'; readonly text: 'on' | 'off' }
   | { readonly type: 'set_kiosk_ctrl_alt_click'; readonly text: 'on' | 'off' }
   | { readonly type: 'set_kiosk_archive_after'; readonly text: string }
   | { readonly type: 'set_peek_panel_size'; readonly text: PeekPanelSize }
@@ -1302,6 +1303,8 @@ export function parseSettingsState(raw: unknown): SettingsState | null {
   // The automatic Peek switches: left out while on and off, Mac's defaults.
   const autoPeekView = value['auto_peek_view'] ?? true;
   const autoPeekSameSite = value['auto_peek_same_site'] ?? false;
+  // Left out while off, Mac's default.
+  const kioskExternalLinks = value['kiosk_external_links'] ?? false;
   // Left out while on, Mac's default.
   const kioskCtrlAltClick = value['kiosk_ctrl_alt_click'] ?? true;
   // Left out while Off, Mac's default.
@@ -1389,6 +1392,7 @@ export function parseSettingsState(raw: unknown): SettingsState | null {
     typeof peekView !== 'boolean' ||
     typeof autoPeekView !== 'boolean' ||
     typeof autoPeekSameSite !== 'boolean' ||
+    typeof kioskExternalLinks !== 'boolean' ||
     typeof kioskCtrlAltClick !== 'boolean' ||
     kioskArchiveAfter === undefined ||
     peekPanelSize === undefined ||
@@ -1530,6 +1534,7 @@ export function parseSettingsState(raw: unknown): SettingsState | null {
     peekView,
     autoPeekView,
     autoPeekSameSite,
+    kioskExternalLinks,
     kioskCtrlAltClick,
     kioskArchiveAfter,
     peekPanelSize,

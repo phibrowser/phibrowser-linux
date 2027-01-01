@@ -66,6 +66,7 @@ describe('parseSettingsState', () => {
       peekView: true,
       autoPeekView: true,
       autoPeekSameSite: false,
+      kioskExternalLinks: false,
       kioskCtrlAltClick: true,
       kioskArchiveAfter: 0,
       peekPanelSize: 'large',
@@ -125,6 +126,7 @@ describe('parseSettingsState', () => {
       peekView: true,
       autoPeekView: true,
       autoPeekSameSite: false,
+      kioskExternalLinks: false,
       kioskCtrlAltClick: true,
       kioskArchiveAfter: 0,
       peekPanelSize: 'large',
@@ -340,6 +342,15 @@ describe('parseSettingsState', () => {
       false,
     );
     expect(parseSettingsState(STATE(',"kiosk_ctrl_alt_click":"off"'))).toBeNull();
+  });
+
+  // Left out while off, Mac's default (PhiPreferences.swift:194-195).
+  it('reads the external links switch, off when left out', () => {
+    expect(parseSettingsState(STATE(''))?.kioskExternalLinks).toBe(false);
+    expect(parseSettingsState(STATE(',"kiosk_external_links":true'))?.kioskExternalLinks).toBe(
+      true,
+    );
+    expect(parseSettingsState(STATE(',"kiosk_external_links":"on"'))).toBeNull();
   });
 
   // Left out while Off, Mac's default (PhiPreferences.swift:312-320).
@@ -935,6 +946,7 @@ describe('the shared settings fixtures', () => {
       'keep-pinned-tabs-loaded',
       'kiosk-archive-after',
       'kiosk-ctrl-alt-click',
+      'kiosk-external-links',
       'layout-mode',
       'new-tab',
       'new-tabs-at-top',
@@ -1088,6 +1100,7 @@ describe('the shared settings fixtures', () => {
       peekView: false,
       autoPeekView: false,
       autoPeekSameSite: true,
+      kioskExternalLinks: true,
       kioskCtrlAltClick: false,
       kioskArchiveAfter: 360,
       peekPanelSize: 'medium',
@@ -2010,6 +2023,9 @@ describe('the shared settings fixtures', () => {
     expect(
       JSON.parse(encodeSettingsMessage({ type: 'set_auto_peek_same_site', text: 'on' })),
     ).toEqual(JSON.parse(TO_CLIENT.get('peek-auto-same-site')!));
+    expect(
+      JSON.parse(encodeSettingsMessage({ type: 'set_kiosk_external_links', text: 'on' })),
+    ).toEqual(JSON.parse(TO_CLIENT.get('kiosk-external-links')!));
     expect(
       JSON.parse(encodeSettingsMessage({ type: 'set_kiosk_ctrl_alt_click', text: 'off' })),
     ).toEqual(JSON.parse(TO_CLIENT.get('kiosk-ctrl-alt-click')!));

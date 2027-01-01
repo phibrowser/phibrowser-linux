@@ -88,6 +88,11 @@ inline constexpr BoolSettingKey kAutoPeekViewEnabled{"autoPeekViewEnabled",
                                                      true};
 inline constexpr BoolSettingKey kAutoPeekSameSiteLinksEnabled{
     "autoPeekSameSiteLinksEnabled", false};
+// "Open external links in Kiosk" (Mac PhiPreferences GeneralSettings.
+// openExternalLinksInKiosk, default false, PhiPreferences.swift:141, :194-195;
+// Mac's key; kept on this machine, as on Mac).
+inline constexpr BoolSettingKey kOpenExternalLinksInKiosk{
+    "openExternalLinksInKiosk", false};
 // "Open Kiosk when clicking links with Ctrl+Alt held" (Mac PhiPreferences
 // GeneralSettings.openKioskOnCommandOptionClick, default true,
 // PhiPreferences.swift:142, :196-197; Mac's key, as on Windows).

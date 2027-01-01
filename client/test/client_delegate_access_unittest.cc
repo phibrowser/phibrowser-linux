@@ -4962,6 +4962,33 @@ TEST_F(DeveloperSettingsTest, TheKioskClickSwitchOffIsPushedAtTheNextStart) {
   EXPECT_EQ(std::count(port_.log.begin(), port_.log.end(), "kiosk-click=1"), 0);
 }
 
+// "Open external links in Kiosk" (Mac openExternalLinksInKiosk, default false,
+// PhiPreferences.swift:141, :194-195; kept on this machine, as on Mac): stored
+// and shown at once. Nothing of it goes to the framework.
+TEST_F(DeveloperSettingsTest, TheExternalLinksSwitchIsStoredAndShown) {
+  const BoolSettingKey key{"openExternalLinksInKiosk", false};
+  Start();
+  EXPECT_FALSE(shell_.ExternalLinksInKiosk());
+  OpenSettings();
+  EXPECT_EQ(Member(Last(), "kiosk_external_links"), "(absent)") << Last();
+  Send(R"({"v":1,"type":"set_kiosk_external_links","text":"on"})");
+  EXPECT_TRUE(OpenGlobalPreferences(root_.string())->Setting(key));
+  EXPECT_TRUE(shell_.ExternalLinksInKiosk());
+  EXPECT_TRUE(JsonEq(R"(true)", Member(Last(), "kiosk_external_links")))
+      << Last();
+  Send(R"({"v":1,"type":"set_kiosk_external_links","text":"off"})");
+  EXPECT_FALSE(OpenGlobalPreferences(root_.string())->Setting(key));
+  EXPECT_FALSE(shell_.ExternalLinksInKiosk());
+  EXPECT_EQ(Member(Last(), "kiosk_external_links"), "(absent)") << Last();
+}
+
+TEST_F(DeveloperSettingsTest, TheExternalLinksSwitchIsReadAtTheNextStart) {
+  OpenGlobalPreferences(root_.string())
+      ->SetSetting(kOpenExternalLinksInKiosk, true);
+  Start();
+  EXPECT_TRUE(shell_.ExternalLinksInKiosk());
+}
+
 // "Archive inactive Kiosk windows after" (Mac PhiPreferences.swift:312-333):
 // stored at once with the time it was turned on, which another interval
 // keeps and Off ends; a start reads it again.

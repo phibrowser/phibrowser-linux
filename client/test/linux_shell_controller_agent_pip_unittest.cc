@@ -368,7 +368,8 @@ TEST_F(AgentPipTest, AnAskFromItOffersNoKiosk) {
 }
 
 // The source of an ask for Kiosk is gone and the window used last shows the
-// agent Space: no Kiosk from there, the default Space takes the URL.
+// agent Space: no Kiosk from there, the ordinary Space it showed before gives
+// the Kiosk its profile.
 TEST_F(AgentPipTest, AGoneAskOpensNoKioskFromIt) {
   Start();
   TaskRuns("t1", 300);
@@ -377,10 +378,11 @@ TEST_F(AgentPipTest, AGoneAskOpensNoKioskFromIt) {
   tabs_.calls.clear();
   controller_.AskSpaceForUrl("http://ask.test/", "__phi_kiosk__", 999, false);
   host_.RunTasks();
-  EXPECT_TRUE(instances_.kiosks.empty());
-  EXPECT_EQ(CurrentOf(first_), "default-space");
-  EXPECT_EQ(std::vector<std::string>{"open_bypass 100 http://ask.test/"},
-            Opens());
+  ASSERT_EQ(1u, instances_.kiosks.size());
+  EXPECT_EQ(100, instances_.kiosks[0].first);
+  EXPECT_EQ("http://ask.test/", instances_.kiosks[0].second);
+  EXPECT_EQ("agentspace-1", CurrentOf(first_));
+  EXPECT_TRUE(Opens().empty());
 }
 
 // A user's Space hides it again; the agent's Browser stays (it is driven

@@ -241,6 +241,9 @@ export class BridgeSettingsHost implements SettingsHost {
   setAutoPeekSameSite(on: boolean): void {
     this.bridge.send({ type: 'set_auto_peek_same_site', text: on ? 'on' : 'off' });
   }
+  setKioskExternalLinks(on: boolean): void {
+    this.bridge.send({ type: 'set_kiosk_external_links', text: on ? 'on' : 'off' });
+  }
   setKioskCtrlAltClick(on: boolean): void {
     this.bridge.send({ type: 'set_kiosk_ctrl_alt_click', text: on ? 'on' : 'off' });
   }

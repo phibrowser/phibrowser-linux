@@ -878,6 +878,11 @@ export interface SettingsState {
    */
   readonly autoPeekSameSite: boolean;
   /**
+   * "Open external links in Kiosk" (Mac PhiPreferences
+   * openExternalLinksInKiosk, default off).
+   */
+  readonly kioskExternalLinks: boolean;
+  /**
    * "Open Kiosk when clicking links with Ctrl+Alt held" (Mac PhiPreferences
    * openKioskOnCommandOptionClick, default on).
    */
@@ -1034,6 +1039,8 @@ export interface SettingsHost {
   setAutoPeekView(on: boolean): void;
   /** The "Also peek links to the same site" switch. */
   setAutoPeekSameSite(on: boolean): void;
+  /** The "Open external links in Kiosk" switch. */
+  setKioskExternalLinks(on: boolean): void;
   /** The "Open Kiosk when clicking links with Ctrl+Alt held" switch. */
   setKioskCtrlAltClick(on: boolean): void;
   /** An "Archive inactive Kiosk windows after" choice. */
@@ -1217,6 +1224,7 @@ export const INITIAL_STATE: SettingsState = {
   peekView: true,
   autoPeekView: true,
   autoPeekSameSite: false,
+  kioskExternalLinks: false,
   kioskCtrlAltClick: true,
   kioskArchiveAfter: 0,
   peekPanelSize: 'large',

@@ -317,6 +317,7 @@ void SettingsWindow::Send() {
     view.peek_view = actions_->PeekViewEnabled();
     view.auto_peek_view = actions_->AutoPeekViewEnabled();
     view.auto_peek_same_site = actions_->AutoPeekSameSiteLinks();
+    view.kiosk_external_links = actions_->OpenExternalLinksInKiosk();
     view.kiosk_ctrl_alt_click = actions_->OpenKioskOnCtrlAltClick();
     view.kiosk_archive_after = actions_->KioskArchiveAfterMinutes();
     view.peek_panel_size = actions_->PeekPanelSize();
@@ -638,6 +639,7 @@ void SettingsWindow::OnPageMessage(phi_framework::ShellId shell,
     case SettingsMessage::Type::kPeekView:
     case SettingsMessage::Type::kAutoPeekView:
     case SettingsMessage::Type::kAutoPeekSameSite:
+    case SettingsMessage::Type::kKioskExternalLinks:
     case SettingsMessage::Type::kKioskCtrlAltClick:
     case SettingsMessage::Type::kDeveloperMode:
     case SettingsMessage::Type::kDoubleClickClose:
@@ -679,6 +681,8 @@ void SettingsWindow::OnPageMessage(phi_framework::ShellId shell,
                    ? Intent::kAutoPeekView
                : message.type == SettingsMessage::Type::kAutoPeekSameSite
                    ? Intent::kAutoPeekSameSite
+               : message.type == SettingsMessage::Type::kKioskExternalLinks
+                   ? Intent::kKioskExternalLinks
                : message.type == SettingsMessage::Type::kKioskCtrlAltClick
                    ? Intent::kKioskCtrlAltClick
                : message.type == SettingsMessage::Type::kAgentAccess
@@ -1032,6 +1036,11 @@ void SettingsWindow::RunPosted(void* context) {
     case Intent::kAutoPeekSameSite:
       if (window->actions_) {
         window->actions_->SetAutoPeekSameSiteLinks(posted->text == "on");
+      }
+      break;
+    case Intent::kKioskExternalLinks:
+      if (window->actions_) {
+        window->actions_->SetOpenExternalLinksInKiosk(posted->text == "on");
       }
       break;
     case Intent::kKioskCtrlAltClick:

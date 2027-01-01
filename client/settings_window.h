@@ -272,6 +272,11 @@ class SettingsActions : public SyncPaneActions {
   virtual void SetAutoPeekViewEnabled(bool on) = 0;
   virtual bool AutoPeekSameSiteLinks() const = 0;
   virtual void SetAutoPeekSameSiteLinks(bool on) = 0;
+  // "Open external links in Kiosk" (default off), Mac PhiPreferences
+  // openExternalLinksInKiosk; stored as the ones above. The client itself
+  // follows it: nothing goes to the framework.
+  virtual bool OpenExternalLinksInKiosk() const = 0;
+  virtual void SetOpenExternalLinksInKiosk(bool on) = 0;
   // "Open Kiosk when clicking links with Ctrl+Alt held" (default on), Mac
   // PhiPreferences openKioskOnCommandOptionClick; stored and pushed as the
   // ones above.
@@ -470,6 +475,7 @@ class SettingsWindow {
     kPeekView,
     kAutoPeekView,
     kAutoPeekSameSite,
+    kKioskExternalLinks,
     kKioskCtrlAltClick,
     kKioskArchiveAfter,
     kPeekPanelSize,

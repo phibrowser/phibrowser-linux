@@ -133,6 +133,8 @@ base::DictValue UserDefaultsSnapshotProperties(
                  preferences.Setting(kDeveloperModeEnabled));
   properties.Set("cdp_agent_access_enabled",
                  preferences.Setting(kCDPAgentAccessEnabled));
+  properties.Set("open_external_links_in_kiosk",
+                 preferences.Setting(kOpenExternalLinksInKiosk));
   properties.Set("open_kiosk_on_command_option_click",
                  preferences.Setting(kOpenKioskOnCommandOptionClick));
   // Mac AppControlle+LaunchInfo.swift:481.

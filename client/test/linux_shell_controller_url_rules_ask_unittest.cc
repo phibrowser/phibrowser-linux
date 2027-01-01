@@ -418,8 +418,9 @@ TEST_F(UrlRuleAskTest, AGoneSourceWhoseKioskFailsGoesToTheDefaultSpace) {
 }
 
 // Only an incognito Phi window is left, which is no window to open from: a
-// new normal window on the default Space takes the URL.
-TEST_F(UrlRuleAskTest, AGoneSourceWithNoNormalWindowOpensOneOnTheDefaultSpace) {
+// Kiosk of the default Space's profile is asked for (Mac AppController.swift:
+// 1753-1785), and with none a new normal window on that Space takes the URL.
+TEST_F(UrlRuleAskTest, AGoneSourceWithNoNormalWindowAsksForAKioskOfTheDefault) {
   Start();
   framework_.Create({.window = 700, .standalone_incognito = true});
   host_.RunTasks();
@@ -430,6 +431,12 @@ TEST_F(UrlRuleAskTest, AGoneSourceWithNoNormalWindowOpensOneOnTheDefaultSpace) {
   tabs_.calls.clear();
   Ask(999, false, kUrl, "__phi_kiosk__");
   EXPECT_TRUE(instances_.kiosks.empty());
+  EXPECT_EQ(instances_.requested_profiles.size(), requests);
+  ASSERT_EQ(host_.kiosk_requests.size(), 1u);
+  EXPECT_EQ(host_.kiosk_requests[0].source, 0);
+  EXPECT_EQ(host_.kiosk_requests[0].profile, "Default");
+  controller_.OnKioskRequestFinished(1, 0);
+  host_.RunTasks();
   ASSERT_EQ(instances_.requested_profiles.size(), requests + 1);
   Arrives(800);
   EXPECT_EQ(std::vector<std::string>{OpenIn(800)}, Opens());

@@ -397,6 +397,12 @@ class ClientDelegate : public phi_framework::PhiFrameworkDelegate,
   // A Reader extraction the agent tasks started finished
   // (phi_framework_api.h:607-613): the tasks answer from it.
   void OnReaderArticleExtracted(int request_id, const char* json) override;
+  // Links another program handed to Phi: the shell controller takes them
+  // while "Open external links in Kiosk" is on.
+  void OnExternalUrls(const char* const* urls,
+                      int count,
+                      bool cold_start,
+                      bool* taken) override;
   // A URL rule marked "ask every time" matched; the shell controller shows
   // the Space chooser.
   void OnAskSpaceForURL(const char* url,

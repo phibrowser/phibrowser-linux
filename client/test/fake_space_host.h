@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -230,6 +231,14 @@ class FakeInstanceHost : public InstanceHost {
     return kiosk_answer;
   }
   std::vector<std::pair<int64_t, std::string>> kiosks;
+  // Answers from `routes`, no rule for any other URL, and records the URLs.
+  std::string ResolveSpaceRouteJson(const std::string& url) override {
+    resolved.push_back(url);
+    const auto found = routes.find(url);
+    return found == routes.end() ? R"({"kind":"none"})" : found->second;
+  }
+  std::map<std::string, std::string> routes;
+  std::vector<std::string> resolved;
   std::function<void()> on_kiosk;
   bool kiosk_answer = true;
   // MaterializeGhostWindow answers `materialize_answer`, after calling

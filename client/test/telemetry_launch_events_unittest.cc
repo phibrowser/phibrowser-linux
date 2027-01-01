@@ -150,6 +150,7 @@ const std::set<std::string> kSnapshotKeys = {
     "restore_last_session_enabled",
     "developer_mode_enabled",
     "cdp_agent_access_enabled",
+    "open_external_links_in_kiosk",
     "open_kiosk_on_command_option_click",
     "kiosk_auto_archive_enabled",
     "auto_tab_groups_enabled",
@@ -174,6 +175,7 @@ TEST(TelemetryLaunchEventsTest, TheSnapshotOfTheDefaults) {
   EXPECT_EQ(snapshot.FindBool("restore_last_session_enabled"), true);
   EXPECT_EQ(snapshot.FindBool("developer_mode_enabled"), false);
   EXPECT_EQ(snapshot.FindBool("cdp_agent_access_enabled"), false);
+  EXPECT_EQ(snapshot.FindBool("open_external_links_in_kiosk"), false);
   EXPECT_EQ(snapshot.FindBool("open_kiosk_on_command_option_click"), true);
   EXPECT_EQ(snapshot.FindBool("kiosk_auto_archive_enabled"), false);
   EXPECT_EQ(snapshot.FindBool("auto_tab_groups_enabled"), false);
@@ -194,6 +196,7 @@ TEST(TelemetryLaunchEventsTest, TheSnapshotReadsEverySetting) {
   preferences.SetSetting(kRestoreLastSession, false);
   preferences.SetSetting(kDeveloperModeEnabled, true);
   preferences.SetSetting(kCDPAgentAccessEnabled, true);
+  preferences.SetSetting(kOpenExternalLinksInKiosk, true);
   preferences.SetSetting(kOpenKioskOnCommandOptionClick, false);
   preferences.SetKioskArchive({60, 5});
   preferences.SetSetting(kGroupTabsOpenedFromLinks, true);
@@ -211,6 +214,7 @@ TEST(TelemetryLaunchEventsTest, TheSnapshotReadsEverySetting) {
   EXPECT_EQ(snapshot.FindBool("restore_last_session_enabled"), false);
   EXPECT_EQ(snapshot.FindBool("developer_mode_enabled"), true);
   EXPECT_EQ(snapshot.FindBool("cdp_agent_access_enabled"), true);
+  EXPECT_EQ(snapshot.FindBool("open_external_links_in_kiosk"), true);
   EXPECT_EQ(snapshot.FindBool("open_kiosk_on_command_option_click"), false);
   EXPECT_EQ(snapshot.FindBool("kiosk_auto_archive_enabled"), true);
   EXPECT_EQ(snapshot.FindBool("auto_tab_groups_enabled"), true);

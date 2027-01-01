@@ -1764,6 +1764,7 @@ void LinuxShellController::SetSpaces(SpaceSource* source,
   if (new_store) {
     ++store_generation_;  // An end of the old store says nothing.
     ++account_generation_;
+    EmptyKioskQueues();
   }
   instances_host_ = instances;
   if (spaces_) {
@@ -5250,9 +5251,7 @@ void LinuxShellController::KioskKey(const Kiosk& kiosk,
 bool LinuxShellController::CanOpenKiosk() const {
   // A main window awaiting its close result cannot be the last window
   // keeping a Kiosk alive. Local quit flags can outlive Stay.
-  return AnotherWindowStays(0) && !host_->IsQuitInProgress() &&
-         (!restore_.frozen() || quitting_) &&
-         (!gate_ || gate_->CanOpenPhiWindow());
+  return MayOpenPages() && (!restore_.frozen() || quitting_);
 }
 
 int64_t LinuxShellController::SwitchKioskProfile(int64_t source,
@@ -5318,6 +5317,10 @@ int64_t LinuxShellController::PrepareKioskReplacement(
 }
 
 bool LinuxShellController::CanContinueKioskRequest(int64_t request_id) {
+  if (const auto queue = QueueOfRequest(request_id);
+      queue != kiosk_queues_.end()) {
+    return QueuedKioskIsWanted(queue->first, queue->second);
+  }
   auto found = kiosk_preparations_.find(request_id);
   if (found == kiosk_preparations_.end()) {
     return false;
@@ -5337,6 +5340,9 @@ bool LinuxShellController::CanContinueKioskRequest(int64_t request_id) {
 
 void LinuxShellController::OnKioskRequestFinished(int64_t request_id,
                                                   int64_t new_window_id) {
+  if (FinishQueuedKiosk(request_id, new_window_id)) {
+    return;
+  }
   const bool current = CanContinueKioskRequest(request_id);
   auto node = kiosk_preparations_.extract(request_id);
   if (node.empty()) {
@@ -5348,17 +5354,10 @@ void LinuxShellController::OnKioskRequestFinished(int64_t request_id,
   // never does. The first snapshot may follow the host's page check.
   using Replacement = KioskProfileReplacement;
   auto outcome = Replacement::Preparation::kFailed;
-  if (target != kiosks_.end()) {
-    auto& kiosk = target->second;
-    if (kiosk.birth > pending.last_birth && !kiosk.claimed &&
-        !kiosk.off_the_record && !kiosk.closing &&
-        kiosk.profile == pending.attempt->profile_id &&
-        (kiosk.phase == Kiosk::Phase::kPresented ||
-         kiosk.phase == Kiosk::Phase::kShown)) {
-      kiosk.claimed = true;
-      outcome = current ? Replacement::Preparation::kReady
-                        : Replacement::Preparation::kOwnedButFailed;
-    }
+  if (ClaimKiosk(new_window_id, pending.last_birth,
+                 pending.attempt->profile_id)) {
+    outcome = current ? Replacement::Preparation::kReady
+                      : Replacement::Preparation::kOwnedButFailed;
   }
   const auto source = kiosks_.find(pending.source);
   const bool gone = source == kiosks_.end() ||
@@ -7292,25 +7291,8 @@ void LinuxShellController::OpenAskedKiosk(const SpaceAsk& ask) {
 }
 
 void LinuxShellController::OpenKioskWithoutSource(const std::string& url) {
-  const phi_framework::ShellId shell = FocusedNormalShell();
-  const Window* used = FindWindow(shell);
-  if (used && OpenKioskFrom(used->presented, url)) {
-    return;
-  }
-  // Looked up again: the call above may have closed the window.
-  if (!FindWindow(shell) && AnyPhiWindowOpen()) {
-    // Only incognito windows are open: a new normal window takes it, as a
-    // link from another program.
-    if (OpenNormalWindowWithPages(DefaultSpaceId(),
-                                  {WaitingPage{url, /*bypass_routing=*/true}},
-                                  /*activate=*/true) == 0) {
-      std::fprintf(stderr,
-                   "[PhiClient] url rule: a page for a Kiosk is dropped: no "
-                   "normal Phi window could be opened\n");
-    }
-    return;
-  }
-  RouteUrlNow(DefaultSpaceId(), url, /*source_window=*/0);
+  OpenKioskPage(
+      {url, SpaceForNewKiosk(), DefaultSpaceId(), /*prefers_space=*/false});
 }
 
 void LinuxShellController::KeepUrlHere(const SpaceAsk& ask) {

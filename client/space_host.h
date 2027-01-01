@@ -275,6 +275,10 @@ class InstanceHost {
   // made: the caller then sees to the URL. The Kiosk's shell is asked for
   // before this returns.
   virtual bool OpenUrlInKiosk(int64_t source, const char* url) = 0;
+  // PhiFramework::ResolveSpaceRouteJson: what the routing table says of `url`
+  // with no source window, as the JSON of phi_framework_api.h:2383-2395; ""
+  // without a framework.
+  virtual std::string ResolveSpaceRouteJson(const std::string& url) = 0;
   // PhiFramework::MaterializeGhostWindow: rebuilds a parked window of the
   // last session; 0 rebuilt (or started, its profile loading), 1 refused for
   // now, 2 no such ghost. The Browser may arrive before this returns.
@@ -314,6 +318,7 @@ class FrameworkInstanceHost final : public InstanceHost {
   void SetSpaceRoutingTable(const char* json) override;
   void SetSpaceMenu(const char* json) override;
   bool OpenUrlInKiosk(int64_t source, const char* url) override;
+  std::string ResolveSpaceRouteJson(const std::string& url) override;
   int MaterializeGhostWindow(const char* profile_id, int window_id) override;
   bool DropGhostWindow(const char* profile_id, int window_id) override;
   void SetWindowClose(const std::string& close_id,

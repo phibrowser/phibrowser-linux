@@ -54,6 +54,14 @@ bool FrameworkInstanceHost::OpenUrlInKiosk(int64_t source, const char* url) {
   return framework_ && framework_->OpenUrlInKiosk(source, url);
 }
 
+std::string FrameworkInstanceHost::ResolveSpaceRouteJson(
+    const std::string& url) {
+  // Valid until the next call on the interface: copied.
+  const char* json =
+      framework_ ? framework_->ResolveSpaceRouteJson(url.c_str()) : nullptr;
+  return json ? json : "";
+}
+
 int FrameworkInstanceHost::MaterializeGhostWindow(const char* profile_id,
                                                   int window_id) {
   return framework_ ? framework_->MaterializeGhostWindow(profile_id, window_id)

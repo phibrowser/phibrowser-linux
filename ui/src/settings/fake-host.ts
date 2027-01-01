@@ -214,6 +214,9 @@ export class FakeSettingsHost implements SettingsHost {
   setAutoPeekSameSite(on: boolean): void {
     this.calls.push(`setAutoPeekSameSite:${on ? 'on' : 'off'}`);
   }
+  setKioskExternalLinks(on: boolean): void {
+    this.calls.push(`setKioskExternalLinks:${on ? 'on' : 'off'}`);
+  }
   setKioskCtrlAltClick(on: boolean): void {
     this.calls.push(`setKioskCtrlAltClick:${on ? 'on' : 'off'}`);
   }

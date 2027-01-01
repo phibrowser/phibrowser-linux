@@ -395,6 +395,16 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // (Mac Tab.swift:753-762). The page reports the click; this is the rule.
   void SetDoubleClickClosesTabs(bool on) { double_click_closes_tabs_ = on; }
   bool DoubleClickClosesTabs() const { return double_click_closes_tabs_; }
+  // "Open external links in Kiosk" is on (Mac PhiPreferences
+  // openExternalLinksInKiosk).
+  void SetExternalLinksInKiosk(bool on) { external_links_in_kiosk_ = on; }
+  bool ExternalLinksInKiosk() const { return external_links_in_kiosk_; }
+  // Links another program handed to Phi, from inside the framework's
+  // command-line processing: nothing is opened in it. True: they are the
+  // client's and open from a task. False leaves them to the framework: the
+  // setting is off, the framework holds them for a cold start (it asks again
+  // when it lets them go), or no Kiosk can be offered now.
+  bool TakeExternalLinks(std::vector<std::string> urls, bool cold_start);
   // "Group tabs opened from links" is on (Mac PhiPreferences
   // groupTabsOpenedFromLinks): OnUserOpenedLinkTab applies the rule.
   void SetGroupTabsOpenedFromLinks(bool on) { group_tabs_from_links_ = on; }
@@ -1953,8 +1963,8 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // is; kept here when none was made.
   void OpenAskedKiosk(const SpaceAsk& ask);
   // An ask of a rule for Kiosk whose Browser is gone (Mac
-  // PhiChromiumCoordinator.swift:492-508): a Kiosk from the normal Phi window
-  // used last, else the default Space takes the URL.
+  // PhiChromiumCoordinator.swift:492-508): a Kiosk as for a link of no source
+  // (SpaceForNewKiosk), else the default Space takes the URL.
   void OpenKioskWithoutSource(const std::string& url);
   // The chooser's rows for a hit of the Browser `source` (Mac :2165-2230).
   SpaceChooserSpec ChooserFor(int64_t source) const;
@@ -2547,6 +2557,68 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // The Kiosk that is the active window, 0 for none.
   phi_framework::ShellId active_kiosk_ = 0;
   void SetActiveKiosk(phi_framework::ShellId shell);
+  // A page on its way to a Kiosk that no Browser is the source of.
+  // client/linux_shell_external_links.cc.
+  struct KioskPage {
+    std::string url;
+    // The stored Space whose profile the Kiosk gets.
+    std::string space;
+    // Where the page opens as a tab when no Kiosk can be made.
+    std::string tab_space;
+    // A rule named `space`: the Kiosk's main button offers it first.
+    bool prefers_space = false;
+  };
+  // The pages that wait for a Kiosk of one profile, in order. The framework
+  // takes one request without a source at a time for each profile and refuses
+  // a second (shell rule 71): the next goes out when OnKioskRequestFinished
+  // has come for the last one.
+  struct KioskQueue {
+    int64_t request = 0;  // The one under way, 0 for none.
+    uint64_t store = 0;
+    uint64_t last_birth = 0;
+    // The page of `request`; none once its account is gone.
+    std::optional<KioskPage> opening;
+    std::deque<KioskPage> waiting;
+  };
+  using KioskQueues = std::map<std::string, KioskQueue>;  // By profile.
+  KioskQueues kiosk_queues_;
+  // TakeExternalLinks's task.
+  void OpenExternalLinks(const std::vector<std::string>& urls);
+  // The chooser for a link of a rule marked "ask every time", in the normal
+  // Phi window used last; false when no window can show it.
+  bool ShowChooserFor(const std::string& url, const std::string& target);
+  // A tab in an Incognito Space, one made when there is none.
+  void OpenInIncognitoSpace(const std::string& url);
+  // Whether a page may open at all: the login gate is open, there is no quit
+  // and a window stays. A page opened in the last one while it closes would
+  // keep it open.
+  bool MayOpenPages() const;
+  // The Space whose profile a Kiosk of no source and no rule's Space gets:
+  // the ordinary one the normal Phi window used last shows, else the one it
+  // showed before, else the default Space.
+  std::string SpaceForNewKiosk() const;
+  // A Browser of `profile` a Kiosk can open from: no Incognito Space's and no
+  // agent's, the one a Phi window shows first; 0 for none.
+  int64_t BrowserOfProfile(const std::string& profile) const;
+  // `page` in a new Kiosk, behind the ones its profile has waiting; a tab
+  // when none can be made.
+  void OpenKioskPage(KioskPage page);
+  void RunKioskQueue(const std::string& profile);
+  // The Kiosk `browser` when it was made for a request of `profile` after the
+  // Kiosk `last_birth`: it is the caller's from then on. Null otherwise.
+  Kiosk* ClaimKiosk(int64_t browser,
+                    uint64_t last_birth,
+                    std::string_view profile);
+  void PreferSpaceOf(Kiosk& kiosk, const KioskPage& page);
+  KioskQueues::iterator QueueOfRequest(int64_t request_id);
+  // Whether the Kiosk `queue` has asked for may still come.
+  bool QueuedKioskIsWanted(const std::string& profile,
+                           const KioskQueue& queue) const;
+  // OnKioskRequestFinished for a request of a queue; false for any other.
+  bool FinishQueuedKiosk(int64_t request_id, int64_t browser);
+  // Another account's store: the pages were for the windows of the last one.
+  void EmptyKioskQueues();
+  void OpenPageAsTab(const KioskPage& page);
   struct KioskPreparation {
     int64_t source;
     phi_framework::ShellId shell;
@@ -2825,6 +2897,7 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   AboutWindow* about_ = nullptr;
   bool new_tab_opens_omnibox_ = false;
   bool double_click_closes_tabs_ = false;
+  bool external_links_in_kiosk_ = false;
   bool group_tabs_from_links_ = false;
   LinkTabPlacement link_placement_;
   LinkTabGrouping link_grouping_;

@@ -647,6 +647,8 @@ std::string MakeOnboardingState(const OnboardingView& view);
 //                  tabs and bookmarks")
 //   set_auto_peek_same_site: text "on" or "off" ("Also peek links to the
 //                  same site")
+//   set_kiosk_external_links: text "on" or "off" ("Open external links in
+//                  Kiosk")
 //   set_kiosk_ctrl_alt_click: text "on" or "off" ("Open Kiosk when clicking
 //                  links with Ctrl+Alt held")
 //   set_kiosk_archive_after: text "0" (Off), "60", "360" or "720", in
@@ -752,6 +754,7 @@ struct SettingsMessage {
     kPeekView,
     kAutoPeekView,
     kAutoPeekSameSite,
+    kKioskExternalLinks,
     kKioskCtrlAltClick,
     kKioskArchiveAfter,
     kPeekPanelSize,
@@ -1152,6 +1155,9 @@ struct SettingsView {
   // to the same site" (default off, left out while off).
   bool auto_peek_view = true;
   bool auto_peek_same_site = false;
+  // "kiosk_external_links": "Open external links in Kiosk" (default off, left
+  // out while off).
+  bool kiosk_external_links = false;
   // "kiosk_ctrl_alt_click": "Open Kiosk when clicking links with Ctrl+Alt
   // held" (default on, left out while on).
   bool kiosk_ctrl_alt_click = true;

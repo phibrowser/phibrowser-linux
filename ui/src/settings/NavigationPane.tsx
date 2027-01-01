@@ -30,8 +30,9 @@ const KIOSK_ARCHIVE_TITLES: Readonly<Record<KioskArchiveInterval, string>> = {
 
 /**
  * Mac's "Kiosk" section (NavigationsSettingsView.swift:42-101). Of its rows
- * Linux has the one for a link clicked with Ctrl+Alt held (Mac's Command and
- * Option) and, below it, the archive of unused windows (:78-97).
+ * Linux has the one for links from other applications, first (:45-51), the one
+ * for a link clicked with Ctrl+Alt held (Mac's Command and Option) and, below
+ * them, the archive of unused windows (:78-97).
  */
 function KioskSection({
   host,
@@ -48,6 +49,14 @@ function KioskSection({
         {t('settings.navigations.kiosk.sectionTitle')}
       </h2>
       <p className="hint section-hint">{t('settings.navigations.kiosk.sectionDescription')}</p>
+      <ToggleRow
+        title={t('settings.navigations.kiosk.externalLinks.title')}
+        description={t('settings.navigations.kiosk.externalLinks.description')}
+        on={state.kioskExternalLinks}
+        onChange={(on) => {
+          host.setKioskExternalLinks(on);
+        }}
+      />
       <ToggleRow
         title={t('linux.navigations.kiosk.ctrlAlt.title')}
         description={t('linux.navigations.kiosk.ctrlAlt.description')}

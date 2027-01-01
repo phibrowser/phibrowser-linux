@@ -424,6 +424,11 @@ class FakeSettingsActions final : public SettingsActions {
     calls.push_back(on ? "auto_peek_same_site:on" : "auto_peek_same_site:off");
     auto_peek_same_site = on;
   }
+  bool OpenExternalLinksInKiosk() const override { return kiosk_external; }
+  void SetOpenExternalLinksInKiosk(bool on) override {
+    calls.push_back(on ? "kiosk_external:on" : "kiosk_external:off");
+    kiosk_external = on;
+  }
   bool OpenKioskOnCtrlAltClick() const override { return kiosk_click; }
   void SetOpenKioskOnCtrlAltClick(bool on) override {
     calls.push_back(on ? "kiosk_click:on" : "kiosk_click:off");
@@ -582,6 +587,7 @@ class FakeSettingsActions final : public SettingsActions {
   bool peek_view = true;
   bool auto_peek_view = true;  // Mac's defaults.
   bool auto_peek_same_site = false;
+  bool kiosk_external = false;
   bool kiosk_click = true;
   int kiosk_archive = 0;
   std::string peek_size = "large";
@@ -1630,6 +1636,25 @@ TEST_F(SettingsWindowTest, TheKioskClickSwitchReachesTheActionsFromATask) {
   EXPECT_TRUE(actions_.calls.empty());
   host_.RunTasks();
   EXPECT_EQ(actions_.calls, (std::vector<std::string>{"kiosk_click:off"}));
+}
+
+// "Open external links in Kiosk" (default off, Mac PhiPreferences.swift:
+// 194-195): left out of the state while off; the message reaches the actions
+// from a task, any other text is dropped.
+TEST_F(SettingsWindowTest, TheExternalLinksSwitchIsShownAndReachesTheActions) {
+  const auto shell = Up();
+  EXPECT_EQ(Member(LastPost(), "kiosk_external_links"), "(absent)")
+      << LastPost();
+  window_.OnPageMessage(
+      shell, R"({"v":1,"type":"set_kiosk_external_links","text":"yes"})");
+  window_.OnPageMessage(
+      shell, R"({"v":1,"type":"set_kiosk_external_links","text":"on"})");
+  EXPECT_TRUE(actions_.calls.empty());
+  host_.RunTasks();
+  EXPECT_EQ(actions_.calls, (std::vector<std::string>{"kiosk_external:on"}));
+  window_.Refresh();
+  EXPECT_TRUE(JsonEq(R"(true)", Member(LastPost(), "kiosk_external_links")))
+      << LastPost();
 }
 
 // "Archive inactive Kiosk windows after" (default Off, Mac

@@ -593,6 +593,28 @@ TEST_F(AgentSpacesTest, SwitchingSpacesNeverPresentsIt) {
   EXPECT_EQ(std::string::npos, LastSpaces(first_).find("300"));
 }
 
+// With the agent Space shown, a link from another program opens in a Kiosk of
+// the ordinary Space the window showed before it, or in a tab there: never
+// from the agent's Browser.
+TEST_F(AgentSpacesTest, AnExternalLinkOpensNothingFromIt) {
+  Start();
+  Key(first_, 100, kVk1 + 1, kCtrl);
+  Arrives(400);
+  TaskRuns();
+  Page(first_, R"({"v":1,"type":"space_select","space_id":"agentspace-1"})");
+  ASSERT_EQ("agentspace-1", CurrentOf(first_));
+  ASSERT_EQ(300, PresentedIn(first_));
+  controller_.SetExternalLinksInKiosk(true);
+  instances_.kiosk_answer = false;
+  tabs_.calls.clear();
+  ASSERT_TRUE(controller_.TakeExternalLinks({"http://localhost/x"}, false));
+  host_.RunTasks();
+  ASSERT_EQ(1u, instances_.kiosks.size());
+  EXPECT_NE(300, instances_.kiosks[0].first);
+  EXPECT_EQ(1, tabs_.CountCalls("open_bypass 400 http://localhost/x"));
+  EXPECT_EQ(0, tabs_.CountCalls("open_bypass 300 "));
+}
+
 TEST_F(AgentSpacesTest, ClosingAnIncognitoSpaceLeavesIt) {
   Start();
   NewIncognitoSpace(first_, 100);

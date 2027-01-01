@@ -674,6 +674,31 @@ TEST_F(OpenLinkInSpaceTest, ASpaceThatIsGoneLeavesTheLinkToTheSource) {
   without_shell.OnOpenLinkInSpace(42, "s2", "http://localhost/");  // Harmless.
 }
 
+// OnExternalUrls answers for the whole call, and opens nothing inside it.
+TEST_F(OpenLinkInSpaceTest, ExternalUrlsAreTakenWhileTheSwitchIsOn) {
+  const char* const urls[] = {"http://localhost/1", "http://localhost/2"};
+  bool taken = false;
+  delegate_.OnExternalUrls(urls, 2, /*cold_start=*/false, &taken);
+  EXPECT_FALSE(taken);
+  shell_.SetExternalLinksInKiosk(true);
+  delegate_.OnExternalUrls(urls, 2, /*cold_start=*/true, &taken);
+  EXPECT_FALSE(taken);
+  delegate_.OnExternalUrls(urls, 0, /*cold_start=*/false, &taken);
+  EXPECT_FALSE(taken);
+  const char* const broken[] = {"http://localhost/1", nullptr};
+  delegate_.OnExternalUrls(broken, 2, /*cold_start=*/false, &taken);
+  EXPECT_FALSE(taken);
+  delegate_.OnExternalUrls(urls, 2, /*cold_start=*/false, &taken);
+  EXPECT_TRUE(taken);
+  EXPECT_TRUE(instances_.resolved.empty());
+  host_.RunTasks();
+  EXPECT_EQ((std::vector<std::string>{urls[0], urls[1]}), instances_.resolved);
+  ClientDelegate without_shell;
+  taken = false;
+  without_shell.OnExternalUrls(urls, 2, /*cold_start=*/false, &taken);
+  EXPECT_FALSE(taken);
+}
+
 // OnAskSpaceForURL reaches the controller: with the source
 // Browser's Space the one its window shows, the chooser is posted to that
 // window's overlay page.

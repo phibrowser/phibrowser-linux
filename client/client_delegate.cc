@@ -467,6 +467,8 @@ struct ClientDelegate::Account final
       // double click.
       owner->shell_->SetDoubleClickClosesTabs(
           preferences->Setting(kDoubleClickToCloseTabs));
+      // "Open external links in Kiosk".
+      owner->shell_->SetExternalLinksInKiosk(OpenExternalLinksInKiosk());
       // "Group tabs opened from links".
       owner->shell_->SetGroupTabsOpenedFromLinks(
           preferences->Setting(kGroupTabsOpenedFromLinks));
@@ -597,6 +599,13 @@ struct ClientDelegate::Account final
   }
   void SetAutoPeekSameSiteLinks(bool on) override {
     preferences->SetSetting(kAutoPeekSameSiteLinksEnabled, on);
+    SettingsChanged();
+  }
+  bool OpenExternalLinksInKiosk() const override {
+    return preferences->Setting(kOpenExternalLinksInKiosk);
+  }
+  void SetOpenExternalLinksInKiosk(bool on) override {
+    preferences->SetSetting(kOpenExternalLinksInKiosk, on);
     SettingsChanged();
   }
   bool OpenKioskOnCtrlAltClick() const override {
@@ -3707,6 +3716,23 @@ void ClientDelegate::OnFeedbackSystemLogs(int request_id, const char* text) {
   if (shell_) {
     shell_->OnFeedbackSystemLogs(request_id, text ? text : "");
   }
+}
+
+void ClientDelegate::OnExternalUrls(const char* const* urls,
+                                    int count,
+                                    bool cold_start,
+                                    bool* taken) {
+  if (!shell_ || !urls || count <= 0 || !taken) {
+    return;
+  }
+  std::vector<std::string> links;
+  for (const char* url : std::span(urls, static_cast<size_t>(count))) {
+    if (!url || !*url) {
+      return;  // All of them or none: the framework opens what is left.
+    }
+    links.emplace_back(url);
+  }
+  *taken = shell_->TakeExternalLinks(std::move(links), cold_start);
 }
 
 void ClientDelegate::OnAskSpaceForURL(const char* url,

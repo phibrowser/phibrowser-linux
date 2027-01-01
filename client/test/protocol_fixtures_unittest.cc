@@ -2727,6 +2727,7 @@ TEST(SettingsFixturesTest, TheFixturesAreTheOnesThisTestKnows) {
                                    "peek-auto-same-site",
                                    "kiosk-archive-after",
                                    "kiosk-ctrl-alt-click",
+                                   "kiosk-external-links",
                                    "peek-panel-size",
                                    "peek-view",
                                    "pin-scope",
@@ -2840,6 +2841,7 @@ TEST(SettingsFixturesTest, TheStateIsTheFixture) {
   view.peek_panel_size = PeekSize::kMedium;
   view.auto_peek_view = false;
   view.auto_peek_same_site = true;
+  view.kiosk_external_links = true;
   view.kiosk_ctrl_alt_click = false;
   view.kiosk_archive_after = 360;
   view.appearance = 2;
@@ -3691,6 +3693,10 @@ TEST(SettingsFixturesTest, ThePageFixturesAreRead) {
   ASSERT_TRUE(ParseSettingsMessage(
       LoadCompact("settings-to-client", "peek-auto-same-site"), &message));
   EXPECT_EQ(SettingsMessage::Type::kAutoPeekSameSite, message.type);
+  EXPECT_EQ("on", message.text);
+  ASSERT_TRUE(ParseSettingsMessage(
+      LoadCompact("settings-to-client", "kiosk-external-links"), &message));
+  EXPECT_EQ(SettingsMessage::Type::kKioskExternalLinks, message.type);
   EXPECT_EQ("on", message.text);
   ASSERT_TRUE(ParseSettingsMessage(
       LoadCompact("settings-to-client", "kiosk-ctrl-alt-click"), &message));
