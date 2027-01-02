@@ -113,6 +113,7 @@ export function KioskPage({ bridge, addressEnabled = true, extensionsEnabled }: 
       {!fullscreen && page.nav && (
         <KioskToolbar
           nav={page.nav}
+          {...(kiosk && { keys: kiosk.keys })}
           addressDisabled={!addressEnabled}
           {...copyAction(navigator)}
           {...(actions && { actions })}

@@ -17,6 +17,8 @@
 #include "base/json/json_reader.h"
 #include "base/values.h"
 #include "chrome/browser/phinomenon/phi_framework/phi_framework_api.h"
+#include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
+#include "client/shortcut_table.h"
 #include "client/space_host.h"
 #include "client/test/framework_driver.h"
 #include "client/test/incognito_space_fixture.h"
@@ -63,12 +65,13 @@ class ExternalLinksTest : public IncognitoSpaceTest {
   }
 
   // The whole birth of a Kiosk of `profile`; its Browser id.
-  int64_t MakeKiosk(const char* profile) {
+  int64_t MakeKiosk(const char* profile, bool off_the_record = false) {
     const int64_t browser = next_kiosk_++;
     kiosk_shells_[browser] =
         framework_.Create({.window = browser,
                            .kind = phi_framework::WindowKind::kKiosk,
-                           .profile = profile});
+                           .profile = profile,
+                           .off_the_record = off_the_record});
     phi_framework::TabSnapshotView tab;
     tab.id = phi_framework::TabId{static_cast<int32_t>(browser + 300)};
     tab.active = true;
@@ -143,6 +146,41 @@ class ExternalLinksTest : public IncognitoSpaceTest {
       return id ? *id : "(none)";
     }
     return "(no slice)";
+  }
+
+  // The key texts the last kiosk slice posted to the Kiosk `browser`'s page
+  // names: "copy_url", "open_in_space", "choose_space" to their text. Empty
+  // when no slice has been posted.
+  std::map<std::string, std::string> KeysPosted(int64_t browser) {
+    const ShellId shell = kiosk_shells_[browser];
+    std::map<std::string, std::string> keys;
+    for (size_t i = host_.posts.size(); i-- > 0;) {
+      if (host_.posts[i].shell != shell ||
+          !HasStateSlice(host_.posts[i].json, "kiosk")) {
+        continue;
+      }
+      const auto slice = base::JSONReader::ReadDict(
+          SliceOf(host_.posts[i].json, "kiosk"), base::JSON_PARSE_RFC);
+      const base::DictValue* texts = slice ? slice->FindDict("keys") : nullptr;
+      if (texts) {
+        for (const auto [name, text] : *texts) {
+          keys[name] = text.is_string() ? text.GetString() : "(not text)";
+        }
+      }
+      return keys;
+    }
+    return keys;
+  }
+  // How many kiosk slices `browser`'s page has been sent.
+  size_t KioskSlicesSent(int64_t browser) const {
+    size_t count = 0;
+    for (const auto& post : host_.posts) {
+      count += post.shell == kiosk_shells_.at(browser) &&
+                       HasStateSlice(post.json, "kiosk")
+                   ? 1
+                   : 0;
+    }
+    return count;
   }
 
   std::vector<std::string> Opens() const {
@@ -741,6 +779,79 @@ TEST_F(ExternalLinksTest, AnAskForKioskThatFailsOpensATabInTheDefaultSpace) {
   Finish(1, nullptr);
   Arrives(800);
   EXPECT_EQ((Strings{OpenIn(800, kNoRule)}), Opens());
+}
+
+// --- The keys the Kiosk toolbar's tooltips name ----------------------------
+
+// The slice carries the key text of Copy URL, of the primary button's command
+// and of the Space list's, as the menus and the Shortcuts pane write them
+// (Mac draws the key of each command beside the title of its tooltip,
+// CommandShortcutTooltipContent.swift:9-43).
+TEST_F(ExternalLinksTest, TheKioskSliceNamesTheKeysOfItsTooltips) {
+  Start();
+  Hand({kNoRule});
+  ASSERT_EQ(made_.size(), 1u);
+  controller_.OnShellPageReady(kiosk_shells_[made_[0]]);
+  // Copy URL has no key by default (the main window says the same).
+  EXPECT_EQ(KeysPosted(made_[0]), (std::map<std::string, std::string>{
+                                      {"copy_url", ""},
+                                      {"open_in_space", "Ctrl+O"},
+                                      {"choose_space", "Ctrl+Shift+O"}}));
+}
+
+// An Incognito page has no Space buttons, but its Copy URL button stays.
+TEST_F(ExternalLinksTest, TheKioskSliceOfAnIncognitoPageNamesTheKeysToo) {
+  Start();
+  const int64_t browser = MakeKiosk("Default", /*off_the_record=*/true);
+  controller_.OnShellPageReady(kiosk_shells_[browser]);
+  ShortcutOverride custom;
+  custom.kind = ShortcutOverride::Kind::kCustom;
+  custom.key = {'U',
+                phi_framework::kShellKeyCtrl | phi_framework::kShellKeyShift};
+  controller_.SetShortcutOverrides({{kCommandIdCopyUrl, custom}});
+  const auto keys = KeysPosted(browser);
+  EXPECT_EQ(keys.at("copy_url"), "Ctrl+Shift+U");
+  EXPECT_EQ(keys.at("open_in_space"), "Ctrl+O");
+}
+
+// A key changed in Settings reaches a Kiosk that is open already, a custom
+// key in the text the pane shows, a removed key as no text, and "reset to
+// default" brings the default text back.
+TEST_F(ExternalLinksTest, AChangedKeyReachesAnOpenKioskAtOnce) {
+  Start();
+  Hand({kNoRule});
+  ASSERT_EQ(made_.size(), 1u);
+  const int64_t kiosk = made_[0];
+  controller_.OnShellPageReady(kiosk_shells_[kiosk]);
+  const size_t sent = KioskSlicesSent(kiosk);
+
+  ShortcutOverride custom;
+  custom.kind = ShortcutOverride::Kind::kCustom;
+  custom.key = {'K',
+                phi_framework::kShellKeyCtrl | phi_framework::kShellKeyAlt};
+  controller_.SetShortcutOverrides(
+      {{kCommandIdKioskOpenInSpace, custom}, {kCommandIdCopyUrl, custom}});
+  EXPECT_EQ(KioskSlicesSent(kiosk), sent + 1);
+  EXPECT_EQ(KeysPosted(kiosk), (std::map<std::string, std::string>{
+                                   {"copy_url", "Ctrl+Alt+K"},
+                                   {"open_in_space", "Ctrl+Alt+K"},
+                                   {"choose_space", "Ctrl+Shift+O"}}));
+
+  // Disabled: no text, so the page shows the plain title.
+  ShortcutOverride off;
+  controller_.SetShortcutOverrides({{kCommandIdKioskChooseSpace, off}});
+  EXPECT_EQ(KeysPosted(kiosk),
+            (std::map<std::string, std::string>{{"copy_url", ""},
+                                                {"open_in_space", "Ctrl+O"},
+                                                {"choose_space", ""}}));
+
+  // Reset to default.
+  controller_.SetShortcutOverrides({});
+  EXPECT_EQ(KeysPosted(kiosk)["choose_space"], "Ctrl+Shift+O");
+  // The same keys again send nothing more.
+  const size_t again = KioskSlicesSent(kiosk);
+  controller_.SetShortcutOverrides({});
+  EXPECT_EQ(KioskSlicesSent(kiosk), again);
 }
 
 }  // namespace

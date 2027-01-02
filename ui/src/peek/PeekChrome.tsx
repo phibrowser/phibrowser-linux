@@ -60,10 +60,12 @@ interface ButtonProps {
   readonly index: number;
   readonly layout: PeekLayout;
   readonly appearance: Appearance;
+  /** The key text of the button's command, "" for none. */
+  readonly shortcut: string;
   readonly onAction: (action: PeekAction) => void;
 }
 
-function ControlButton({ control, index, layout, appearance, onAction }: ButtonProps) {
+function ControlButton({ control, index, layout, appearance, shortcut, onAction }: ButtonProps) {
   const { action, title, icon } = control;
   const [hovered, setHovered] = useState(false);
   const theme = findTheme(layout.theme);
@@ -91,7 +93,7 @@ function ControlButton({ control, index, layout, appearance, onAction }: ButtonP
       type="button"
       data-peek-control=""
       aria-label={t(title)}
-      title={t(title)}
+      title={shortcut ? t('linux.peek.shortcutTooltip', t(title), shortcut) : t(title)}
       style={style}
       // The chips are plain NSButtons (Mac :1125-1138), which AppKit does not
       // make the first responder on a click: the Peek's page keeps the keyboard.
@@ -146,6 +148,7 @@ export function PeekChrome({ layout, onAction }: Props) {
           index={index}
           layout={layout}
           appearance={appearance}
+          shortcut={control.action === 'peek_open_tab' ? layout.open_tab_key : ''}
           onAction={onAction}
         />
       ))}

@@ -22,14 +22,17 @@ export interface PeekRect {
 export type PeekSize = 'large' | 'medium' | 'small';
 
 /**
- * Where the card and the control strip are (`peek_layout`), and the theme of
- * the opener's Space the strip is drawn in (its id; "" when none is pinned).
+ * Where the card and the control strip are (`peek_layout`), the theme of
+ * the opener's Space the strip is drawn in (its id; "" when none is pinned)
+ * and the key text of the Open as Tab command as the menus write it
+ * ("Ctrl+O"; "" when the command has none).
  */
 export interface PeekLayout {
   readonly card: PeekRect;
   readonly strip: PeekRect;
   readonly size: PeekSize;
   readonly theme: string;
+  readonly open_tab_key: string;
 }
 
 /**
@@ -89,6 +92,8 @@ export function parsePeekLayout(raw: unknown): PeekLayout | null {
   const strip = parseRect(value['strip']);
   const size = value['size'];
   const theme = value['theme'];
+  const openTabKey = value['open_tab_key'];
   if (!card || !strip || !isSize(size) || typeof theme !== 'string') return null;
-  return { card, strip, size, theme };
+  if (typeof openTabKey !== 'string') return null;
+  return { card, strip, size, theme, open_tab_key: openTabKey };
 }

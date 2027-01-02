@@ -641,6 +641,7 @@ const kiosk = {
   busy: false,
   space_menu: true,
   profile_menu: true,
+  keys: { copy_url: '', open_in_space: 'Ctrl+O', choose_space: 'Ctrl+Shift+O' },
   profile: { id: 'Default', name: 'Personal' },
   primary_space: { id: 's-2', name: 'Reading', icon: 'book', offer: 7 },
 };
@@ -687,6 +688,38 @@ it('hands the toolbar actions to this window and waits while one is under way', 
   expect(a.getByText('Personal')).toBeTruthy();
   update(bridge, { kiosk: { ...kiosk, incognito: true } });
   expect(a.queryByRole('button', { name: 'Open in Reading' })).toBeNull();
+});
+
+// The keys come in the kiosk slice, with the first state and again whenever
+// one changes; the open page follows without being reopened.
+it('names the keys of the slice in the tooltips and follows a change', () => {
+  vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn() } });
+  const bridge = new FakeBridge();
+  render(<KioskPage bridge={bridge} />);
+  update(bridge, { nav });
+  update(bridge, { kiosk });
+  const title = (name: string) => screen.getByRole('button', { name }).title;
+  expect(title('Open in Reading')).toBe('Open in Reading (Ctrl+O)');
+  expect(title('Choose Space')).toBe('Choose Space (Ctrl+Shift+O)');
+  expect(title('Copy URL')).toBe('Copy URL');
+  update(bridge, {
+    kiosk: { ...kiosk, keys: { copy_url: 'Ctrl+Shift+C', open_in_space: '', choose_space: 'F4' } },
+  });
+  expect(title('Copy URL')).toBe('Copy URL (Ctrl+Shift+C)');
+  expect(title('Open in Reading')).toBe('Open in Reading');
+  expect(title('Choose Space')).toBe('Choose Space (F4)');
+});
+
+// An Incognito page has no Space buttons but keeps its Copy URL key.
+it('names the Copy URL key of an Incognito page', () => {
+  vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn() } });
+  const bridge = new FakeBridge();
+  render(<KioskPage bridge={bridge} />);
+  update(bridge, { nav });
+  update(bridge, {
+    kiosk: { ...kiosk, incognito: true, keys: { ...kiosk.keys, copy_url: 'Ctrl+K' } },
+  });
+  expect(screen.getByRole('button', { name: 'Copy URL' }).title).toBe('Copy URL (Ctrl+K)');
 });
 
 // Choice: the keyboard goes back to the page before a menu opens, with or

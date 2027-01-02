@@ -987,6 +987,8 @@ TEST(ProtocolFixturesTest, ClientToPageStateKiosk) {
   space.color = "#112233";
   state.kiosk.primary_space = space;
   state.kiosk.offer = 7;
+  state.kiosk.keys.open_in_space = "Ctrl+O";
+  state.kiosk.keys.choose_space = "Ctrl+Shift+O";
   EXPECT_TRUE(JsonEq(LoadCompact("client-to-page", "state-kiosk"),
                      MakeStateMessage(state, StateSlices::kKioskActions)));
   EXPECT_EQ(MakeStateMessage(state, StateSlices::kAll).find("kiosk"),
@@ -3890,8 +3892,9 @@ TEST(PeekFixturesTest, TheLayoutIsTheFixture) {
   PeekLayout layout;
   layout.card = {40, 0, 888, 700};
   layout.strip = {928, 0, 48, 700};
-  EXPECT_TRUE(JsonEq(LoadCompact("client-to-peek", "layout"),
-                     MakePeekLayoutMessage(layout, PeekSize::kLarge, "mist")));
+  EXPECT_TRUE(JsonEq(
+      LoadCompact("client-to-peek", "layout"),
+      MakePeekLayoutMessage(layout, PeekSize::kLarge, "mist", "Ctrl+O")));
 }
 
 TEST(PeekFixturesTest, ThePageFixturesAreRead) {

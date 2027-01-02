@@ -1261,10 +1261,12 @@ bool ParsePeekPageMessage(std::string_view json, PeekPageMessage* message);
 // control strip are, in the backdrop's own coordinates (its top left corner
 // is the content area's), the size setting ("large", "medium",
 // "small") and the id of the theme of the Space shown ("" when none is
-// pinned), which the strip is drawn in.
+// pinned), which the strip is drawn in, and the key text of the Open as Tab
+// command ("" when it has none), which that button's tooltip names.
 std::string MakePeekLayoutMessage(const PeekLayout& layout,
                                   PeekSize size,
-                                  const std::string& theme);
+                                  const std::string& theme,
+                                  const std::string& open_tab_key);
 
 // What the client tells the About page (ui/src/about/host.ts AboutState):
 // the application's name and Phi's version and build. The engine's version
@@ -1358,6 +1360,17 @@ struct ShortcutKeys {
   bool operator==(const ShortcutKeys&) const = default;
 };
 
+// The key texts the Kiosk toolbar's tooltips name, as the menus write them
+// ("Ctrl+O"; "" for a command that has no key): Copy URL's, the primary
+// button's and the Space list's.
+struct KioskKeyTexts {
+  std::string copy_url;
+  std::string open_in_space;
+  std::string choose_space;
+
+  bool operator==(const KioskKeyTexts&) const = default;
+};
+
 // What a Kiosk window's toolbar offers for its page: "kiosk".
 struct KioskActionsState {
   bool incognito = false;
@@ -1373,6 +1386,7 @@ struct KioskActionsState {
   // the number a click on it brings back.
   std::optional<SpaceInfo> primary_space;
   int32_t offer = 0;
+  KioskKeyTexts keys;
 
   bool operator==(const KioskActionsState&) const = default;
 };

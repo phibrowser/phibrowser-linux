@@ -1987,12 +1987,14 @@ base::DictValue PeekRectValue(const PeekRect& rect) {
 
 std::string MakePeekLayoutMessage(const PeekLayout& layout,
                                   PeekSize size,
-                                  const std::string& theme) {
+                                  const std::string& theme,
+                                  const std::string& open_tab_key) {
   return WriteJson(PageMessage("peek_layout")
                        .Set("card", PeekRectValue(layout.card))
                        .Set("strip", PeekRectValue(layout.strip))
                        .Set("size", PeekSizeName(size))
-                       .Set("theme", theme));
+                       .Set("theme", theme)
+                       .Set("open_tab_key", open_tab_key));
 }
 
 std::string MakeAboutState(const AboutView& view) {
@@ -2748,6 +2750,10 @@ base::DictValue KioskSlice(const KioskActionsState& state) {
   slice.Set("busy", state.busy);
   slice.Set("space_menu", state.space_menu);
   slice.Set("profile_menu", state.profile_menu);
+  slice.Set("keys", base::DictValue()
+                        .Set("copy_url", state.keys.copy_url)
+                        .Set("open_in_space", state.keys.open_in_space)
+                        .Set("choose_space", state.keys.choose_space));
   if (state.profile) {
     slice.Set("profile", base::DictValue()
                              .Set("id", state.profile->id)

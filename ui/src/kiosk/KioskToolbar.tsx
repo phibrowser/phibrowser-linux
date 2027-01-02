@@ -3,7 +3,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
-import type { KioskTarget, NavState, ProfileItem } from '../bridge';
+import type { KioskKeys, KioskTarget, NavState, ProfileItem } from '../bridge';
 import { boxOf } from '../app/box-of';
 import { PhiIcon } from '../app/PhiIcon';
 import { usableAnchor } from '../shared/use-extensions-button';
@@ -40,6 +40,8 @@ interface KioskActions {
 
 interface KioskToolbarProps extends Partial<ExtensionButtonActions> {
   readonly actions?: KioskActions;
+  /** The keys the tooltips name; none until the client has told them. */
+  readonly keys?: KioskKeys;
   readonly nav: Pick<NavState, 'can_go_back' | 'url' | 'copy_url'>;
   readonly onBack?: () => void;
   readonly onAddress?: (prefill: string) => void;
@@ -47,8 +49,22 @@ interface KioskToolbarProps extends Partial<ExtensionButtonActions> {
   readonly onCopy?: CopyURL;
 }
 
-// Mac: KioskBrowserToolbar.swift:711-735,752-756.
-function CopyButton({ url, onCopy }: { readonly url: string; readonly onCopy: CopyURL }) {
+// A tooltip names the key of the button's command when it has one (Mac
+// CommandShortcutTooltipContent.swift:9-43 draws the keycaps beside the title).
+function withKey(title: string, key: string | undefined) {
+  return key ? t('linux.kiosk.toolbar.shortcutTooltip', title, key) : title;
+}
+
+// Mac: KioskBrowserToolbar.swift:666-679,711-735,752-756.
+function CopyButton({
+  url,
+  shortcut,
+  onCopy,
+}: {
+  readonly url: string;
+  readonly shortcut: string | undefined;
+  readonly onCopy: CopyURL;
+}) {
   const latest = useRef(0);
   const [confirmed, setConfirmed] = useState(0);
   const label = t('settings.shortcuts.command.copyURL');
@@ -74,7 +90,7 @@ function CopyButton({ url, onCopy }: { readonly url: string; readonly onCopy: Co
   return (
     <button
       type="button"
-      title={label}
+      title={withKey(label, shortcut)}
       aria-label={label}
       onClick={() => {
         void requestCopy();
@@ -105,6 +121,7 @@ function menuButton(label: string, show: ShowMenu, beforePress?: (event: MouseEv
 export function KioskToolbar({
   nav,
   actions,
+  keys,
   onBack,
   onAddress,
   addressDisabled,
@@ -201,6 +218,7 @@ export function KioskToolbar({
           <CopyButton
             key={JSON.stringify([nav.url, nav.copy_url])}
             url={nav.copy_url}
+            shortcut={keys?.copy_url}
             onCopy={onCopy}
           />
         )}
@@ -216,7 +234,7 @@ export function KioskToolbar({
               className="kiosk-primary"
               disabled={busy}
               aria-label={openTitle}
-              title={openTitle}
+              title={withKey(openTitle, keys?.open_in_space)}
               onClick={() => {
                 onOpenInSpace(primarySpace.offer);
               }}
@@ -229,7 +247,7 @@ export function KioskToolbar({
               type="button"
               className="kiosk-space-list"
               disabled={busy}
-              title={chooseSpace}
+              title={withKey(chooseSpace, keys?.choose_space)}
               {...menuButton(chooseSpace, onSpaceMenu, extensionActions.beforePress)}
             >
               <ChevronDownIcon />

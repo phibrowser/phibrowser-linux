@@ -8,6 +8,11 @@
       "busy": true,
       "space_menu": true,
       "profile_menu": true,
+      "keys": {
+        "copy_url": "",
+        "open_in_space": "Ctrl+O",
+        "choose_space": "Ctrl+Shift+O"
+      },
       "profile": { "id": "Profile 1", "name": "Work" },
       "primary_space": {
         "id": "s-2",

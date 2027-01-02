@@ -219,6 +219,7 @@ class FakePeekPort : public PeekPort {
   std::string ThemeOf(phi_framework::ShellId /*shell*/) override {
     return theme;
   }
+  std::string OpenAsTabKey() override { return open_tab_key; }
   void ShownChanged(phi_framework::ShellId shell) override {
     // Kept apart from `log`: the tests of the calls read that whole.
     notices.push_back(shell);
@@ -264,6 +265,7 @@ class FakePeekPort : public PeekPort {
   // Runs once inside the next MoveIntoOpenerAsSplit.
   std::function<void()> on_split;
   std::string theme = "mist";
+  std::string open_tab_key;
 };
 
 constexpr phi_framework::ShellId kShell = 1;
@@ -276,7 +278,8 @@ constexpr int64_t kPeekB = 901;
 constexpr char kPosted[] =
     "post:1:7:{\"v\":1,\"type\":\"peek_layout\",\"card\":{\"x\":40,\"y\":0,"
     "\"width\":888,\"height\":700},\"strip\":{\"x\":928,\"y\":0,\"width\":48,"
-    "\"height\":700},\"size\":\"large\",\"theme\":\"mist\"}";
+    "\"height\":700},\"size\":\"large\",\"theme\":\"mist\",\"open_tab_key\":"
+    "\"\"}";
 
 class PeekTest : public testing::Test {
  protected:
@@ -363,7 +366,7 @@ TEST_F(PeekTest, ANewContentRectanglePlacesTheCardAgain) {
                 "post:1:7:{\"v\":1,\"type\":\"peek_layout\",\"card\":{\"x\":80,"
                 "\"y\":0,\"width\":1840,\"height\":700},\"strip\":{\"x\":1920,"
                 "\"y\":0,\"width\":48,\"height\":700},\"size\":\"large\","
-                "\"theme\":\"mist\"}"}));
+                "\"theme\":\"mist\",\"open_tab_key\":\"\"}"}));
 }
 
 // The layout message of {200, 40, 1000, 700} with the corner island: the
@@ -371,7 +374,8 @@ TEST_F(PeekTest, ANewContentRectanglePlacesTheCardAgain) {
 constexpr char kPostedBelowIsland[] =
     "post:1:7:{\"v\":1,\"type\":\"peek_layout\",\"card\":{\"x\":40,\"y\":0,"
     "\"width\":888,\"height\":700},\"strip\":{\"x\":928,\"y\":36,\"width\":48,"
-    "\"height\":664},\"size\":\"large\",\"theme\":\"mist\"}";
+    "\"height\":664},\"size\":\"large\",\"theme\":\"mist\",\"open_tab_key\":"
+    "\"\"}";
 
 // A shown Peek follows the window's corner island as it follows the content
 // area: the card stays where it was (no keyboard), the page is told the
@@ -439,7 +443,7 @@ TEST_F(PeekTest, TheSizeSettingNarrowsTheCardAndIsTold) {
           "post:1:7:{\"v\":1,\"type\":\"peek_layout\",\"card\":{\"x\":160,"
           "\"y\":0,\"width\":680,\"height\":600},\"strip\":{\"x\":840,"
           "\"y\":0,\"width\":48,\"height\":600},\"size\":\"small\",\"theme\":"
-          "\"mist\"}"}));
+          "\"mist\",\"open_tab_key\":\"\"}"}));
 }
 
 // A card the framework did not show leaves no backdrop catching presses.
@@ -926,6 +930,48 @@ TEST_F(PeekTest, TheLayoutCarriesTheOpenersTheme) {
       << again[0];
 }
 
+// The Open as Tab button's tooltip names the key of its command (Mac
+// PeekPanelController.swift:1071-1088 hangs the command's tooltip on it): the
+// layout message carries the key text, and a key that changes while the Peek
+// stays open is told to the page again.
+TEST_F(PeekTest, TheLayoutCarriesTheKeyOfOpenAsTab) {
+  port_.open_tab_key = "Ctrl+O";
+  Screen();
+  const std::vector<std::string> log = Open(kPeekA);
+  ASSERT_FALSE(log.empty());
+  EXPECT_EQ(Member(log.back().substr(log.back().find('{')), "open_tab_key"),
+            R"("Ctrl+O")")
+      << log.back();
+}
+
+TEST_F(PeekTest, AChangedKeyIsToldToTheShownPeeksPageOnce) {
+  Screen();
+  Open(kPeekA);
+  port_.open_tab_key = "Ctrl+Alt+K";
+  peek_.OnKeysChanged();
+  const std::vector<std::string> told = port_.Take();
+  ASSERT_EQ(told.size(), 1u);
+  EXPECT_EQ(Member(told[0].substr(told[0].find('{')), "open_tab_key"),
+            R"("Ctrl+Alt+K")")
+      << told[0];
+  // The same key again, or a key that is gone and back, tells nothing twice.
+  peek_.OnKeysChanged();
+  EXPECT_TRUE(port_.Take().empty());
+  port_.open_tab_key = "";
+  peek_.OnKeysChanged();
+  const std::vector<std::string> gone = port_.Take();
+  ASSERT_EQ(gone.size(), 1u);
+  EXPECT_EQ(Member(gone[0].substr(gone[0].find('{')), "open_tab_key"), R"("")")
+      << gone[0];
+}
+
+TEST_F(PeekTest, AChangedKeyTellsNoPageWhenNoPeekIsShown) {
+  Screen();
+  port_.open_tab_key = "Ctrl+Alt+K";
+  peek_.OnKeysChanged();
+  EXPECT_TRUE(port_.Take().empty());
+}
+
 // The opener tab closed or moved out of its Browser (Mac
 // installPeekOpenerWatchIfNeeded): the Peek closes; a snapshot that still
 // holds it changes nothing.
@@ -992,7 +1038,7 @@ TEST_F(PeekTest, TwoWindowsEachShowTheirOwnPeek) {
                 "post:2:8:{\"v\":1,\"type\":\"peek_layout\",\"card\":{\"x\":80,"
                 "\"y\":0,\"width\":1840,\"height\":800},\"strip\":{\"x\":1920,"
                 "\"y\":0,\"width\":48,\"height\":800},\"size\":\"large\","
-                "\"theme\":\"mist\"}"}));
+                "\"theme\":\"mist\",\"open_tab_key\":\"\"}"}));
   EXPECT_TRUE(peek_.CloseForBackForward(2));
   EXPECT_EQ(port_.Take(),
             (std::vector<std::string>{"hide:2:901", "hidepage:2:8", "close:901",
@@ -1050,12 +1096,12 @@ TEST_F(PeekTest, ASizeChangePlacesEveryShownCardAgain) {
           "post:1:7:{\"v\":1,\"type\":\"peek_layout\",\"card\":{\"x\":100,"
           "\"y\":0,\"width\":800,\"height\":700},\"strip\":{\"x\":900,"
           "\"y\":0,\"width\":48,\"height\":700},\"size\":\"medium\","
-          "\"theme\":\"mist\"}",
+          "\"theme\":\"mist\",\"open_tab_key\":\"\"}",
           "showat:2:901:200,0,1600,800:12:nofocus",
           "post:2:8:{\"v\":1,\"type\":\"peek_layout\",\"card\":{\"x\":200,"
           "\"y\":0,\"width\":1600,\"height\":800},\"strip\":{\"x\":1800,"
           "\"y\":0,\"width\":48,\"height\":800},\"size\":\"medium\","
-          "\"theme\":\"mist\"}"}));
+          "\"theme\":\"mist\",\"open_tab_key\":\"\"}"}));
   peek_.SetSize(PeekSize::kMedium);
   EXPECT_TRUE(port_.Take().empty()) << "no change";
 }

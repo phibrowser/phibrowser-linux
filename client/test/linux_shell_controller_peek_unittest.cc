@@ -157,7 +157,8 @@ constexpr char kLayout[] =
     "post-page:1:7:{\"v\":1,\"type\":\"peek_layout\",\"card\":{\"x\":40,\"y\":"
     "0,"
     "\"width\":888,\"height\":700},\"strip\":{\"x\":928,\"y\":0,\"width\":48,"
-    "\"height\":700},\"size\":\"large\",\"theme\":\"mint\"}";
+    "\"height\":700},\"size\":\"large\",\"theme\":\"mint\",\"open_tab_key\":"
+    "\"Ctrl+O\"}";
 
 // The host sees, from a later task, the backdrop page made and
 // shown over the whole content area for the opener tab, then the card with
@@ -170,6 +171,48 @@ TEST_F(PeekControllerTest, AnnouncedPeekIsShownOnTheBackdrop) {
                                                "show-page:1:7:100:1:1:nofocus",
                                                kShown, kLayout}));
   EXPECT_TRUE(controller_.peek().IsPeek(kPeek));
+}
+
+// The Open as Tab button's tooltip names the user's key of its command (the
+// Kiosk's Open in Space, Mac PeekPanelController.swift:1071-1088): a key
+// changed in Settings while the card is shown is told to its page at once,
+// a removed key as no text, and Reset brings the default back.
+TEST_F(PeekControllerTest, AChangedKeyOfOpenAsTabIsToldToTheShownCardsPage) {
+  Start();
+  Announce(kPeek);
+  TakePanels();
+  // The open_tab_key the one layout message told, or what went wrong.
+  const auto told_key = [&]() -> std::string {
+    const std::vector<std::string> log = TakePanels();
+    if (log.size() != 1) {
+      return "(" + std::to_string(log.size()) + " posts)";
+    }
+    const std::string name = "\"open_tab_key\":\"";
+    const size_t at = log[0].find(name);
+    if (at == std::string::npos) {
+      return "(no key)";
+    }
+    const size_t from = at + name.size();
+    return log[0].substr(from, log[0].find('"', from) - from);
+  };
+
+  ShortcutOverride custom;
+  custom.kind = ShortcutOverride::Kind::kCustom;
+  custom.key = {'K',
+                phi_framework::kShellKeyCtrl | phi_framework::kShellKeyAlt};
+  controller_.SetShortcutOverrides({{kCommandIdKioskOpenInSpace, custom}});
+  Run();
+  EXPECT_EQ(told_key(), "Ctrl+Alt+K");
+  controller_.SetShortcutOverrides({{kCommandIdKioskOpenInSpace, {}}});
+  Run();
+  EXPECT_EQ(told_key(), "");
+  controller_.SetShortcutOverrides({});
+  Run();
+  EXPECT_EQ(told_key(), "Ctrl+O");
+  // A key of another command tells the page nothing.
+  controller_.SetShortcutOverrides({{kCommandIdReload, custom}});
+  Run();
+  EXPECT_TRUE(TakePanels().empty());
 }
 
 // A tab switch away and back, and a new content area.

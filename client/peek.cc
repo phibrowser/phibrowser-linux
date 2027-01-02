@@ -130,6 +130,20 @@ void Peek::SetSize(PeekSize size) {
   }
 }
 
+void Peek::OnKeysChanged() {
+  // Listed first: a post may re-enter and change `screens_`.
+  std::vector<phi_framework::ShellId> shown;
+  for (const auto& [shell, screen] : screens_) {
+    if (Shown(shell) != 0) {
+      shown.push_back(shell);
+    }
+  }
+  for (phi_framework::ShellId shell : shown) {
+    // Tell sends nothing when the page knows this message already.
+    Tell(shell);
+  }
+}
+
 void Peek::SetEnabled(bool enabled) {
   const TellShownOnExit tell(this);
   enabled_ = enabled;
@@ -665,8 +679,10 @@ void Peek::Tell(phi_framework::ShellId shell) {
   }
   // The strip is drawn in the theme of the Space shown (Mac updateColors,
   // PeekPanelController.swift:258-275, read whenever the panel is revealed).
-  std::string message =
-      MakePeekLayoutMessage(local, size_, port_.ThemeOf(shell));
+  // The Open as Tab button's tooltip names the key the user has for it now
+  // (Mac PeekPanelController.swift:1071-1088).
+  std::string message = MakePeekLayoutMessage(
+      local, size_, port_.ThemeOf(shell), port_.OpenAsTabKey());
   if (screen->told == message) {
     return;
   }

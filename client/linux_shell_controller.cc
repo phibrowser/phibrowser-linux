@@ -977,6 +977,10 @@ class LinuxShellController::PeekLink final : public PeekPort {
                : nullptr;
     return space ? space->theme : std::string();
   }
+  std::string OpenAsTabKey() override {
+    // The command of Mac's expand button is the Kiosk's Open in Space.
+    return KeyText(controller_->shortcuts_, kCommandIdKioskOpenInSpace);
+  }
   void Post(std::function<void()> task) override {
     controller_->PostClosure(0, std::move(task));
   }
@@ -4759,6 +4763,9 @@ void LinuxShellController::SetShortcutOverrides(
     const ShortcutOverrides& overrides) {
   shortcuts_.SetOverrides(overrides);
   TellShortcutKeys();
+  // The Kiosks' and the Peeks' tooltips follow at once.
+  RefreshKioskActions();
+  peek_->OnKeysChanged();
   // The Shortcuts pane shows the new keys (Mac rebuilds on
   // shortcutsDidChange, ShortcutsViewModel.swift:221-228).
   if (settings_) {
@@ -4911,6 +4918,11 @@ bool LinuxShellController::KioskIsBusy(const Kiosk& kiosk) const {
 
 KioskActionsState LinuxShellController::ActionsOf(const Kiosk& kiosk) const {
   KioskActionsState state;
+  // The tooltips name the user's keys, also on an Incognito page (Mac
+  // CommandShortcutTooltipContent.swift:9-43).
+  state.keys = {KeyText(shortcuts_, kCommandIdCopyUrl),
+                KeyText(shortcuts_, kCommandIdKioskOpenInSpace),
+                KeyText(shortcuts_, kCommandIdKioskChooseSpace)};
   state.incognito = kiosk.off_the_record;
   state.fullscreen = kiosk.fullscreen;
   state.busy = KioskIsBusy(kiosk);

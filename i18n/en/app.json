@@ -12,6 +12,7 @@
   "kiosk.toolbar.openInSpace": "Open in",
   "kiosk.toolbar.profileMenu.accessibilityLabel": "Switch Profile",
   "kiosk.toolbar.spaceList.accessibilityLabel": "Choose Space",
+  "linux.kiosk.toolbar.shortcutTooltip": "{0} ({1})",
   "profile.button.accessibilityLabel": "Profile menu",
   "sidebar.feedbackButton.tooltip": "Feedback",
   "linux.app.spaces.regionName": "Spaces",

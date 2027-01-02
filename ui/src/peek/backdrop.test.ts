@@ -15,6 +15,7 @@ const LAYOUT: PeekLayout = {
   strip: { x: 928, y: 0, width: 48, height: 700 },
   size: 'large',
   theme: 'mist',
+  open_tab_key: '',
 };
 
 let uninstall: (() => void) | undefined;
@@ -212,6 +213,25 @@ describe("the Peek's control strip", () => {
     expect(button('Close').title).toBe('Close');
     expect(button('Open as Tab').title).toBe('Open as Tab');
     expect(button('Open as Split View').title).toBe('Open as Split View');
+  });
+
+  // Mac :1071-1088: Open as Tab names the key of its command; the other two
+  // buttons have plain tooltips (:1062-1070, :1089-1097). The name stays plain.
+  it("names Open as Tab's key in its tooltip and nowhere else", () => {
+    const bridge = install();
+    deliver(bridge, { ...LAYOUT, open_tab_key: 'Ctrl+O' });
+    expect(button('Open as Tab').title).toBe('Open as Tab (Ctrl+O)');
+    expect(button('Close').title).toBe('Close');
+    expect(button('Open as Split View').title).toBe('Open as Split View');
+  });
+
+  it('follows a key that changed while the Peek stays open, and drops it with the key', () => {
+    const bridge = install();
+    deliver(bridge, { ...LAYOUT, open_tab_key: 'Ctrl+O' });
+    deliver(bridge, { ...LAYOUT, open_tab_key: 'Ctrl+Alt+K' });
+    expect(button('Open as Tab').title).toBe('Open as Tab (Ctrl+Alt+K)');
+    deliver(bridge, LAYOUT);
+    expect(button('Open as Tab').title).toBe('Open as Tab');
   });
 
   it('moves with a new layout', () => {

@@ -294,6 +294,66 @@ it('opens the supplied primary Space and anchors a separate native chooser at cl
   expect(screen.queryByRole('menu')).toBeNull();
 });
 
+// Mac: KioskBrowserToolbar.swift:666-679,867-877,912-917,940-945 hang
+// CommandShortcutTooltipContent (CommandShortcutTooltipContent.swift:9-43) on
+// Copy URL, the primary button and the Space list: the title and, when the
+// command has a key, the key. Linux writes "Title (key)" in the tooltip; the
+// accessible names stay the plain titles.
+const keys = { copy_url: 'Ctrl+Shift+C', open_in_space: 'Ctrl+O', choose_space: 'Ctrl+Shift+O' };
+
+it('names the key of each command in the tooltips and leaves the names plain', () => {
+  render(<KioskToolbar nav={page} onCopy={vi.fn()} keys={keys} actions={toolbarActions()} />);
+  const copy = screen.getByRole('button', { name: 'Copy URL' });
+  expect(copy.title).toBe('Copy URL (Ctrl+Shift+C)');
+  const primary = screen.getByRole('button', { name: 'Open in Work' });
+  expect(primary.title).toBe('Open in Work (Ctrl+O)');
+  const choose = screen.getByRole('button', { name: 'Choose Space' });
+  expect(choose.title).toBe('Choose Space (Ctrl+Shift+O)');
+  // Only the three buttons of those commands carry a key.
+  expect(screen.getByRole('button', { name: 'Switch Profile' }).title).toBe('');
+});
+
+it('shows the plain title of a command that has no key, with no empty brackets', () => {
+  render(
+    <KioskToolbar
+      nav={page}
+      onCopy={vi.fn()}
+      keys={{ copy_url: '', open_in_space: '', choose_space: '' }}
+      actions={toolbarActions()}
+    />,
+  );
+  expect(screen.getByRole('button', { name: 'Copy URL' }).title).toBe('Copy URL');
+  expect(screen.getByRole('button', { name: 'Open in Work' }).title).toBe('Open in Work');
+  expect(screen.getByRole('button', { name: 'Choose Space' }).title).toBe('Choose Space');
+});
+
+it('shows the plain titles before the client has told the keys', () => {
+  render(<KioskToolbar nav={page} onCopy={vi.fn()} actions={toolbarActions()} />);
+  expect(screen.getByRole('button', { name: 'Copy URL' }).title).toBe('Copy URL');
+  expect(screen.getByRole('button', { name: 'Open in Work' }).title).toBe('Open in Work');
+  expect(screen.getByRole('button', { name: 'Choose Space' }).title).toBe('Choose Space');
+});
+
+it('follows a key that changes while the toolbar stays', () => {
+  const actions = toolbarActions();
+  const { rerender } = render(
+    <KioskToolbar nav={page} onCopy={vi.fn()} keys={keys} actions={actions} />,
+  );
+  rerender(
+    <KioskToolbar
+      nav={page}
+      onCopy={vi.fn()}
+      keys={{ ...keys, copy_url: '', open_in_space: 'Alt+F1' }}
+      actions={actions}
+    />,
+  );
+  expect(screen.getByRole('button', { name: 'Copy URL' }).title).toBe('Copy URL');
+  expect(screen.getByRole('button', { name: 'Open in Work' }).title).toBe('Open in Work (Alt+F1)');
+  expect(screen.getByRole('button', { name: 'Choose Space' }).title).toBe(
+    'Choose Space (Ctrl+Shift+O)',
+  );
+});
+
 // Mac: KioskBrowserToolbar.swift:517-564,598-625.
 it('shows the current profile and hands its own anchor and press to the host', () => {
   const actions = toolbarActions();

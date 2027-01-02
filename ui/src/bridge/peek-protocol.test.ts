@@ -6,7 +6,7 @@ import { encodePeekMessage, parsePeekLayout } from './peek-protocol';
 
 const LAYOUT =
   '{"v":1,"type":"peek_layout","card":{"x":40,"y":0,"width":888,"height":700},' +
-  '"strip":{"x":928,"y":0,"width":48,"height":700},"size":"large","theme":"mist"}';
+  '"strip":{"x":928,"y":0,"width":48,"height":700},"size":"large","theme":"mist","open_tab_key":"Ctrl+O"}';
 
 describe('parsePeekLayout', () => {
   it('reads the card, the strip, the size and the theme', () => {
@@ -15,7 +15,12 @@ describe('parsePeekLayout', () => {
       strip: { x: 928, y: 0, width: 48, height: 700 },
       size: 'large',
       theme: 'mist',
+      open_tab_key: 'Ctrl+O',
     });
+  });
+
+  it('reads an empty key (the command has none)', () => {
+    expect(parsePeekLayout(LAYOUT.replace('"Ctrl+O"', '""'))?.open_tab_key).toBe('');
   });
 
   it('reads an empty theme (none pinned)', () => {
@@ -37,6 +42,8 @@ describe('parsePeekLayout', () => {
     ['an unknown size', LAYOUT.replace('large', 'huge')],
     ['no theme', LAYOUT.replace(',"theme":"mist"', '')],
     ['a theme that is not a string', LAYOUT.replace('"mist"', '7')],
+    ['no key', LAYOUT.replace(',"open_tab_key":"Ctrl+O"', '')],
+    ['a key that is not a string', LAYOUT.replace('"Ctrl+O"', 'null')],
   ])('drops %s', (_why, raw) => {
     expect(parsePeekLayout(raw)).toBeNull();
   });
@@ -89,6 +96,7 @@ describe('the shared Peek fixtures', () => {
       strip: { x: 928, y: 0, width: 48, height: 700 },
       size: 'large',
       theme: 'mist',
+      open_tab_key: 'Ctrl+O',
     });
   });
 

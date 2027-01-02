@@ -67,6 +67,16 @@ export interface ContentFullscreenState {
 export type KioskTarget = Pick<SpaceItem, 'id' | 'name' | 'icon'> & { readonly offer: number };
 
 /**
+ * The key texts the Kiosk toolbar's tooltips name, as the menus write them ("Ctrl+O"); '' for a
+ * command that has no key.
+ */
+export interface KioskKeys {
+  readonly copy_url: string;
+  readonly open_in_space: string;
+  readonly choose_space: string;
+}
+
+/**
  * What a Kiosk window's toolbar offers for its page (README "Slice `kiosk`"). Only a Kiosk
  * window's page gets it.
  */
@@ -78,6 +88,7 @@ export interface KioskState {
   /** Whether the client has a list to show under each menu button. */
   readonly space_menu: boolean;
   readonly profile_menu: boolean;
+  readonly keys: KioskKeys;
   readonly profile?: ProfileItem;
   /** The Space the main button opens, resolved by the client. */
   readonly primary_space?: KioskTarget;
@@ -1670,7 +1681,24 @@ function parseKiosk(value: unknown): KioskState | null {
   ) {
     return null;
   }
-  let state: KioskState = { incognito, fullscreen, busy, space_menu, profile_menu };
+  const keys = value['keys'];
+  if (!isRecord(keys)) return null;
+  const { copy_url: copyUrl, open_in_space: openInSpace, choose_space: chooseSpace } = keys;
+  if (
+    typeof copyUrl !== 'string' ||
+    typeof openInSpace !== 'string' ||
+    typeof chooseSpace !== 'string'
+  ) {
+    return null;
+  }
+  let state: KioskState = {
+    incognito,
+    fullscreen,
+    busy,
+    space_menu,
+    profile_menu,
+    keys: { copy_url: copyUrl, open_in_space: openInSpace, choose_space: chooseSpace },
+  };
   if (profile !== undefined) {
     const item = parseProfiles([profile])?.[0];
     if (!item) return null;

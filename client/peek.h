@@ -125,6 +125,9 @@ class PeekPort {
                                           int32_t opener_tab) = 0;
   // The id of the theme of the Space `shell` shows ("" when none is pinned).
   virtual std::string ThemeOf(phi_framework::ShellId shell) = 0;
+  // The key text of the Open as Tab command as the menus write it, "" when
+  // it has none.
+  virtual std::string OpenAsTabKey() = 0;
   // Runs `task` from a later task, outside every callback (shell header
   // rule 7): what the shared ABI forbids inside a callback.
   virtual void Post(std::function<void()> task) = 0;
@@ -157,6 +160,9 @@ class Peek {
   // swift:4760-4773), and so is one that arrives later (Mac openLinkAsPeek,
   // :4225-4235). Not to be called inside a framework callback.
   void SetEnabled(bool enabled);
+  // The user's key of Open as Tab may have changed: every shown Peek's
+  // page is told the key it has now, when that differs from what it knows.
+  void OnKeysChanged();
   bool enabled() const { return enabled_; }
   PeekSize size() const { return size_; }
 

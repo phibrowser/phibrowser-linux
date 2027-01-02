@@ -12,6 +12,7 @@
   "kiosk.toolbar.openInSpace": "Mac KioskBrowserToolbar.swift:859-870. Prefix before the name of the primary Space.",
   "kiosk.toolbar.profileMenu.accessibilityLabel": "Mac KioskBrowserToolbar.swift:557-563. The current profile name is read separately.",
   "kiosk.toolbar.spaceList.accessibilityLabel": "Mac KioskBrowserToolbar.swift:872-878. Opens the Space menu without moving the page.",
+  "linux.kiosk.toolbar.shortcutTooltip": "The Kiosk toolbar's tooltip of a button whose command has a key: {0} is the button's title, {1} the key as the menus write it (\"Ctrl+O\"); a button whose command has no key shows the title alone. Mac draws the keycaps beside the title (CommandShortcutTooltipContent.swift:9-43, KioskBrowserToolbar.swift:666-679,867-877,912-917,940-945).",
   "profile.button.accessibilityLabel": "Mac ProfileButton.swift:56: the hover text and the accessible name.",
   "sidebar.feedbackButton.tooltip": "Mac SidebarBottomBar.swift:412-413: the hover text and the accessible name.",
   "linux.app.spaces.regionName": "Accessible name of the Space strip's row. Translation source key: sidebar.spacesPicker.accessibilityLabel (Mac's Spaces chip, SpaceChipView.swift:61).",

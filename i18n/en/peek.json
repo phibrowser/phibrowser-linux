@@ -2,5 +2,6 @@
   "linux.peek.documentTitle": "Peek",
   "peek.panel.closeButtonTooltip": "Close",
   "peek.panel.expandButtonTooltip": "Open as Tab",
-  "peek.panel.splitButtonTooltip": "Open as Split View"
+  "peek.panel.splitButtonTooltip": "Open as Split View",
+  "linux.peek.shortcutTooltip": "{0} ({1})"
 }

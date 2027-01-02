@@ -7,7 +7,12 @@
       "fullscreen": true,
       "busy": false,
       "space_menu": false,
-      "profile_menu": false
+      "profile_menu": false,
+      "keys": {
+        "copy_url": "",
+        "open_in_space": "",
+        "choose_space": ""
+      }
     }
   }
 }
