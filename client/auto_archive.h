@@ -56,6 +56,12 @@ struct AutoArchiveWindow {
   // still the old one's: `browser_profile_id` is the Browser's own.
   std::string profile_id;
   std::string browser_profile_id;
+  // False while the Space has moved to another profile and this Browser has
+  // not been replaced yet: its tabs are still the old profile's and belong to
+  // neither setting. An unknown Browser profile counts as the Space's.
+  bool OnItsSpacesProfile() const {
+    return browser_profile_id.empty() || browser_profile_id == profile_id;
+  }
   std::string space_id;
   // The stored Space's name ("" for no stored Space).
   std::string space_name;

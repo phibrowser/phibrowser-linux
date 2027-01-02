@@ -234,6 +234,53 @@ TEST_F(AutoArchiveTest, AProfileThatIsOffIsNotJudged) {
   EXPECT_EQ(sink_.Tabs(), (Units{{1}}));
 }
 
+// While a Space moves to another profile the table names the new profile
+// but its Browser is still the old one's: nothing of it is judged, judged
+// again, or kept as a use under the new profile, until the new Browser is
+// there. Mac has no such state (its Space keeps the window while it
+// changes profile).
+TEST_F(AutoArchiveTest, ABrowserOfTheOldProfileIsNotJudged) {
+  AddTab(1, "https://a.test/");
+  AddTab(2, "https://b.test/");
+  SetActive(2);
+  W().browser_profile_id = "Work";
+  Start();
+  RunPastTheInterval();
+  EXPECT_TRUE(sink_.units.empty());
+  EXPECT_EQ(StoredUse(Key("https://a.test/")), -1);
+  EXPECT_EQ(StoredUse(Key("https://b.test/")), -1);
+  // The new Browser is the Space's profile's: judged as usual from then.
+  W().browser_profile_id = kProfile;
+  RunPastTheInterval();
+  EXPECT_EQ(sink_.Tabs(), (Units{{1}}));
+}
+
+TEST_F(AutoArchiveTest, AUnitOfABrowserThatLeftItsProfileIsNotDueAgain) {
+  AddTab(1, "https://a.test/");
+  AddTab(2, "https://b.test/");
+  SetActive(2);
+  W().browser_profile_id = kProfile;
+  Start();
+  RunPastTheInterval();
+  ASSERT_EQ(sink_.Tabs(), (Units{{1}}));
+  const AutoArchiveDueUnit unit = sink_.units[0];
+  EXPECT_TRUE(archive_->DueLastActive(unit));
+  // The Space moves to another profile before the close is taken: its
+  // Browser is still this one's.
+  W().browser_profile_id = "Work";
+  EXPECT_FALSE(archive_->DueLastActive(unit));
+}
+
+TEST_F(AutoArchiveTest, AUseInABrowserOfTheOldProfileIsNotNoted) {
+  AddTab(1, "https://a.test/");
+  W().browser_profile_id = "Work";
+  Start();
+  SetActive(1);
+  archive_->OnActiveTab(kWindow, 1);
+  port_.RunFor(2 * kSecond);
+  EXPECT_EQ(StoredUse(Key("https://a.test/")), -1);
+}
+
 // TAC:145: not Incognito, not an agent Space (Linux: only a stored Space's
 // Browser).
 TEST_F(AutoArchiveTest, ABrowserOfNoStoredSpaceIsNotJudged) {

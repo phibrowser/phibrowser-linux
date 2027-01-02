@@ -6282,14 +6282,15 @@ class ArchiveRestoreDelegateTest : public DelegateAccessTest {
     ASSERT_TRUE(store.AddPending(record));
     ASSERT_TRUE(store.Finalize(id));
   }
-  std::vector<std::string> StoredIds() {
+  // The ids of the profile's records; a pending draft only when asked.
+  std::vector<std::string> StoredIds(bool include_pending = true) {
     TabArchiveStore store;
     if (store.Open(archive_dir_) != TabArchiveStore::OpenResult::kOk) {
       return {"<unreadable>"};
     }
     std::vector<std::string> ids;
     for (const TabArchiveRecord& record :
-         store.List("Default", /*include_pending=*/true)) {
+         store.List("Default", include_pending)) {
       ids.push_back(record.id);
     }
     return ids;
@@ -6653,6 +6654,9 @@ TEST_F(KioskArchiveDelegateTest, AStoreOpenedAgainKeepsTheCloseThatIsAsked) {
   Idle();
   ASSERT_TRUE(Asked());
   ASSERT_EQ(StoredIds().size(), 1u);
+  // The draft written before the close was asked; not finished yet.
+  const std::string draft = StoredIds().at(0);
+  EXPECT_TRUE(StoredIds(/*include_pending=*/false).empty());
   TryAgain();
   EXPECT_EQ(Listed(), 0u);
   // The page is still open: its record cannot be restored.
@@ -6660,7 +6664,10 @@ TEST_F(KioskArchiveDelegateTest, AStoreOpenedAgainKeepsTheCloseThatIsAsked) {
   host_.RunTasks();
   EXPECT_TRUE(batches_.empty());
   Leave();
-  EXPECT_EQ(StoredIds().size(), 1u);
+  // The same record, and it is finished now.
+  EXPECT_EQ(StoredIds(), std::vector<std::string>{draft});
+  EXPECT_EQ(StoredIds(/*include_pending=*/false),
+            std::vector<std::string>{draft});
   EXPECT_EQ(Listed(), 1u);
 }
 
@@ -6784,6 +6791,104 @@ TEST_F(KioskArchiveDelegateTest, ASpaceChangingItsProfileTakesNoRestore) {
   EXPECT_EQ(batches_.size(), 1u);
   EXPECT_EQ(tabs_.windows[201].items.size(), 1u);
   EXPECT_TRUE(StoredIds().empty());
+}
+
+// While a Space moves to another profile its table row names the new
+// profile but its Browser is still the old one's. The scan must leave that
+// Browser alone: no record is written and no use of its tabs is kept under
+// the new profile's setting. The new Browser is scanned as usual. (This
+// fixture has no tab backend, so it cannot see a close; the scan's own tests
+// read the units it hands on.)
+TEST_F(KioskArchiveDelegateTest, ABrowserOfTheOldProfileIsNotScanned) {
+  port_.profiles_json = R"([{"id":"Default","name":"Person 1","loaded":true},)"
+                        R"({"id":"Work","name":"Work","loaded":true}])";
+  {
+    // Default archives after twelve hours; Work has no setting.
+    TabArchiveStore store;
+    ASSERT_EQ(store.Open(archive_dir_), TabArchiveStore::OpenResult::kOk);
+    ASSERT_TRUE(store.SetPreference("Default", 720, kStart));
+  }
+  StartWithKiosk();
+  // Only ordinary tabs are under test: the Kiosk is not archived.
+  Choose("0");
+  // Every tab of window 200 but 22, the shown one, has been idle for a day.
+  delegate_.SetTabArchiveStatesForTest([](int64_t window) {
+    if (window == 200) {
+      return std::string(R"([{"id":21,"lastActiveElapsedMs":86400000},)"
+                         R"({"id":22,"lastActiveElapsedMs":0}])");
+    }
+    return window == kKiosk ? std::string(R"([{"id":700,)"
+                                          R"("lastActiveElapsedMs":-1}])")
+                            : std::string("[]");
+  });
+  const auto show = [this](const std::string& space) {
+    shell_.OnShellPageMessage(
+        phi_, (R"({"v":1,"type":"space_select","space_id":")" + space + "\"}")
+                  .c_str());
+    host_.RunTasks();
+  };
+  uint64_t token = instances_.next_token;
+  show("s2");
+  ASSERT_EQ(instances_.next_token, token + 1);
+  TabItem idle;
+  idle.id = 21;
+  idle.url = "https://work.test/idle";
+  TabItem shown;
+  shown.id = 22;
+  shown.url = "https://work.test/shown";
+  shown.active = true;
+  tabs_.windows[200].items = {idle, shown};
+  framework_.RequestedBrowser(200, token, "Work");
+  host_.RunTasks();
+  // The Space moves to Default; the new Browser is asked for and has not
+  // come, so window 200 is still Work's.
+  token = instances_.next_token;
+  shell_.ChangeSpaceProfileForSettings("s2", "Default");
+  ASSERT_EQ(instances_.next_token, token + 1);
+  const AutoArchiveWindow old_browser =
+      shell_.AutoArchiveWindowOf(200).value_or(AutoArchiveWindow());
+  ASSERT_EQ(old_browser.profile_id, "Default");
+  ASSERT_EQ(old_browser.browser_profile_id, "Work");
+  const std::string idle_key =
+      TabArchiveActivityKey("Default", "s2", "https://work.test/idle");
+  const auto kept_uses = [this, &idle_key] {
+    TabArchiveStore store;
+    EXPECT_EQ(store.Open(archive_dir_), TabArchiveStore::OpenResult::kOk);
+    return store.Activity({idle_key}).size();
+  };
+  Idle(800);
+  EXPECT_TRUE(StoredIds().empty());
+  EXPECT_EQ(kept_uses(), 0u);
+
+  // The new Browser arrives with the tab reopened: scanned as usual, its
+  // first scan is the tab's first use, so the twelve hours count from there.
+  TabItem reopened;
+  reopened.id = 31;
+  reopened.url = "https://work.test/idle";
+  TabItem front;
+  front.id = 32;
+  front.url = "https://work.test/shown";
+  front.active = true;
+  tabs_.windows[201].items = {reopened, front};
+  delegate_.SetTabArchiveStatesForTest([](int64_t window) {
+    if (window == 201) {
+      return std::string(R"([{"id":31,"lastActiveElapsedMs":86400000},)"
+                         R"({"id":32,"lastActiveElapsedMs":0}])");
+    }
+    return std::string("[]");
+  });
+  framework_.RequestedBrowser(201, token, "Default");
+  host_.RunTasks();
+  EXPECT_EQ(shell_.AutoArchiveWindowOf(201)
+                .value_or(AutoArchiveWindow())
+                .browser_profile_id,
+            "Default");
+  Idle(800);
+  EXPECT_EQ(kept_uses(), 1u);
+  // The periodic scan posts itself again while a profile is on.
+  Settings(R"({"v":1,"type":"set_archive_after","profile_id":"Default",)"
+           R"("text":"0"})");
+  host_.RunFor(10 * kMinuteMs);
 }
 
 // The synced settings follow the mounted store (Mac

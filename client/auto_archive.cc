@@ -279,7 +279,7 @@ std::optional<int64_t> AutoArchive::DueLastActive(
       store->Preference(unit.profile_id);
   const std::optional<AutoArchiveWindow> live = port_.LiveWindow(unit.window);
   if (!preference || !live || !live->stored_space ||
-      live->profile_id != unit.profile_id) {
+      live->profile_id != unit.profile_id || !live->OnItsSpacesProfile()) {
     return std::nullopt;
   }
   const std::map<int32_t, TabArchiveTabState> rows =
@@ -542,7 +542,8 @@ void AutoArchive::ScanStore(TabArchiveStore& store) {
   const std::vector<AutoArchiveWindow> windows = port_.LiveWindows();
   std::vector<Unit> units;
   for (const AutoArchiveWindow& window : windows) {
-    if (!window.stored_space || !IsOn(window.profile_id)) {
+    if (!window.stored_space || !window.OnItsSpacesProfile() ||
+        !IsOn(window.profile_id)) {
       continue;
     }
     std::set<int32_t> visited;
@@ -670,8 +671,8 @@ void AutoArchive::ScanStore(TabArchiveStore& store) {
 
 void AutoArchive::NoteUse(const AutoArchiveWindow& window, int32_t tab) {
   // Mac noteUse (TAC:117-130): an eligible tab of a profile that is on.
-  if (!window.stored_space || !IsOn(window.profile_id) || port_.Quitting() ||
-      !port_.Store()) {
+  if (!window.stored_space || !window.OnItsSpacesProfile() ||
+      !IsOn(window.profile_id) || port_.Quitting() || !port_.Store()) {
     return;
   }
   const AutoArchiveTab* item = FindTab(window, tab);
