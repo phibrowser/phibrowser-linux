@@ -86,6 +86,15 @@ namespace {
 
 using phi_framework::ShellId;
 
+// A window's frame report and the actions asked of it (rule 37).
+using Actions = std::vector<std::pair<ShellId, int32_t>>;
+constexpr int32_t kMaximize = phi_framework::kShellWindowMaximize;
+constexpr int32_t kEnterFullscreen = phi_framework::kShellWindowEnterFullscreen;
+constexpr int32_t kExitFullscreen = phi_framework::kShellWindowExitFullscreen;
+constexpr uint32_t kMax = phi_framework::kShellFrameMaximized;
+constexpr uint32_t kFull = phi_framework::kShellFrameFullscreen;
+constexpr uint32_t kContent = phi_framework::kShellFrameContentFullscreen;
+
 // What the controller tells the archive, as text.
 class KioskArchiveLog final
     : public LinuxShellController::KioskArchiveListener {
@@ -1217,6 +1226,110 @@ TEST_F(SessionRestoreTest, KioskContentFullscreenFollowsTheShell) {
   expect_fullscreen(true);
   controller_.OnShellFrame(right, phi_framework::kShellFrameFullscreen, "");
   expect_fullscreen(false);
+}
+
+// Linux-differs: a Kiosk is a small window, so a page's fullscreen (a video)
+// would be of no use inside it: the window fills the screen for the page. By
+// its code Mac keeps the window's size
+// (KioskBrowserWindowController.swift:840-844).
+TEST_F(SessionRestoreTest, KioskPageFullscreenFillsTheScreenAndGivesItBack) {
+  RestoreTwoWindows();
+  ShowKiosk(400);
+  const auto right = ShowKiosk(401);
+  controller_.OnShellFrame(right, kMax, "");
+  host_.window_actions.clear();
+  // The page's request comes before the window has changed, and the window
+  // manager's reports repeat what is known.
+  controller_.OnShellFrame(right, kMax | kContent, "");
+  EXPECT_EQ(host_.window_actions, (Actions{{right, kEnterFullscreen}}));
+  controller_.OnShellFrame(right, kContent, "");
+  controller_.OnShellFrame(right, kFull | kContent, "");
+  controller_.OnShellFrame(right, kFull | kContent, "");
+  EXPECT_EQ(host_.window_actions.size(), 1u);
+  host_.window_actions.clear();
+  // The page is out; the window follows. Its earlier size, and whether it
+  // was maximized, is the window manager's: nothing else is asked.
+  controller_.OnShellFrame(right, kFull, "");
+  controller_.OnShellFrame(right, kFull, "");
+  controller_.OnShellFrame(right, 0, "");
+  controller_.OnShellFrame(right, kMax, "");
+  EXPECT_EQ(host_.window_actions, (Actions{{right, kExitFullscreen}}));
+}
+
+// Mac: KioskBrowserWindowController.swift:834-843, a Kiosk has no fullscreen
+// of its own. Chromium's command (F11) changes only the Browser's state.
+TEST_F(SessionRestoreTest, KioskHasNoFullscreenWithoutThePage) {
+  RestoreTwoWindows();
+  const auto shell = ShowKiosk(400);
+  host_.window_actions.clear();
+  controller_.OnHostedWindowFullscreen(400, true, nullptr);
+  controller_.OnShellFrame(shell, 0, "");
+  host_.RunTasks();
+  EXPECT_TRUE(host_.window_actions.empty());
+  // Chromium reports no change when a page asks now, and the page still
+  // gets the screen.
+  controller_.OnShellFrame(shell, kContent, "");
+  EXPECT_EQ(host_.window_actions, (Actions{{shell, kEnterFullscreen}}));
+}
+
+// Linux-differs: as above. The window's own reports decide nothing: one that
+// lost the screen for a moment and has it again still leaves it with the page.
+TEST_F(SessionRestoreTest, KioskPageTakesTheWindowAlongWhateverItReported) {
+  RestoreTwoWindows();
+  const auto shell = ShowKiosk(400);
+  controller_.OnShellFrame(shell, kContent, "");
+  controller_.OnShellFrame(shell, kFull | kContent, "");
+  controller_.OnShellFrame(shell, kContent, "");
+  controller_.OnShellFrame(shell, kFull | kContent, "");
+  host_.window_actions.clear();
+  controller_.OnShellFrame(shell, kFull, "");
+  EXPECT_EQ(host_.window_actions, (Actions{{shell, kExitFullscreen}}));
+}
+
+// Choice: the page's latest word counts while the window is on its way.
+TEST_F(SessionRestoreTest, KioskPageFullscreenAgainWhileTheWindowLeaves) {
+  RestoreTwoWindows();
+  const auto shell = ShowKiosk(400);
+  controller_.OnShellFrame(shell, kContent, "");
+  controller_.OnShellFrame(shell, kFull | kContent, "");
+  controller_.OnShellFrame(shell, kFull, "");
+  host_.window_actions.clear();
+  controller_.OnShellFrame(shell, kFull | kContent, "");
+  controller_.OnShellFrame(shell, kContent, "");
+  controller_.OnShellFrame(shell, kFull | kContent, "");
+  controller_.OnShellFrame(shell, kFull, "");
+  EXPECT_EQ(host_.window_actions,
+            (Actions{{shell, kEnterFullscreen}, {shell, kExitFullscreen}}));
+}
+
+// Linux-differs: as above. A question before the page is left ends its
+// fullscreen (Chromium). The window that stays must not keep the screen.
+TEST_F(SessionRestoreTest, KioskRefusedCloseGivesTheScreenBack) {
+  RestoreTwoWindows();
+  const auto shell = ShowKiosk(400);
+  controller_.OnShellFrame(shell, kContent, "");
+  controller_.OnShellFrame(shell, kFull | kContent, "");
+  host_.window_actions.clear();
+  controller_.OnShellCloseRequested(shell);
+  controller_.OnShellFrame(shell, kFull, "");
+  controller_.OnShellCloseCancelled(shell);
+  controller_.OnShellFrame(shell, 0, "");
+  EXPECT_EQ(host_.window_actions, (Actions{{shell, kExitFullscreen}}));
+}
+
+// Mac: KioskBrowserWindowController.swift:926-934.
+TEST_F(SessionRestoreTest, KioskBesideAFullscreenOneHasItsOrdinarySize) {
+  RestoreTwoWindows();
+  const auto first = ShowKiosk(400);
+  controller_.OnShellFrame(first, kContent, "");
+  controller_.OnShellFrame(first, kFull | kContent, "");
+  host_.window_actions.clear();
+  const auto second = ShowKiosk(401);
+  EXPECT_NE(second, first);
+  EXPECT_EQ(host_.last_width, 560);
+  EXPECT_EQ(host_.last_height, 650);
+  controller_.OnShellFrame(second, 0, "");
+  EXPECT_TRUE(host_.window_actions.empty());
 }
 
 // Choice: a host callback can replace the geometry or destroy the window.
@@ -5090,13 +5203,6 @@ TEST_F(SessionRestoreTest, WithTheSwitchOffNoColdStartPlanIsArmed) {
 
 // --- The window's own state (Mac isFullScreen SM:5213-5215, 5678,
 // SM:3005-3007, 12905-12937; Linux's own isMaximized) ---
-
-constexpr int32_t kMaximize = phi_framework::kShellWindowMaximize;
-constexpr int32_t kEnterFullscreen = phi_framework::kShellWindowEnterFullscreen;
-constexpr int32_t kExitFullscreen = phi_framework::kShellWindowExitFullscreen;
-constexpr uint32_t kMax = phi_framework::kShellFrameMaximized;
-constexpr uint32_t kFull = phi_framework::kShellFrameFullscreen;
-constexpr uint32_t kContent = phi_framework::kShellFrameContentFullscreen;
 
 class WindowStateTest : public SessionRestoreTest {
  protected:

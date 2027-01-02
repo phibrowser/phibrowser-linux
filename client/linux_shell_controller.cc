@@ -4143,6 +4143,15 @@ void LinuxShellController::OnShellFrame(phi_framework::ShellId shell,
     const bool content = (state & phi_framework::kShellFrameContentFullscreen);
     if (kiosk->content_fullscreen != content) {
       kiosk->content_fullscreen = content;
+      // Linux-differs: a Kiosk is a small window, so a page's fullscreen (a
+      // video) is of no use inside it: the window fills the screen for it. By
+      // its code Mac's Kiosk keeps its size
+      // (KioskBrowserWindowController.swift:840-844).
+      // Asked here, for each change of the page's own state, and not from
+      // OnHostedWindowFullscreen: that one also tells of Chromium's fullscreen
+      // command (F11), and a Kiosk has no fullscreen of its own (:834-843). A
+      // window that is already in the asked state stays as it is.
+      RequestShellFullscreen(shell, content);
       SendKioskState(shell, StateSlices::kContentFullscreen);
     }
     RefreshKioskActions();
