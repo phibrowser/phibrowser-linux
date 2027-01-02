@@ -7156,6 +7156,8 @@ uint64_t LinuxShellController::RenewRequest(uint64_t token) {
 void LinuxShellController::OpenPage(int64_t instance, const WaitingPage& page) {
   if (page.transfer) {
     DeliverKioskPage(*page.transfer, instance);
+  } else if (page.tabs_to_move) {
+    RunMoveThatWaited(*page.tabs_to_move, instance);
   } else if (page.bypass_routing) {
     if (tab_backend_) {
       tab_backend_->OpenTabBypassingRouting(instance, page.url);

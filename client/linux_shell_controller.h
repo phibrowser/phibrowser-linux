@@ -1232,8 +1232,9 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
     bool horizontal = false;        // The rest is a split's alone.
     std::vector<double> fractions;
   };
-  // A move to a Space whose Browser did not exist yet: it waits for the
-  // Browser (Mac moveTab runs when the target controller is registered).
+  // A move to a Space whose Browser did not exist yet, or is being replaced: it
+  // waits for the Browser (Mac moveTab runs when the target controller is
+  // registered).
   struct PendingMove {
     phi_framework::ShellId shell;
     std::string space;
@@ -1268,6 +1269,9 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
     bool new_window_pages = false;
     std::vector<std::string>
         more_pages{};  // NOLINT(readability-redundant-member-init)
+    // No page but tabs that Move to Space takes there while the Space changes
+    // its profile (MoveTabToSpace).
+    std::optional<PendingMove> tabs_to_move = std::nullopt;
     // Kept only until the selected Space is presented, its request dies or
     // the page has waited too long for that request (LimitKioskWait).
     std::shared_ptr<KioskTransfer> transfer = nullptr;
@@ -1832,6 +1836,9 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
                       const MovedTabs& moved,
                       bool same_profile,
                       int64_t destination);
+  // A move that waited for the new Browser `destination` of a change of the
+  // Space's profile.
+  void RunMoveThatWaited(const PendingMove& move, int64_t destination);
   // A split's half of it: within the profile the split itself, else its pages
   // again as one split and the source panes closed.
   int32_t MoveSplitNow(int64_t source, int32_t pressed, int64_t destination);
@@ -1877,7 +1884,7 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
                      const std::vector<WaitingPage>& pages);
   // Opens `page` in the Browser `instance` as a foreground tab: the
   // bypassing open for a routed URL, OpenNewWindowPages for History's new
-  // window, NewTab for any other.
+  // window, NewTab for any other. Tabs that wait to be moved are moved.
   void OpenPage(int64_t instance, const WaitingPage& page);
   // The first page into the Browser's own New Tab page when that is its one
   // tab (Mac's window has only the page), else into a new tab; then

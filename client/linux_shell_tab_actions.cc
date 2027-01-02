@@ -926,8 +926,16 @@ void LinuxShellController::MoveTabToSpace(phi_framework::ShellId shell,
   const int64_t source = window->presented;
   // A live page cannot cross a profile (Mac SpaceManager.swift:6000-6041).
   const bool same_profile = to->profile_id == from->profile_id;
-  const int64_t destination =
-      agent ? agent->window : space_model_.InstanceOf(shell, target);
+  // None while a change of the Space's profile is replacing the one there.
+  const int64_t destination = BrowserForPages(shell, target);
+  // Another window that showed the Space keeps its old Browser of it until the
+  // change ends, and no new one comes to that window: the tab stays.
+  if (profile_change_ &&
+      std::ranges::any_of(
+          profile_change_->shown_elsewhere,
+          [&](const auto& shown) { return shown.second == destination; })) {
+    return;
+  }
   // Calls the backend, which may call back: `window`, `item`, `to`, `from`
   // and `agent` are not read after it.
   const std::optional<MovedTabs> moved = TabsToMove(*window, *item);
@@ -948,6 +956,17 @@ void LinuxShellController::MoveTabToSpace(phi_framework::ShellId shell,
     if (MoveTabsNow(source, *moved, same_profile, destination) != 0) {
       SelectSpace(shell, target);
     }
+    return;
+  }
+  if (profile_change_ && profile_change_->shell == shell &&
+      profile_change_->space == target) {
+    // The tab waits for the new Browser as a page sent there does: behind the
+    // Space's own tabs, in the order sent, and it stays where it is when that
+    // Browser does not come. (Mac gives the move up while the new window is
+    // being made, SpaceManager.swift:11395-11398.)
+    WaitingPage page{""};
+    page.tabs_to_move = {shell, target, source, *moved, same_profile};
+    OpenInSpace(shell, target, std::move(page));
     return;
   }
   // No Browser there yet: the Space is shown first (it asks for the Browser),
@@ -1014,6 +1033,32 @@ int32_t LinuxShellController::MoveTabsNow(int64_t source,
     tab_backend_->CloseTab(source, tab);
   }
   return opened;
+}
+
+void LinuxShellController::RunMoveThatWaited(const PendingMove& move,
+                                             int64_t destination) {
+  if (!tab_backend_) {
+    return;
+  }
+  MovedTabs moved = move.moved;
+  if (!move.same_profile) {
+    // The tab was the user's while it waited: what opens again is the page as
+    // it is now, and nothing when it went meanwhile (Mac openCopies reads the
+    // tab when the window is there, SpaceManager.swift:6630).
+    TabsSnapshot now;
+    if (!tab_backend_->Snapshot(move.source, &now)) {
+      return;
+    }
+    moved.pages.clear();
+    for (const int32_t id : moved.tabs) {
+      const TabItem* tab = FindTab(now.items, id);
+      if (!tab || tab->url.empty()) {
+        return;
+      }
+      moved.pages.push_back({tab->url, tab->title});
+    }
+  }
+  MoveTabsNow(move.source, moved, move.same_profile, destination);
 }
 
 int32_t LinuxShellController::MoveSplitNow(int64_t source,

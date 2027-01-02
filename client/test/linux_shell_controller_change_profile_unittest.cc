@@ -218,6 +218,56 @@ class ChangeProfileTest : public testing::Test {
     }
     return opened;
   }
+  // Every tab opened, moved or closed, in any Browser, in order.
+  std::vector<std::string> Moves() const {
+    std::vector<std::string> moves;
+    for (const std::string& call : tabs_.calls) {
+      if (call.starts_with("open") || call.starts_with("move ") ||
+          call.starts_with("close ") || call.starts_with("background_split")) {
+        moves.push_back(call);
+      }
+    }
+    return moves;
+  }
+  // The row of Move to Space for `space` in the menu of `tab`.
+  void MoveTab(ShellId shell, int tab, const char* space) {
+    Page(shell, R"({"v":1,"type":"tab_menu","id":)" + std::to_string(tab) +
+                    R"(,"x":30,"y":40})");
+    Choose(shell, std::string("move:") + space);
+  }
+  // default-space has the tabs 1 to 3 in Browser 100. s2, with one tab in
+  // Browser 200, is moving to Work; the window shows default-space again.
+  ShellId Changing() {
+    return Changing(TabsOf({Tab(1, "https://d/", true), Tab(2, "https://two/"),
+                            Tab(3, "https://three/")}));
+  }
+  ShellId Changing(TabsSnapshot tabs) {
+    tabs_.windows[100] = std::move(tabs);
+    const ShellId shell = InS2(TabsOf({Tab(1, "https://a/", true)}));
+    ChangeTo(shell, "Work");
+    Select(shell, "default-space");
+    tabs_.calls.clear();
+    return shell;
+  }
+  // The tabs 2 and 3 are a split, the third one at `url`.
+  ShellId ChangingBesideASplit(const char* url) {
+    TabsSnapshot tabs = TabsOf(
+        {Tab(1, "https://d/", true), Tab(2, "https://two/"), Tab(3, url)});
+    TabSplit split;
+    split.id = "sp1";
+    split.tabs = {2, 3};
+    tabs.splits = {split};
+    tabs.items[1].split_id = split.id;
+    tabs.items[2].split_id = split.id;
+    return Changing(std::move(tabs));
+  }
+  // The new Browser of the change, 201, comes.
+  void NewBrowserComes() {
+    tabs_.windows[201] = TabsOf({Tab(70, "https://a/", true)});
+    framework_.RequestedBrowser(201, instances_.requested_profiles.size(),
+                                "Work");
+    host_.RunTasks();
+  }
   // The Browser `window` goes, by itself.
   void LoseBrowser(int64_t window) {
     host_.KillWindow(window);
@@ -1018,6 +1068,245 @@ TEST_F(ChangeProfileTest, WaitingPagesDoNotOpenDuringAQuit) {
   host_.RunTasks();
   EXPECT_TRUE(CallsOn(201, "open_bypass").empty());
   EXPECT_EQ(source_.record_writes.size(), writes);
+}
+
+// --- A tab moved to the Space meanwhile --------------------------------------
+
+// The old Browser is still there, and it closes when the new one comes: the tab
+// waits for that one, as a page sent there does, and opens in it after the
+// Space's own tabs. The window shows the Space at once. (Mac: the old window is
+// out of the table, SpaceManager.swift:14177-14201, so no tab goes into it.
+// Choice: Mac gives up a move while the new window is being made, :11395-11398;
+// here it waits, as every move for a Browser on its way does.)
+TEST_F(ChangeProfileTest, ATabMovedWhileTheOldOneIsThereGoesToTheNewOne) {
+  const ShellId shell = Changing();
+  MoveTab(shell, 2, "s2");
+  EXPECT_TRUE(Moves().empty());
+  EXPECT_EQ(host_.presented_instance(shell), 200);
+
+  NewBrowserComes();
+  EXPECT_EQ(Moves(),
+            (std::vector<std::string>{"open 201 https://a/",
+                                      "open 201 https://two/", "close 100 2"}));
+  EXPECT_EQ(host_.presented_instance(shell), 201);
+}
+
+TEST_F(ChangeProfileTest, ATabMovedWithNoBrowserGoesToTheNewOne) {
+  const ShellId shell = Changing();
+  LoseBrowser(200);
+  const size_t requests = instances_.requested_profiles.size();
+  MoveTab(shell, 2, "s2");
+  EXPECT_TRUE(Moves().empty());
+  EXPECT_EQ(instances_.requested_profiles.size(), requests);
+
+  NewBrowserComes();
+  EXPECT_EQ(Moves(),
+            (std::vector<std::string>{"open 201 https://a/",
+                                      "open 201 https://two/", "close 100 2"}));
+  EXPECT_EQ(host_.presented_instance(shell), 201);
+}
+
+// A live page does not cross a profile (Mac SpaceManager.swift:6486-6489). The
+// Space's new Browser is of the profile the Space has by now.
+TEST_F(ChangeProfileTest, ATabOfTheNewProfileMovesLiveIntoTheNewBrowser) {
+  const ShellId shell = InS2(TabsOf({Tab(1, "https://a/", true)}));
+  Visit(shell, "s3", 300, TabsOf({Tab(5, "https://w/", true)}), "Work");
+  Select(shell, "s2");
+  ChangeTo(shell, "Work");
+  Select(shell, "s3");
+  tabs_.calls.clear();
+  MoveTab(shell, 5, "s2");
+  NewBrowserComes();
+  EXPECT_EQ(Moves(), (std::vector<std::string>{"open 201 https://a/",
+                                               "move 300 5 201"}));
+}
+
+// The tab is still the user's while it waits. Closed meanwhile, it does not
+// come back; at another address, that one is opened (Mac opens the tab as it is
+// once the window is there, SpaceManager.swift:6630).
+TEST_F(ChangeProfileTest, AMovedTabThatIsClosedMeanwhileDoesNotComeBack) {
+  const ShellId shell = Changing();
+  MoveTab(shell, 2, "s2");
+  ASSERT_EQ(host_.presented_instance(shell), 200);
+  tabs_.windows[100] = TabsOf({Tab(1, "https://d/", true)});
+  NewBrowserComes();
+  EXPECT_EQ(Moves(), (std::vector<std::string>{"open 201 https://a/"}));
+}
+
+TEST_F(ChangeProfileTest, AMovedTabThatWentOnMeanwhileOpensWhereItIs) {
+  const ShellId shell = Changing();
+  MoveTab(shell, 2, "s2");
+  tabs_.windows[100] =
+      TabsOf({Tab(1, "https://d/", true), Tab(2, "https://later/")});
+  NewBrowserComes();
+  EXPECT_EQ(Moves(), (std::vector<std::string>{"open 201 https://a/",
+                                               "open 201 https://later/",
+                                               "close 100 2"}));
+}
+
+// The Space's old Browser in another window closes with the change too, and no
+// new one comes to that window: a tab moved there stays, and so does the
+// window. (Choice: on Mac that window has left the Space by then.)
+TEST_F(ChangeProfileTest, ATabIsNotMovedIntoTheOldBrowserOfAnotherWindow) {
+  const ShellId shell = InS2(TabsOf({Tab(1, "https://a/", true)}));
+  const ShellId second = SecondWindow(400);  // Shows s2 too.
+  Visit(second, "default-space", 401, TabsOf({Tab(9, "https://nine/", true)}));
+  Select(second, "s2");
+  ChangeTo(shell, "Work");
+  const size_t requests = instances_.requested_profiles.size();
+  Select(second, "default-space");
+  tabs_.calls.clear();
+  MoveTab(second, 9, "s2");
+  EXPECT_TRUE(Moves().empty());
+  EXPECT_EQ(host_.presented_instance(second), 401);
+
+  tabs_.windows[201] = TabsOf({Tab(70, "https://a/", true)});
+  framework_.RequestedBrowser(201, requests, "Work");
+  host_.RunTasks();
+  EXPECT_TRUE(CallsOn(401, "close").empty());
+  // The change is over: the Space gets a new Browser there, and the tab.
+  MoveTab(second, 9, "s2");
+  ASSERT_EQ(instances_.requested_profiles.size(), requests + 1);
+  tabs_.windows[402] = TabsOf({Tab(71, "https://e/", true)});
+  framework_.RequestedBrowser(402, requests + 1, "Work");
+  host_.RunTasks();
+  EXPECT_EQ(CallsOn(402, "open"),
+            (std::vector<std::string>{"open 402 https://nine/"}));
+  EXPECT_EQ(CallsOn(401, "close"), (std::vector<std::string>{"close 401 9"}));
+}
+
+// Two tabs and a page in between: in the order they were sent.
+TEST_F(ChangeProfileTest, MovedTabsAndPagesKeepTheirOrder) {
+  const ShellId shell = Changing();
+  MoveTab(shell, 3, "s2");
+  controller_.RouteUrlToSpace("s2", "https://page/", 0);
+  host_.RunTasks();
+  Select(shell, "default-space");
+  MoveTab(shell, 2, "s2");
+  NewBrowserComes();
+  EXPECT_EQ(Moves(), (std::vector<std::string>{
+                         "open 201 https://a/", "open 201 https://three/",
+                         "close 100 3", "open_bypass 201 https://page/",
+                         "open 201 https://two/", "close 100 2"}));
+}
+
+// The window shows another Space when the new Browser comes: the tab goes and
+// the window stays.
+TEST_F(ChangeProfileTest, AMovedTabDoesNotPullTheWindowOver) {
+  const ShellId shell = Changing();
+  MoveTab(shell, 2, "s2");
+  Select(shell, "default-space");
+  NewBrowserComes();
+  EXPECT_EQ(CallsOn(100, "close"), (std::vector<std::string>{"close 100 2"}));
+  EXPECT_EQ(host_.presented_instance(shell), 100);
+}
+
+// The only tab of its Browser goes like any other; what is left of that
+// Browser is the framework's (it keeps an empty one, as for every move).
+TEST_F(ChangeProfileTest, TheLastTabOfABrowserIsMovedToo) {
+  const ShellId shell = Changing(TabsOf({Tab(2, "https://two/", true)}));
+  MoveTab(shell, 2, "s2");
+  NewBrowserComes();
+  EXPECT_EQ(Moves(),
+            (std::vector<std::string>{"open 201 https://a/",
+                                      "open 201 https://two/", "close 100 2"}));
+}
+
+// A split waits whole, and opens as one (Mac SpaceManager.swift moveTabs).
+TEST_F(ChangeProfileTest, AMovedSplitWaitsForTheNewBrowser) {
+  const ShellId shell = ChangingBesideASplit("https://three/");
+  MoveTab(shell, 3, "s2");
+  EXPECT_TRUE(Moves().empty());
+  EXPECT_EQ(host_.presented_instance(shell), 200);
+  NewBrowserComes();
+  EXPECT_EQ(Moves(),
+            (std::vector<std::string>{
+                "open 201 https://a/",
+                "background_split 201 https://two/|T2 https://three/|T3 "
+                "vertical",
+                "close 100 2", "close 100 3"}));
+}
+
+// One of its panes has no address to open again: it stays, and the window too
+// (Mac SpaceManager.swift moveTabs, hasRequiredURLs). A guard: the rule is that
+// of every move to another profile.
+TEST_F(ChangeProfileTest, ASplitThatCannotOpenAgainIsNotMoved) {
+  const ShellId shell = ChangingBesideASplit("");
+  MoveTab(shell, 2, "s2");
+  EXPECT_EQ(host_.presented_instance(shell), 100);
+  NewBrowserComes();
+  EXPECT_EQ(Moves(), (std::vector<std::string>{"open 201 https://a/"}));
+}
+
+// A refused request ends the change before a tab can wait: the old Browser is
+// the Space's again, and so is its profile.
+TEST_F(ChangeProfileTest, ATabMovedAfterARefusedChangeGoesToTheOldBrowser) {
+  tabs_.windows[100] =
+      TabsOf({Tab(1, "https://d/", true), Tab(2, "https://two/")});
+  const ShellId shell = InS2(TabsOf({Tab(1, "https://a/", true)}));
+  instances_.next_token_fails = true;
+  ChangeTo(shell, "Work");
+  ASSERT_EQ(Stored("s2")->profile_id, "Default");
+  Select(shell, "default-space");
+  tabs_.calls.clear();
+  MoveTab(shell, 2, "s2");
+  EXPECT_EQ(Moves(), (std::vector<std::string>{"move 100 2 200"}));
+}
+
+// The Space is deleted, its new Browser finds no place, or Phi quits: the tab
+// stays where it was, also when the Browser still comes (Mac moveTab: with no
+// target window the tab is left alone, SpaceManager.swift:6557-6569). When the
+// window goes, the tab goes with it and opens nowhere else.
+TEST_F(ChangeProfileTest, AMovedTabStaysWhenTheSpaceGoes) {
+  const ShellId shell = Changing();
+  MoveTab(shell, 2, "s2");
+  ASSERT_EQ(host_.presented_instance(shell), 200);  // It waits.
+  controller_.DeleteSpaceForSettings("s2");
+  host_.RunTasks();
+  NewBrowserComes();
+  EXPECT_TRUE(Moves().empty());
+  EXPECT_EQ(host_.presented_instance(shell), 100);
+}
+
+TEST_F(ChangeProfileTest, AMovedTabIsNotOpenedWhenItsWindowGoes) {
+  const ShellId shell = Changing();
+  SecondWindow(400);
+  const size_t request = instances_.requested_profiles.size();
+  tabs_.calls.clear();
+  MoveTab(shell, 2, "s2");
+  ASSERT_EQ(host_.presented_instance(shell), 200);  // It waits.
+  host_.Destroy(shell);
+  controller_.OnShellClosed(shell);
+  host_.RunTasks();
+  framework_.RequestedBrowser(201, request, "Work");
+  host_.RunTasks();
+  EXPECT_TRUE(Moves().empty());
+}
+
+TEST_F(ChangeProfileTest, AMovedTabStaysWhenTheNewBrowserHasNoPlace) {
+  const ShellId shell = Changing();
+  MoveTab(shell, 2, "s2");
+  ASSERT_EQ(host_.presented_instance(shell), 200);  // It waits.
+  std::erase_if(source_.spaces,
+                [](const SpaceInfo& space) { return space.id == "s2"; });
+  StoreChange change;
+  change.spaces = true;
+  source_.FireStoreChanged(change);
+  host_.RunTasks();
+  NewBrowserComes();
+  EXPECT_TRUE(Moves().empty());
+}
+
+TEST_F(ChangeProfileTest, AMovedTabStaysDuringAQuit) {
+  const ShellId shell = Changing();
+  MoveTab(shell, 2, "s2");
+  ASSERT_EQ(host_.presented_instance(shell), 200);  // It waits.
+  controller_.RequestQuit();
+  ASSERT_TRUE(host_.quit_in_progress);
+  NewBrowserComes();
+  EXPECT_TRUE(CallsOn(100, "close").empty());
+  EXPECT_EQ(CallsOn(201, "open"),
+            (std::vector<std::string>{"open 201 https://a/"}));
 }
 
 // --- From the settings window's Spaces pane ---------------------------------
