@@ -177,6 +177,14 @@ std::optional<ArchivePageRequest> ParseArchivePageRequest(
       !ReadNumber(*query, "limit", &request.limit)) {
     return std::nullopt;
   }
+  // `kiosk` may be absent (false); one that is there is a boolean, and it
+  // does not come with a source Space.
+  if (const base::Value* kiosk = query->Find("kiosk")) {
+    if (!kiosk->is_bool() || (kiosk->GetBool() && !request.source.empty())) {
+      return std::nullopt;
+    }
+    request.kiosk = kiosk->GetBool();
+  }
   return request;
 }
 

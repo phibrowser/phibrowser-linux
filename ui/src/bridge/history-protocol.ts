@@ -87,13 +87,18 @@ export interface ArchiveResult {
   readonly restoreSpaces: readonly ArchiveSource[];
 }
 
-/** An archive_query's query: seconds; `begin` 0 is no lower bound; `source` "" is All. */
+/**
+ * An archive_query's query: seconds; `begin` 0 is no lower bound; `source`
+ * "" is All. `kiosk` is the menu's Kiosk entry, a member of its own because
+ * a Space id can be any text; it never comes with a `source`.
+ */
 export interface ArchiveQuery {
   readonly keyword: string;
   readonly host: string;
   readonly begin: number;
   readonly end: number;
   readonly source: string;
+  readonly kiosk: boolean;
   readonly cursor: string;
   readonly limit: number;
 }

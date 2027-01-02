@@ -3956,12 +3956,12 @@ TEST(HistoryFixturesTest, TheFixturesAreTheOnesThisTestKnows) {
                                    "confirmed", "deleted", "existing", "icons",
                                    "opened", "profile", "reply", "subpage"}),
             FixtureNames("client-to-history"));
-  EXPECT_EQ(
-      (std::set<std::string>{"archive-confirm-delete", "archive-delete",
-                             "archive-query", "archive-restore", "around",
-                             "clear", "confirm_delete", "delete", "existing",
-                             "open-here", "open-tabs", "open-window", "query"}),
-      FixtureNames("history-to-client"));
+  EXPECT_EQ((std::set<std::string>{
+                "archive-confirm-delete", "archive-delete", "archive-query",
+                "archive-query-kiosk", "archive-restore", "around", "clear",
+                "confirm_delete", "delete", "existing", "open-here",
+                "open-tabs", "open-window", "query"}),
+            FixtureNames("history-to-client"));
 }
 
 TEST(HistoryFixturesTest, ThePageFixturesAreRead) {
@@ -4140,7 +4140,19 @@ TEST(HistoryFixturesTest, TheArchiveQueryIsRead) {
   EXPECT_EQ(4, read.id);
   EXPECT_EQ("left", read.keyword);
   EXPECT_EQ("S1", read.source);
+  EXPECT_FALSE(read.kiosk);
   EXPECT_EQ(1900000000, read.end);
+}
+
+// The Kiosk entry of the source menu is a member of its own.
+TEST(HistoryFixturesTest, TheKioskArchiveQueryIsRead) {
+  const auto query = ParseArchivePageRequest(
+      LoadCompact("history-to-client", "archive-query-kiosk"));
+  ASSERT_TRUE(query.has_value());
+  const ArchivePageRequest read = query.value_or(ArchivePageRequest{});
+  EXPECT_EQ(5, read.id);
+  EXPECT_EQ("", read.source);
+  EXPECT_TRUE(read.kiosk);
 }
 
 TEST(HistoryFixturesTest, TheArchiveReplyIsTheFixture) {

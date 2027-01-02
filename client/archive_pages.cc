@@ -652,7 +652,8 @@ std::vector<ArchiveItem> ArchivePages::Load(
     }
     SortByName(restore_spaces);
   }
-  // LAP:88-99.
+  // LAP:88-99; the Kiosk entry keeps the stored flag and nothing else
+  // (HT:61-74).
   const std::vector<std::u32string> words = Words(request.keyword);
   // The page's seconds, clamped before the cast (a double out of the
   // integer's range would be undefined behaviour).
@@ -666,6 +667,7 @@ std::vector<ArchiveItem> ArchivePages::Load(
   for (const TabArchiveRecord& record : rows) {
     if (closing.count(record.id) != 0 ||
         (!request.source.empty() && record.source_space_id != request.source) ||
+        (request.kiosk && !record.from_kiosk) ||
         record.archived_at_ms >= end_ms ||
         (request.begin > 0 && record.archived_at_ms < begin_ms)) {
       continue;

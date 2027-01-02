@@ -214,8 +214,10 @@ describe('the Archived Tabs sub-page', () => {
       within(menu)
         .getAllByRole('menuitemcheckbox')
         .map((item) => item.textContent),
-    ).toEqual(['\u2713All', 'Work', 'Old (Deleted)']);
-    expect(within(menu).queryByText('Kiosk')).toBeNull();
+    ).toEqual(['\u2713All', 'Work', 'Old (Deleted)', 'Kiosk']);
+    // NativeHistoryView.swift:272-283: a divider before Kiosk, the entry last.
+    const entries = within(menu).getAllByRole('menuitemcheckbox');
+    expect(entries.map((item) => item.className)).toEqual(['', '', '', 'separated']);
     expect(within(menu).queryByText('Group Repeated Visits')).toBeNull();
     fireEvent.click(within(menu).getByRole('menuitemcheckbox', { name: 'Old (Deleted)' }));
     expect(archiveQueries(bridge).at(-1)?.query.source).toBe('S9');
@@ -225,6 +227,48 @@ describe('the Archived Tabs sub-page', () => {
     expect(
       screen.getByRole('menuitemcheckbox', { name: 'Old (Deleted)' }).getAttribute('aria-checked'),
     ).toBe('true');
+  });
+
+  it('filters to the Kiosk records, which no Space of that name can stand for', () => {
+    const { bridge } = openArchived([archive('a', ['Alpha'])]);
+    fireEvent.click(screen.getByRole('button', { name: 'Options' }));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Kiosk' }));
+    expect(archiveQueries(bridge).at(-1)?.query).toMatchObject({ source: '', kiosk: true });
+    replyArchives(bridge, [archive('a', ['Alpha'])]);
+    expect(screen.getByRole('button', { name: 'Options' }).className).toContain('active');
+    fireEvent.click(screen.getByRole('button', { name: 'Options' }));
+    const checked = screen
+      .getAllByRole('menuitemcheckbox')
+      .filter((item) => item.getAttribute('aria-checked') === 'true');
+    expect(checked.map((item) => item.textContent)).toEqual(['\u2713Kiosk']);
+    // Back to a Space, then to All.
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Work' }));
+    expect(archiveQueries(bridge).at(-1)?.query).toMatchObject({ source: 'S1', kiosk: false });
+    replyArchives(bridge, []);
+    fireEvent.click(screen.getByRole('button', { name: 'Options' }));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'All' }));
+    expect(archiveQueries(bridge).at(-1)?.query).toMatchObject({ source: '', kiosk: false });
+    replyArchives(bridge, []);
+    expect(screen.getByRole('button', { name: 'Options' }).className).not.toContain('active');
+  });
+
+  it('keeps a Space that a user named Kiosk an entry of its own', () => {
+    const { bridge } = openArchived([archive('a', ['Alpha'])], {
+      sources: [{ id: 'S7', name: 'Kiosk' }],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Options' }));
+    const menu = screen.getByRole('menu');
+    expect(
+      within(menu)
+        .getAllByRole('menuitemcheckbox')
+        .map((item) => item.textContent),
+    ).toEqual(['\u2713All', 'Kiosk', 'Kiosk']);
+    fireEvent.click(within(menu).getAllByRole('menuitemcheckbox')[1]!);
+    expect(archiveQueries(bridge).at(-1)?.query).toMatchObject({ source: 'S7', kiosk: false });
+    replyArchives(bridge, [], { sources: [{ id: 'S7', name: 'Kiosk' }] });
+    fireEvent.click(screen.getByRole('button', { name: 'Options' }));
+    fireEvent.click(within(screen.getByRole('menu')).getAllByRole('menuitemcheckbox')[2]!);
+    expect(archiveQueries(bridge).at(-1)?.query).toMatchObject({ source: '', kiosk: true });
   });
 
   it('labels the calendar for archive dates and shows no hour strip', () => {

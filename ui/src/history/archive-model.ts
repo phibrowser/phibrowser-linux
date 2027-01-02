@@ -45,6 +45,8 @@ export interface ArchiveState extends SelectionState {
   readonly filter: HistoryFilter;
   /** "" for All, else a source Space id (Mac ArchiveSource, HistoryTypes.swift:62-74). */
   readonly source: string;
+  /** Only the records archived from a Kiosk (Mac ArchiveSource.kiosk); then `source` is "". */
+  readonly kiosk: boolean;
   readonly archives: readonly ArchivedTab[];
   readonly sources: readonly ArchiveSource[];
   readonly hasMore: boolean;
@@ -176,6 +178,7 @@ export class ArchiveModel {
       subpage: 'visits',
       filter: emptyFilter(now),
       source: '',
+      kiosk: false,
       archives: [],
       sources: [],
       hasMore: false,
@@ -259,8 +262,14 @@ export class ArchiveModel {
     this.changeFilter({ ...this.state.filter, range: 'all' });
   }
   setSource(source: string): void {
-    if (source === this.state.source) return;
-    this.set({ source });
+    if (source === this.state.source && !this.state.kiosk) return;
+    this.set({ source, kiosk: false });
+    this.changeFilter(this.state.filter);
+  }
+  /** The menu's Kiosk entry: the records archived from a Kiosk, whatever their Space. */
+  setKiosk(): void {
+    if (this.state.kiosk) return;
+    this.set({ source: '', kiosk: true });
     this.changeFilter(this.state.filter);
   }
 
@@ -272,7 +281,7 @@ export class ArchiveModel {
     this.cancelKeywordTimer();
     this.invalidate();
     if (hadSelection) this.messages.show(t('history.message.refreshed'));
-    const { filter, source } = this.state;
+    const { filter, source, kiosk } = this.state;
     this.loadedKeyword = filter.keyword;
     const now = this.clock();
     this.set({ loading: true, refreshSuggested: false, now });
@@ -288,7 +297,7 @@ export class ArchiveModel {
     }
     // "All Dates" has no lower bound for archives (HistoryTypes.swift:104).
     const begin = filter.range === 'all' ? 0 : span.begin;
-    this.query = { keyword: filter.keyword, host, begin, end: span.end, source };
+    this.query = { keyword: filter.keyword, host, begin, end: span.end, source, kiosk };
     const generation = this.generation;
     this.request('', (reply) => {
       if (generation !== this.generation) return;
@@ -517,6 +526,7 @@ export class ArchiveModel {
         failedDeletion: null,
         filter: emptyFilter(this.clock()),
         source: '',
+        kiosk: false,
         archives: [],
         sources: [],
         filterSerial: this.state.filterSerial + 1,

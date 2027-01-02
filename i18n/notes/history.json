@@ -1,6 +1,7 @@
 {
   "history.title": "Mac key. All History page texts are Mac's English, the value: of each NSLocalizedString, under phibrowser-mac Sources/UserInterface/WebContent/History/: HistoryTypes.swift (errors :180-216, clear periods :242-255), NativeHistoryModel.swift (messages), NativeHistoryView.swift (page, filters, empty and error states, Visits Around This), HistoryListView.swift (rows, list menu), HistoryCalendarSelection.swift and HistoryCalendarPicker.swift (calendar). Mac's %lld and %@ are {0} here; every text has at most one placeholder.",
   "history.tab.title": "Mac key; HistoryRoute.swift:16-20, the native history tab's title. Here the History page's document title. Also in client.json (the tab title the client sets), same English.",
+  "history.archiveFilter.kiosk": "Mac key; NativeHistoryView.swift:277-278, the last entry of the Archived Tabs filter menu, after a divider.",
   "history.menu.copyLink": "Mac key; HistoryListView.swift:601.",
   "history.menu.restore": "Mac key; restoring archived tabs: HistoryListView.swift:585, :600; NativeHistoryView.swift:423, :474-491.",
   "history.empty.title.archives": "Mac key; the Archived Tabs words come from NativeHistoryView.swift:163-165, :199-204, :266-274, :345-351 and NativeHistoryModel.swift:258.",

@@ -93,6 +93,7 @@ describe('ArchiveModel', () => {
       begin: 0,
       end: s(NOW),
       source: '',
+      kiosk: false,
       cursor: '',
       limit: ARCHIVE_PAGE_LIMIT,
     });
@@ -164,6 +165,25 @@ describe('ArchiveModel', () => {
     expect(queries(bridge).at(-1)?.query.keyword).toBe('left');
   });
 
+  it('asks for the Kiosk records in a member of its own, and leaves it with any other source', () => {
+    const { bridge, model } = setup();
+    startArchived(bridge);
+    reply(bridge, [archive('a')]);
+    model.setSource('S1');
+    model.setKiosk();
+    expect(model.getState()).toMatchObject({ source: '', kiosk: true });
+    expect(queries(bridge).at(-1)?.query).toMatchObject({ source: '', kiosk: true });
+    const count = queries(bridge).length;
+    model.setKiosk();
+    expect(queries(bridge)).toHaveLength(count);
+    model.setSource('S1');
+    expect(queries(bridge).at(-1)?.query).toMatchObject({ source: 'S1', kiosk: false });
+    model.setKiosk();
+    model.setSource('');
+    expect(model.getState().kiosk).toBe(false);
+    expect(queries(bridge).at(-1)?.query).toMatchObject({ source: '', kiosk: false });
+  });
+
   it('drops the answer of a query a newer one replaced', () => {
     const { bridge, model } = setup();
     startArchived(bridge);
@@ -209,15 +229,16 @@ describe('ArchiveModel', () => {
     const { bridge, model } = setup();
     startArchived(bridge);
     reply(bridge, [archive('a')]);
-    model.setSource('S1');
+    model.setKiosk();
     reply(bridge, [archive('a')]);
     const serial = model.getState().profileSerial;
     bridge.deliver({ type: 'history_profile' });
     expect(model.getState().source).toBe('');
+    expect(model.getState().kiosk).toBe(false);
     expect(model.getState().archives).toEqual([]);
     expect(model.getState().sources).toEqual([]);
     expect(model.getState().profileSerial).toBe(serial + 1);
-    expect(queries(bridge).at(-1)?.query.source).toBe('');
+    expect(queries(bridge).at(-1)?.query).toMatchObject({ source: '', kiosk: false });
   });
 
   it('offers a refresh when archives changed while Archived Tabs shows, and reloads only when asked', () => {

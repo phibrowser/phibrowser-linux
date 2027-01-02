@@ -227,6 +227,8 @@ function SearchField({
 }
 
 interface MenuItem {
+  /** The list key, when two entries can carry the same label. */
+  readonly id?: string;
   readonly label: string;
   readonly checked?: boolean;
   readonly disabled?: boolean;
@@ -287,7 +289,7 @@ function Menu({
     >
       {items.map((item, index) => (
         <button
-          key={item.label}
+          key={item.id ?? item.label}
           type="button"
           role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
           aria-checked={item.checked}
@@ -1036,7 +1038,8 @@ export function HistoryApp({
   const archiveFiltered =
     archiveState.filter.keyword !== '' ||
     archiveState.filter.range !== 'all' ||
-    archiveState.source !== '';
+    archiveState.source !== '' ||
+    archiveState.kiosk;
   let archiveResults;
   if (archiveState.error !== null) {
     archiveResults = (
@@ -1140,7 +1143,9 @@ export function HistoryApp({
           <button
             type="button"
             className={
-              (archived ? archiveState.source !== '' : state.grouped) ? 'options active' : 'options'
+              (archived ? archiveState.source !== '' || archiveState.kiosk : state.grouped)
+                ? 'options active'
+                : 'options'
             }
             aria-label={t('history.options.label')}
             title={t(archived ? 'history.options.help.archives' : 'history.options.help.visits')}
@@ -1329,16 +1334,29 @@ export function HistoryApp({
           at={popup}
           items={
             archived
-              ? // NativeHistoryView.swift:270-283, less the divider and Kiosk.
-                [{ id: '', name: t('history.archiveFilter.all') }, ...archiveState.sources].map(
-                  (source) => ({
+              ? // NativeHistoryView.swift:270-283: All, the Spaces, a divider, Kiosk.
+                [
+                  ...[
+                    { id: '', name: t('history.archiveFilter.all') },
+                    ...archiveState.sources,
+                  ].map((source) => ({
+                    id: `space:${source.id}`,
                     label: source.name,
-                    checked: archiveState.source === source.id,
+                    checked: !archiveState.kiosk && archiveState.source === source.id,
                     run: () => {
                       archive.setSource(source.id);
                     },
-                  }),
-                )
+                  })),
+                  {
+                    id: 'kiosk',
+                    label: t('history.archiveFilter.kiosk'),
+                    checked: archiveState.kiosk,
+                    separated: true,
+                    run: () => {
+                      archive.setKiosk();
+                    },
+                  },
+                ]
               : [
                   {
                     label: t('history.options.groupVisits'),

@@ -6,6 +6,7 @@
   "history.tab.title": "History",
   "history.options.help.archives": "Filter archived tabs",
   "history.archiveFilter.all": "All",
+  "history.archiveFilter.kiosk": "Kiosk",
   "history.dateFilter.calendarLabel.archives": "Archive date",
   "history.calendar.title.archives": "Archive dates",
   "history.empty.title.archives": "No Archived Tabs",

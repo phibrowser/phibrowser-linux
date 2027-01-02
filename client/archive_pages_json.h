@@ -30,6 +30,10 @@ struct ArchivePageRequest {
   double begin = 0;
   double end = 0;
   std::string source;  // "" for All, else a source Space id
+  // Only the records archived from a Kiosk (the menu's Kiosk entry). It has
+  // a member of its own because `source` shares its text with Space ids; a
+  // query that sets both is not read.
+  bool kiosk = false;
   std::string cursor;  // "" for the first page
   double limit = 0;
   // kDelete, kRestore: the record ids, at least one.
@@ -44,8 +48,9 @@ inline constexpr int kMaxArchiveDeletion = 500;
 // The request `json` is, or nullopt when it is not one: not an object of
 // this version, another type, a member missing or of another kind, an id
 // that is not a whole number above 0, an empty id list, a count outside 1 to
-// kMaxArchiveDeletion, a restore with no target Space. A delete of more ids
-// is read: it is answered "too many", not dropped.
+// kMaxArchiveDeletion, a restore with no target Space, a query whose `kiosk`
+// is not a boolean or that names a source Space as well as the Kiosk. A delete
+// of more ids is read: it is answered "too many", not dropped.
 std::optional<ArchivePageRequest> ParseArchivePageRequest(
     std::string_view json);
 

@@ -114,9 +114,11 @@ class ArchivePagesTest : public testing::Test {
            const std::vector<Member>& members,
            const std::string& space = kWork,
            const std::string& profile = kProfile,
-           bool pending = false) {
+           bool pending = false,
+           bool from_kiosk = false) {
     TabArchiveRecord record;
     record.id = id;
+    record.from_kiosk = from_kiosk;
     record.archived_at_ms = kBase + (int64_t{minute} * 60'000);
     record.source_profile_id = profile;
     record.source_space_id = space;
@@ -142,13 +144,15 @@ class ArchivePagesTest : public testing::Test {
              const std::string& cursor = "",
              double begin = 0,
              double end = 4'000'000'000,
-             int limit = 150) {
+             int limit = 150,
+             bool kiosk = false) {
     base::DictValue query;
     query.Set("keyword", keyword);
     query.Set("host", host);
     query.Set("begin", begin);
     query.Set("end", end);
     query.Set("source", source);
+    query.Set("kiosk", kiosk);
     query.Set("cursor", cursor);
     query.Set("limit", limit);
     base::DictValue message;
@@ -159,6 +163,15 @@ class ArchivePagesTest : public testing::Test {
     std::string json;
     base::JSONWriter::Write(base::Value(std::move(message)), &json);
     pages_.OnPageMessage(1, json);
+  }
+
+  // Sends an archive_query for the Kiosk entry of the source menu.
+  void QueryKiosk(int64_t id,
+                  const std::string& keyword = "",
+                  const std::string& host = "",
+                  double begin = 0,
+                  double end = 4'000'000'000) {
+    Query(id, keyword, host, "", "", begin, end, 150, /*kiosk=*/true);
   }
 
   // The last post, read.
@@ -341,6 +354,76 @@ TEST_F(ArchivePagesTest, TheSourceSpaceFilterKeepsThatSpacesRecords) {
   EXPECT_EQ(Ids(), (std::vector<std::string>{"A"}));
 }
 
+// HT:61-74: the Kiosk entry keeps the records with the stored flag and
+// nothing else; a record of a gone Space without the flag is not one.
+TEST_F(ArchivePagesTest, TheKioskFilterKeepsTheFlaggedRecordsOnly) {
+  Add("A", 1, {{"A", "http://127.0.0.1/a"}}, kWork);
+  Add("B", 2, {{"B", "http://127.0.0.1/b"}}, kWork, kProfile, false, true);
+  Add("C", 3, {{"C", "http://127.0.0.1/c"}}, kGone);
+  Add("D", 4, {{"D", "http://127.0.0.1/d"}}, kGone, kProfile, false, true);
+  QueryKiosk(1);
+  EXPECT_EQ(Status(), 0);
+  EXPECT_EQ(Ids(), (std::vector<std::string>{"D", "B"}));
+  // A Kiosk record is still listed under All and under its own Space.
+  Query(2);
+  EXPECT_EQ(Ids(), (std::vector<std::string>{"D", "C", "B", "A"}));
+  Query(3, "", "", kWork);
+  EXPECT_EQ(Ids(), (std::vector<std::string>{"B", "A"}));
+}
+
+// LAP:88-91: the search text, the website and the dates narrow the Kiosk
+// list as they narrow a Space's.
+TEST_F(ArchivePagesTest, TheKioskFilterIsNarrowedByTextWebsiteAndDates) {
+  Add("A", 1, {{"Alpha", "http://127.0.0.1/a"}}, kWork, kProfile, false, true);
+  Add("B", 2, {{"Beta", "http://localhost/b"}}, kHome, kProfile, false, true);
+  Add("C", 3, {{"Alpha Two", "http://localhost/c"}}, kWork, kProfile, false,
+      true);
+  Add("X", 3, {{"Alpha Two", "http://localhost/x"}}, kWork);
+  QueryKiosk(1, "alpha");
+  EXPECT_EQ(Ids(), (std::vector<std::string>{"C", "A"}));
+  QueryKiosk(2, "", "localhost");
+  EXPECT_EQ(Ids(), (std::vector<std::string>{"C", "B"}));
+  QueryKiosk(3, "alpha", "localhost");
+  EXPECT_EQ(Ids(), (std::vector<std::string>{"C"}));
+  const double minute_2 = (kBase + 120'000) / 1000.0;
+  const double minute_3 = (kBase + 180'000) / 1000.0;
+  QueryKiosk(4, "", "", minute_2, minute_3);
+  EXPECT_EQ(Ids(), (std::vector<std::string>{"B"}));
+}
+
+// The Kiosk query changes nothing about which Spaces the menu offers.
+TEST_F(ArchivePagesTest, TheKioskFilterLeavesTheSourceSpacesAlone) {
+  Add("A", 1, {{"A", "http://127.0.0.1/a"}}, kWork);
+  Add("B", 2, {{"B", "http://127.0.0.1/b"}}, kHome, kProfile, false, true);
+  Add("C", 3, {{"C", "http://127.0.0.1/c"}}, kGone);
+  Query(1);
+  const std::vector<std::string> all = Sources();
+  QueryKiosk(2);
+  EXPECT_EQ(Sources(), all);
+  EXPECT_EQ(all.size(), 3u);
+}
+
+// A query that names a Space and the Kiosk at once, or whose `kiosk` is not
+// a boolean, is not a query of this version: dropped, no answer. One without
+// the member is the same as `"kiosk":false`.
+TEST_F(ArchivePagesTest, AMalformedKioskQueryIsDropped) {
+  Add("A", 1, {{"A", "http://127.0.0.1/a"}}, kWork, kProfile, false, true);
+  posts_.clear();
+  Query(1, "", "", kWork, "", 0, 4'000'000'000, 150, /*kiosk=*/true);
+  EXPECT_TRUE(posts_.empty());
+  pages_.OnPageMessage(
+      1, R"({"v":1,"type":"archive_query","id":2,"query":{"keyword":"",)"
+         R"("host":"","begin":0,"end":4000000000,"source":"","kiosk":"yes",)"
+         R"("cursor":"","limit":150}})");
+  EXPECT_TRUE(posts_.empty());
+  pages_.OnPageMessage(
+      1, R"({"v":1,"type":"archive_query","id":3,"query":{"keyword":"",)"
+         R"("host":"","begin":0,"end":4000000000,"source":"",)"
+         R"("cursor":"","limit":150}})");
+  EXPECT_EQ(Status(), 0);
+  EXPECT_EQ(Ids(), (std::vector<std::string>{"A"}));
+}
+
 // LAP:65-72, :102-114: one entry per source Space, the live name or the
 // stored one marked "(Deleted)", sorted by name; each record carries its
 // Space's name and whether it is there (HT:35-51).
@@ -431,8 +514,8 @@ TEST_F(ArchivePagesTest, AnIncognitoPageIsRefused) {
   posts_.clear();
   pages_.OnPageMessage(
       2, R"({"v":1,"type":"archive_query","id":3,"query":{"keyword":"",)"
-         R"("host":"","begin":0,"end":4000000000,"source":"","cursor":"",)"
-         R"("limit":150}})");
+         R"("host":"","begin":0,"end":4000000000,"source":"","kiosk":false,)"
+         R"("cursor":"","limit":150}})");
   EXPECT_EQ(Status(), 1);
   EXPECT_TRUE(Last().Find("result")->is_none());
 }

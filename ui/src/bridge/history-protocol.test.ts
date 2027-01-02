@@ -227,6 +227,7 @@ describe('the shared History fixtures', () => {
       'archive-confirm-delete',
       'archive-delete',
       'archive-query',
+      'archive-query-kiosk',
       'archive-restore',
       'around',
       'clear',
@@ -419,12 +420,31 @@ describe('the shared History fixtures', () => {
             begin: 0,
             end: 1900000000,
             source: 'S1',
+            kiosk: false,
             cursor: '',
             limit: 150,
           },
         }),
       ),
     ).toEqual(JSON.parse(TO_CLIENT.get('archive-query')!));
+    expect(
+      JSON.parse(
+        encodeHistoryMessage({
+          type: 'archive_query',
+          id: 5,
+          query: {
+            keyword: '',
+            host: '',
+            begin: 0,
+            end: 1900000000,
+            source: '',
+            kiosk: true,
+            cursor: '',
+            limit: 150,
+          },
+        }),
+      ),
+    ).toEqual(JSON.parse(TO_CLIENT.get('archive-query-kiosk')!));
   });
 
   it('carry the delete of archived tabs and its confirmation', () => {
