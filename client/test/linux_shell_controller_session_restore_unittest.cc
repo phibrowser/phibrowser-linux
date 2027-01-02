@@ -3487,7 +3487,8 @@ TEST_F(SessionRestoreTest, KioskWaitEndCanBeAnsweredWithANewChoice) {
 // that waited for it too long never has it asked for again.
 TEST_F(SessionRestoreTest, KioskRetryKeepsAProfileChangesRequest) {
   RestoreForKioskActions();
-  const auto shell = TransferSource("https://example.test/");
+  const std::string url = "https://example.test/";
+  const auto shell = TransferSource(url);
   backend_.windows[200] = ThreeTabs();
   const auto token = instances_.next_token;
   controller_.ChangeSpaceProfileForSettings("s2", "Work");
@@ -3499,6 +3500,7 @@ TEST_F(SessionRestoreTest, KioskRetryKeepsAProfileChangesRequest) {
   ASSERT_TRUE(KioskBusy(shell));
   host_.RunFor(20'000);
   EXPECT_FALSE(KioskBusy(shell));
+  Page(first_, R"({"v":1,"type":"space_select","space_id":"default-space"})");
   Transfer(shell, "s2");
   EXPECT_EQ(instances_.next_token, token + 1);
   EXPECT_TRUE(KioskBusy(shell));
@@ -3507,7 +3509,97 @@ TEST_F(SessionRestoreTest, KioskRetryKeepsAProfileChangesRequest) {
   host_.RunTasks();
   EXPECT_EQ(BoundSpace(201), "s2");
   EXPECT_EQ(PresentedIn(first_), 201);
+  // Once, for the second choice: the first one's time was up.
+  EXPECT_EQ(backend_.CountCalls("open_bypass 201 " + url), 1);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{shell});
+}
+
+// The change's old browser is still shown: the page waits for the new one,
+// whose profile the Space has now. It is never handed to the old one.
+TEST_F(SessionRestoreTest, KioskTransferDuringAProfileChangeWaits) {
+  RestoreForKioskActions();
+  const std::string url = "https://example.test/";
+  const auto shell = TransferSource(url);
+  backend_.windows[200] = ThreeTabs();
+  const auto token = instances_.next_token;
+  controller_.ChangeSpaceProfileForSettings("s2", "Work");
+  Transfer(shell, "s2");
+  EXPECT_TRUE(KioskBusy(shell));
+  EXPECT_TRUE(host_.close_requests.empty());
+  // The window shows the Space, and its profile is another: a copy goes there.
+  backend_.batch_answer = {710};
+  backend_.on_call = [&](const std::string& call) {
+    auto& tabs = backend_.windows[201].items;
+    if (call.starts_with("background_batch 201 ")) {
+      tabs.push_back(TransferTab(710, url));
+      tabs.back().active = false;
+    } else if (call == "activate 201 710") {
+      for (TabItem& tab : tabs) {
+        tab.active = tab.id == 710;
+      }
+    }
+  };
+  backend_.windows[201] = ThreeTabs();
+  ASSERT_EQ(framework_.RequestedBrowser(201, token, "Work"), first_);
+  host_.RunTasks();
+  EXPECT_EQ(backend_.CountCalls("background_batch "), 1);
+  EXPECT_EQ(backend_.CountCalls("background_batch 201 " + url), 1);
+  EXPECT_EQ(backend_.CountCalls("open_bypass "), 0);
+  EXPECT_EQ(host_.close_requests, std::vector<ShellId>{shell});
+}
+
+// The Space is deleted while a page waits for the change: the page stays in
+// its Kiosk, which can act again.
+TEST_F(SessionRestoreTest, KioskPageOfAProfileChangeStaysWhenTheSpaceGoes) {
+  RestoreForKioskActions();
+  const auto shell = TransferSource("https://example.test/");
+  backend_.windows[200] = ThreeTabs();
+  const auto token = instances_.next_token;
+  controller_.ChangeSpaceProfileForSettings("s2", "Work");
+  Transfer(shell, "s2");
+  ASSERT_TRUE(KioskBusy(shell));
+  controller_.DeleteSpaceForSettings("s2");
   EXPECT_FALSE(KioskBusy(shell));
+  framework_.RequestedBrowser(201, token, "Work");
+  host_.RunTasks();
+  EXPECT_EQ(backend_.CountCalls("open_bypass "), 0);
+  EXPECT_EQ(backend_.CountCalls("background_batch "), 0);
+  EXPECT_TRUE(host_.close_requests.empty());
+  EXPECT_EQ(PresentedIn(shell), 400);
+}
+
+// Three pages wait for the change's browser: one whose Kiosk closes, one
+// whose time runs out, one a URL rule sent. Only the last opens, and the
+// Kiosk that is left can act again.
+TEST_F(SessionRestoreTest, KioskPagesOfAProfileChangeEndOneByOne) {
+  RestoreForKioskActions();
+  const auto late = TransferSource("https://example.test/late");
+  const auto closed = TransferSource("https://example.test/closed", 401);
+  backend_.windows[400].items = {TransferTab(700, "https://example.test/late")};
+  backend_.windows[200] = ThreeTabs();
+  const auto token = instances_.next_token;
+  controller_.ChangeSpaceProfileForSettings("s2", "Work");
+  Page(first_, R"({"v":1,"type":"space_select","space_id":"default-space"})");
+  host_.KillWindow(200);
+  controller_.OnBrowserWindowClosing(200);
+  Transfer(late, "s2");
+  host_.RunFor(10'000);
+  Transfer(closed, "s2");
+  controller_.RouteUrlToSpace("s2", "https://example.test/rule", 300);
+  host_.RunTasks();
+  ASSERT_TRUE(KioskBusy(late));
+  ASSERT_TRUE(KioskBusy(closed));
+  FinishClosing(401, closed);
+  host_.RunFor(10'000);
+  EXPECT_FALSE(KioskBusy(late));
+  backend_.windows[201] = ThreeTabs();
+  ASSERT_EQ(framework_.RequestedBrowser(201, token, "Work"), first_);
+  host_.RunTasks();
+  EXPECT_EQ(backend_.CountCalls("open_bypass "), 1);
+  EXPECT_EQ(backend_.CountCalls("open_bypass 201 https://example.test/rule"),
+            1);
+  EXPECT_TRUE(host_.close_requests.empty());
+  EXPECT_FALSE(KioskBusy(late));
 }
 
 // Linux-differs, as above, for a profile change: both windows wait.

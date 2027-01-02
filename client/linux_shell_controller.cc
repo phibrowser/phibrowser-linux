@@ -4329,8 +4329,14 @@ void LinuxShellController::OnSpaceBrowserCreated(int64_t window_id,
     pages = std::move(it->second.pages);
     pending_.erase(it);
     if (profile_change_ && profile_change_->token == request_token) {
-      FinishProfileChange(shell, window_id);  // Change Profile (09).
+      // Change Profile (09).
+      const bool placed = FinishProfileChange(shell, window_id);
       RunWaitingSpaceRow(shell);
+      // After the Space's own tabs, whose task is posted by now. None joins
+      // what a quit is closing.
+      if (placed && !host_->IsQuitInProgress()) {
+        PostPages(shell, window_id, std::move(pages));
+      }
       return;
     }
   } else if (auto rebuilt = materialized_.find(window_id);
@@ -4545,9 +4551,15 @@ void LinuxShellController::OnSpaceBrowserCreated(int64_t window_id,
   // A Browser registered in a window (Mac registerWindow,
   // SpaceManager.swift:13104-13108).
   WriteRestoreRecord();
+  PostPages(shell, window_id, std::move(pages));
+}
+
+void LinuxShellController::PostPages(phi_framework::ShellId shell,
+                                     int64_t instance,
+                                     std::vector<WaitingPage> pages) {
   for (WaitingPage& page : pages) {
     host_->PostTask(&LinuxShellController::RunPageTask,
-                    new PostedPage{this, shell, window_id, std::move(page)}, 0);
+                    new PostedPage{this, shell, instance, std::move(page)}, 0);
   }
 }
 
@@ -6985,11 +6997,7 @@ LinuxShellController::PageWay LinuxShellController::OpenInSpace(
     // Its Browser could not be asked for: the window stayed.
     return PageWay::kNowhere;
   }
-  // An agent Space's instance is its task's Browser, in no table (Mac
-  // activate's .local route, SpaceManager.swift:10059-10064).
-  const SpaceModel::AgentSpace* agent = space_model_.FindAgentSpace(space);
-  if (const int64_t instance =
-          agent ? agent->window : space_model_.InstanceOf(shell, space)) {
+  if (const int64_t instance = BrowserForPages(shell, space)) {
     OpenPage(instance, page);
     return PageWay::kOpened;
   }
@@ -7025,6 +7033,24 @@ LinuxShellController::PageWay LinuxShellController::OpenInSpace(
     return PageWay::kWaitsForRebuild;
   }
   return PageWay::kNowhere;  // No Browser is coming (a refused request).
+}
+
+int64_t LinuxShellController::BrowserForPages(phi_framework::ShellId shell,
+                                              const std::string& space) const {
+  // An agent Space's instance is its task's Browser, in no table (Mac
+  // activate's .local route, SpaceManager.swift:10059-10064).
+  if (const SpaceModel::AgentSpace* agent =
+          space_model_.FindAgentSpace(space)) {
+    return agent->window;
+  }
+  const int64_t instance = space_model_.InstanceOf(shell, space);
+  // The Browser a change of the Space's profile replaces is of the old
+  // profile, and a page opened in it now would close with it: its tabs were
+  // read when the change began. Mac takes it out of the window's table before
+  // it asks for the new one (respawnWindow, SpaceManager.swift:14177-14201).
+  const bool replaced =
+      profile_change_ && profile_change_->old_instance == instance;
+  return replaced ? 0 : instance;
 }
 
 uint64_t LinuxShellController::RequestBrowserOf(const std::string& space,

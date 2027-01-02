@@ -735,8 +735,7 @@ void LinuxShellController::TransferKioskPage(phi_framework::ShellId shell,
   transfer->shell = destination;
   transfer->space = space;
   transfer->profile = target->profile_id;
-  transfer->original =
-      agent ? agent->window : space_model_.InstanceOf(destination, space);
+  transfer->original = BrowserForPages(destination, space);
   const auto tab = transfer->SourceTab(*this);
   if (!tab || !transfer->TargetIsLive(*this)) {
     return;

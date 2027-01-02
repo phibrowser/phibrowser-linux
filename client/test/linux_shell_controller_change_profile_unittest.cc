@@ -19,6 +19,7 @@
 #include "chrome/browser/phinomenon/phi_framework/phi_linux_shell_api.h"
 #include "client/linux_shell_controller.h"
 #include "client/pin_store.h"
+#include "client/space_host.h"
 #include "client/space_model.h"
 #include "client/tab_state.h"
 #include "client/test/fake_command_host.h"
@@ -205,6 +206,22 @@ class ChangeProfileTest : public testing::Test {
       }
     }
     return found;
+  }
+
+  // Every tab opened, in any Browser, in order.
+  std::vector<std::string> Opened() const {
+    std::vector<std::string> opened;
+    for (const std::string& call : tabs_.calls) {
+      if (call.starts_with("open")) {
+        opened.push_back(call);
+      }
+    }
+    return opened;
+  }
+  // The Browser `window` goes, by itself.
+  void LoseBrowser(int64_t window) {
+    host_.KillWindow(window);
+    controller_.OnBrowserWindowClosing(window);
   }
 
   // Every mark "records nothing" and every forced close from now on, in one
@@ -820,6 +837,187 @@ TEST_F(ChangeProfileTest, TheNewBrowserTakesThePlaceAlsoWhenTheSpaceWasLeft) {
   controller_.OnBrowserWindowClosing(200);
   Select(shell, "s2");
   EXPECT_EQ(host_.presented_instance(shell), 201);
+}
+
+// --- A page sent to the Space meanwhile -------------------------------------
+
+// The old Browser has gone and the new one is not there yet. The pages open in
+// the new one, in the order they were sent, after the Space's own tabs (Mac
+// SpaceManager.swift routeAskedURL: the page opens in the window of the Space
+// once that registers).
+TEST_F(ChangeProfileTest, PagesSentWithNoBrowserOpenInTheNewOne) {
+  const ShellId shell = InS2(TabsOf({Tab(1, "https://a/", true)}));
+  ChangeTo(shell, "Work");
+  const size_t request = instances_.requested_profiles.size();
+  Select(shell, "default-space");
+  LoseBrowser(200);
+  tabs_.calls.clear();
+  controller_.RouteUrlToSpace("s2", "https://one/", 100);
+  controller_.RouteUrlToSpace("s2", "https://two/", 100);
+  host_.RunTasks();
+  EXPECT_TRUE(CallsOn(100, "open_bypass").empty());
+  EXPECT_EQ(instances_.requested_profiles.size(), request);
+
+  tabs_.windows[201] = TabsOf({Tab(70, "chrome://newtab/", true)});
+  framework_.RequestedBrowser(201, request, "Work");
+  host_.RunTasks();
+  EXPECT_EQ(Opened(), (std::vector<std::string>{
+                          "open 201 https://a/", "open_bypass 201 https://one/",
+                          "open_bypass 201 https://two/"}));
+  EXPECT_EQ(host_.presented_instance(shell), 201);
+}
+
+// The old Browser is still shown while the new one is awaited. No page sent to
+// the Space opens in it: it is of the old profile, and it closes (Mac's
+// respawnWindow takes the old window out of its table before it asks for the
+// new one, so a routed page waits for that).
+TEST_F(ChangeProfileTest, PagesSentWhileTheOldOneIsShownOpenInTheNewOne) {
+  const ShellId shell = InS2(TabsOf({Tab(1, "https://a/", true)}));
+  ChangeTo(shell, "Work");
+  const size_t request = instances_.requested_profiles.size();
+  tabs_.calls.clear();
+  // A link of another program: no source Browser.
+  controller_.RouteUrlToSpace("s2", "https://one/", 0);
+  host_.RunTasks();
+  // From another Space of the window.
+  Select(shell, "default-space");
+  controller_.RouteUrlToSpace("s2", "https://two/", 100);
+  host_.RunTasks();
+  EXPECT_TRUE(Opened().empty());
+  EXPECT_EQ(host_.presented_instance(shell), 200);
+
+  tabs_.windows[201] = TabsOf({Tab(70, "chrome://newtab/", true)});
+  framework_.RequestedBrowser(201, request, "Work");
+  host_.RunTasks();
+  EXPECT_EQ(Opened(), (std::vector<std::string>{
+                          "open 201 https://a/", "open_bypass 201 https://one/",
+                          "open_bypass 201 https://two/"}));
+  EXPECT_EQ(host_.presented_instance(shell), 201);
+  EXPECT_EQ(host_.forced_closes, (std::vector<int64_t>{200}));
+  // The change is over: the Space's Browser takes a page at once.
+  controller_.RouteUrlToSpace("s2", "https://three/", 0);
+  host_.RunTasks();
+  EXPECT_EQ(Opened().back(), "open_bypass 201 https://three/");
+}
+
+// The window shows another Space when the new Browser comes: it stays there.
+TEST_F(ChangeProfileTest, AWaitingPageDoesNotPullTheWindowOver) {
+  const ShellId shell = InS2(TabsOf({Tab(1, "https://a/", true)}));
+  ChangeTo(shell, "Work");
+  Select(shell, "default-space");
+  LoseBrowser(200);
+  controller_.RouteUrlToSpace("s2", "https://one/", 100);
+  host_.RunTasks();
+  Select(shell, "default-space");
+  tabs_.calls.clear();
+  tabs_.windows[201] = TabsOf({Tab(70, "chrome://newtab/", true)});
+  framework_.RequestedBrowser(201, instances_.requested_profiles.size(),
+                              "Work");
+  host_.RunTasks();
+  EXPECT_EQ(CallsOn(201, "open_bypass"),
+            (std::vector<std::string>{"open_bypass 201 https://one/"}));
+  EXPECT_EQ(host_.presented_instance(shell), 100);
+}
+
+// A page sent between the new Browser's announcement and the end of the
+// change finds that Browser. It still comes after the Space's own tabs.
+TEST_F(ChangeProfileTest, APageSentAsTheNewBrowserComesOpensInIt) {
+  const ShellId shell = InS2(TabsOf({Tab(1, "https://a/", true)}));
+  ChangeTo(shell, "Work");
+  tabs_.calls.clear();
+  tabs_.windows[201] = TabsOf({Tab(70, "chrome://newtab/", true)});
+  framework_.RequestedBrowser(201, instances_.requested_profiles.size(),
+                              "Work");
+  controller_.RouteUrlToSpace("s2", "https://one/", 0);
+  host_.RunTasks();
+  EXPECT_EQ(Opened(),
+            (std::vector<std::string>{"open 201 https://a/",
+                                      "open_bypass 201 https://one/"}));
+}
+
+// A refused request ends the change before anything can wait: the old
+// Browser is the Space's again, and so is its profile.
+TEST_F(ChangeProfileTest, APageSentAfterARefusedChangeOpensInTheOldBrowser) {
+  const ShellId shell = InS2(TabsOf({Tab(1, "https://a/", true)}));
+  instances_.next_token_fails = true;
+  ChangeTo(shell, "Work");
+  ASSERT_EQ(Stored("s2")->profile_id, "Default");
+  tabs_.calls.clear();
+  controller_.RouteUrlToSpace("s2", "https://one/", 0);
+  host_.RunTasks();
+  EXPECT_EQ(Opened(),
+            (std::vector<std::string>{"open_bypass 200 https://one/"}));
+}
+
+// The Space is deleted, or the window closes: the pages go with the request,
+// as those that wait for any Browser do. None opens in another Space.
+TEST_F(ChangeProfileTest, WaitingPagesGoWithTheirSpace) {
+  const ShellId shell = InS2(TabsOf({Tab(1, "https://a/", true)}));
+  ChangeTo(shell, "Work");
+  const size_t request = instances_.requested_profiles.size();
+  controller_.RouteUrlToSpace("s2", "https://one/", 0);
+  host_.RunTasks();
+  tabs_.calls.clear();
+  controller_.DeleteSpaceForSettings("s2");
+  host_.RunTasks();
+  framework_.RequestedBrowser(201, request, "Work");
+  host_.RunTasks();
+  EXPECT_TRUE(Opened().empty());
+  EXPECT_EQ(host_.presented_instance(shell), 100);
+}
+
+TEST_F(ChangeProfileTest, WaitingPagesGoWithTheirWindow) {
+  const ShellId shell = InS2(TabsOf({Tab(1, "https://a/", true)}));
+  SecondWindow(400);
+  ChangeTo(shell, "Work");
+  const size_t request = instances_.requested_profiles.size();
+  controller_.OnShellActivated(shell);
+  controller_.RouteUrlToSpace("s2", "https://one/", 0);
+  host_.RunTasks();
+  tabs_.calls.clear();
+  host_.Destroy(shell);
+  controller_.OnShellClosed(shell);
+  host_.RunTasks();
+  framework_.RequestedBrowser(201, request, "Work");
+  host_.RunTasks();
+  EXPECT_TRUE(Opened().empty());
+}
+
+// The Space went from the store meanwhile, with no deletion here: its new
+// Browser has no place in the window, and nothing opens in it.
+TEST_F(ChangeProfileTest, WaitingPagesDoNotOpenInABrowserWithNoPlace) {
+  const ShellId shell = InS2(TabsOf({Tab(1, "https://a/", true)}));
+  ChangeTo(shell, "Work");
+  const size_t request = instances_.requested_profiles.size();
+  controller_.RouteUrlToSpace("s2", "https://one/", 0);
+  host_.RunTasks();
+  tabs_.calls.clear();
+  std::erase_if(source_.spaces,
+                [](const SpaceInfo& space) { return space.id == "s2"; });
+  StoreChange change;
+  change.spaces = true;
+  source_.FireStoreChanged(change);
+  host_.RunTasks();
+  framework_.RequestedBrowser(201, request, "Work");
+  host_.RunTasks();
+  EXPECT_TRUE(Opened().empty());
+}
+
+// The new Browser comes while Phi quits: no page is added to what the quit
+// closes, and the frozen record stays as it is.
+TEST_F(ChangeProfileTest, WaitingPagesDoNotOpenDuringAQuit) {
+  const ShellId shell = InS2(TabsOf({Tab(1, "https://a/", true)}));
+  ChangeTo(shell, "Work");
+  controller_.RouteUrlToSpace("s2", "https://one/", 0);
+  host_.RunTasks();
+  controller_.RequestQuit();
+  ASSERT_TRUE(host_.quit_in_progress);
+  const size_t writes = source_.record_writes.size();
+  framework_.RequestedBrowser(201, instances_.requested_profiles.size(),
+                              "Work");
+  host_.RunTasks();
+  EXPECT_TRUE(CallsOn(201, "open_bypass").empty());
+  EXPECT_EQ(source_.record_writes.size(), writes);
 }
 
 // --- From the settings window's Spaces pane ---------------------------------

@@ -475,10 +475,10 @@ void LinuxShellController::ChangeProfile(phi_framework::ShellId shell,
   RefreshSpaces();
 }
 
-void LinuxShellController::FinishProfileChange(phi_framework::ShellId shell,
+bool LinuxShellController::FinishProfileChange(phi_framework::ShellId shell,
                                                int64_t window_id) {
   if (!profile_change_) {
-    return;
+    return false;
   }
   ProfileChange change = std::move(*profile_change_);
   profile_change_.reset();
@@ -488,7 +488,7 @@ void LinuxShellController::FinishProfileChange(phi_framework::ShellId shell,
     std::fprintf(stderr,
                  "[PhiClient] the new Browser of Space %s has no place\n",
                  change.space.c_str());
-    return;
+    return false;
   }
   // The old Browser leaves the table so the new one takes its key.
   if (held != 0) {
@@ -512,6 +512,7 @@ void LinuxShellController::FinishProfileChange(phi_framework::ShellId shell,
                                       std::move(change.urls), change.space,
                                       std::move(change.shown_elsewhere)},
                   0);
+  return true;
 }
 
 std::string LinuxShellController::RetreatFrom(

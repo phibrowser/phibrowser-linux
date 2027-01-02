@@ -1848,6 +1848,10 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // has no tab yet while it is being announced, and its first tab would
   // cover one opened then.
   static void RunPageTask(void* context);
+  // Posts one such task for each of `pages`, in their order.
+  void PostPages(phi_framework::ShellId shell,
+                 int64_t instance,
+                 std::vector<WaitingPage> pages);
   static void RunActivationTask(void* context);
   // Switches `shell` to `space` and opens `page` in that Space's Browser:
   // at once, or from a task once the Browser asked for or the parked window
@@ -1855,6 +1859,11 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   PageWay OpenInSpace(phi_framework::ShellId shell,
                       const std::string& space,
                       WaitingPage page);
+  // The Browser of `space` in `shell` that a page sent there opens in; 0 when
+  // there is none, or the one there waits for a change of the Space's profile
+  // to put a new one in its place.
+  int64_t BrowserForPages(phi_framework::ShellId shell,
+                          const std::string& space) const;
   // Asks for a Browser of `space` in `profile`; 0 when refused.
   uint64_t RequestBrowserOf(const std::string& space,
                             const std::string& profile);
@@ -2186,8 +2195,9 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // SpaceManager.swift:7207-7228, BrowserState.swift:1355-1377).
   std::vector<std::string> NormalTabUrls(const PinnedActions::Where& where);
   // The new profile's Browser `window_id` of the change arrived in `shell`:
-  // it takes the old one's place (Mac respawnWindow, :13463-13486).
-  void FinishProfileChange(phi_framework::ShellId shell, int64_t window_id);
+  // it takes the old one's place (Mac respawnWindow, :13463-13486). False when
+  // it has none: the Space is gone or has another Browser there.
+  bool FinishProfileChange(phi_framework::ShellId shell, int64_t window_id);
   // A change of a Space that has a parked window, in any record entry, first
   // rebuilds that window under the Space's profile as it is still stored,
   // hidden in the Phi window used last that holds no Browser of the Space;
