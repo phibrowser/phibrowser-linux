@@ -1483,12 +1483,11 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   // The task HandleKey posts; frees its context. The quit chord goes to
   // QuitShortcut, every other key to RunKey.
   static void RunKeyTask(void* context);
-  // The quit chord pressed in `shell` (a Phi window, the settings, the About
-  // or a sign-in window), after Mac -confirmQuitIfNeeded
-  // (phi_app_controller_mac.mm:1385-1428): with no Phi window it quits;
-  // with the confirmation up it confirms it (PhiAlert.swift:1229-1236);
-  // otherwise it opens the confirmation on `shell`, or on the Phi window
-  // used last, raised, when `shell` is not a Phi window.
+  // New Window and New Incognito Window use the browser of the key window.
+  void RunNewWindowCommand(int64_t browser, Command command);
+  // A quit chord asks on its main window or Kiosk. From other windows it
+  // asks on the last main window, or quits without one. A second chord
+  // confirms the question (Mac PhiAlert.swift:1049-1064).
   void QuitShortcut(phi_framework::ShellId shell);
   // The quit itself (RequestQuit's work, with no confirmation in the way).
   void QuitNow();
@@ -2911,7 +2910,7 @@ class LinuxShellController final : public phi_framework::PhiLinuxShellDelegate,
   bool group_tabs_from_links_ = false;
   LinkTabPlacement link_placement_;
   LinkTabGrouping link_grouping_;
-  // The quit confirmation that is up (QuitShortcut): its Phi window and its
+  // The quit confirmation that is up (QuitShortcut): its shell and its
   // dialog's id; 0 when none is.
   phi_framework::ShellId quit_confirm_shell_ = 0;
   uint32_t quit_confirm_dialog_ = 0;

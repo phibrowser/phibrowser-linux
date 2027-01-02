@@ -18,6 +18,7 @@
 #include "client/pinned_tabs.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -5162,6 +5163,9 @@ void LinuxShellController::KioskKey(const Kiosk& kiosk,
     return;
   }
   switch (key.command) {
+    // Mac CommandDispatcher.swift:24,133,463-464. The History key is
+    // intercepted even when the Kiosk declines the command.
+    case Command::kShowHistory:
     case Command::kInert:
       *handled = true;
       return;
@@ -5175,21 +5179,38 @@ void LinuxShellController::KioskKey(const Kiosk& kiosk,
     case Command::kCloseWindow:
     case Command::kKioskOpenInSpace:
     case Command::kKioskChooseSpace:
+    case Command::kQuit:
+    case Command::kOpenSettings:
+    case Command::kNewWindow:
+    case Command::kNewIncognitoWindow:
       break;
-    case Command::kChromiumCommand:
-      if (key.chromium_id != kCommandIdStop &&
-          key.chromium_id != kCommandIdForceReload) {
+    case Command::kChromiumCommand: {
+      // Mac browser_command_controller.cc:1341-1344,1704,1831-1839.
+      // Only remapped commands reach here. Native keys stay with Chromium.
+      constexpr std::array kPageCommands{
+          kCommandIdStop,      kCommandIdForceReload, kCommandIdFind,
+          kCommandIdPrint,     kCommandIdZoomPlus,    kCommandIdZoomMinus,
+          kCommandIdZoomNormal};
+      if (std::ranges::find(kPageCommands, key.chromium_id) ==
+          kPageCommands.end()) {
         return;
       }
       break;
+    }
     default:
       return;
   }
   *handled = true;
   const auto shell = kiosk.shell;
   const bool input_open = overlay_manager_.InputPanelOpen(shell);
-  if (kiosk.closing || (overlay_manager_.ModalOpen(shell) && !input_open &&
-                        !overlay_manager_.ExtensionsOpen(shell))) {
+  // Mac PhiAlert.swift:1049-1064. Only the quit question itself takes
+  // the quit chord through a modal. Never answer a replacement dialog.
+  const bool quit = key.command == Command::kQuit;
+  const auto confirmation =
+      quit && quit_confirm_shell_ == shell ? quit_confirm_dialog_ : 0;
+  if (kiosk.closing || (quit && quit_confirmed_) ||
+      (overlay_manager_.ModalOpen(shell) && !input_open &&
+       !overlay_manager_.ExtensionsOpen(shell) && !confirmation)) {
     return;
   }
   // Shell rule 23: defer browser actions. Dismissing a menu can itself
@@ -5201,12 +5222,35 @@ void LinuxShellController::KioskKey(const Kiosk& kiosk,
   if (input_open && key.command == Command::kFocusAddressBar) {
     return;
   }
-  PostClosure(0, [this, shell, birth, generation, offer, key] {
+  PostClosure(0, [this, shell, birth, generation, offer, key, confirmation] {
     auto* current = KioskOfShell(shell);
     if (!current || current->birth != birth ||
         current->key_generation != generation || current->closing ||
         current->phase != Kiosk::Phase::kShown ||
-        overlay_manager_.ModalOpen(shell)) {
+        (confirmation ? confirmation != quit_confirm_dialog_
+                      : overlay_manager_.ModalOpen(shell))) {
+      return;
+    }
+    if (key.command == Command::kQuit) {
+      if (!host_->IsQuitInProgress()) {
+        QuitShortcut(shell);
+      }
+      return;
+    }
+    if (key.command == Command::kOpenSettings) {
+      OpenSettings();
+      return;
+    }
+    if (key.command == Command::kNewWindow ||
+        key.command == Command::kNewIncognitoWindow) {
+      // A global Stay has no shell callback (rule 40). As in HandleKey,
+      // save new windows again once the user has cancelled a quit.
+      if (host_->IsQuitInProgress()) {
+        return;
+      }
+      ThawRestoreRecord("a new window from a Kiosk");
+      quitting_ = false;
+      RunNewWindowCommand(current->browser, key.command);
       return;
     }
     if (key.command == Command::kCloseTab ||
@@ -5234,8 +5278,10 @@ void LinuxShellController::KioskKey(const Kiosk& kiosk,
       case Command::kChromiumCommand:
         if (key.chromium_id == kCommandIdStop) {
           NavigateKiosk(*current, PageActionKind::kNavStop);
-        } else if (commands_) {
+        } else if (commands_ && key.chromium_id == kCommandIdForceReload) {
           commands_->Reload(current->browser, /*bypass_cache=*/true);
+        } else if (commands_) {
+          commands_->ExecuteChromiumCommand(current->browser, key.chromium_id);
         }
         break;
       case Command::kCopyUrl:
@@ -6848,6 +6894,18 @@ void LinuxShellController::RunKeyTask(void* context) {
                              posted->placeholder);
 }
 
+void LinuxShellController::RunNewWindowCommand(int64_t browser,
+                                               Command command) {
+  // Mac browser_commands.cc:1458-1513. Chromium chooses the original
+  // profile of this browser or the default profile's incognito session.
+  const bool incognito = command == Command::kNewIncognitoWindow;
+  if (!commands_ || (incognito && gate_ && !gate_->CanOpenPhiWindow())) {
+    return;
+  }
+  commands_->ExecuteChromiumCommand(
+      browser, incognito ? kIdcNewIncognitoWindow : kIdcNewWindow);
+}
+
 void LinuxShellController::QuitShortcut(phi_framework::ShellId shell) {
   if (quit_confirmed_) {
     // A chord posted before the dialog's Quit was pressed: that quit is
@@ -6862,15 +6920,17 @@ void LinuxShellController::QuitShortcut(phi_framework::ShellId shell) {
     QuitNow();
     return;
   }
-  // No Phi window, no question (Mac :1387-1398: no visible Browser window).
-  // An agent's Browsers are hidden instances of a Phi window, never a window
-  // of their own; an incognito Phi window counts.
-  if (!AnyPhiWindowOpen()) {
+  // Mac phi_app_controller_mac.mm:1500-1514. A Kiosk is itself a visible
+  // browser, even if it stayed after the last main window closed.
+  const bool from_kiosk = KioskOfShell(shell) != nullptr;
+  if (!from_kiosk && !AnyPhiWindowOpen()) {
     QuitNow();
     return;
   }
   phi_framework::ShellId target = shell;
-  if (!FindWindow(target)) {
+  // Mac PhiChromiumCoordinator.swift:1995-2003. A Kiosk is a browser
+  // window in its own right (KioskBrowserWindowController.swift:233).
+  if (!from_kiosk && !FindWindow(target)) {
     // The settings, the About or a sign-in window: Mac's alert then stands
     // alone (PhiChromiumCoordinator.swift:3785-3794); the overlay has no
     // window of its own, so it goes on the Phi window used last, raised.
@@ -8117,18 +8177,8 @@ void LinuxShellController::RunKey(const KeyCommand& key,
       ReopenClosedTabIn(target);
       break;
     case Command::kNewWindow:
-      // Chromium makes the Browser; it gets a window of its own
-      // (OnBrowserNeedsShell). From an incognito window it is a normal one
-      // (browser_commands.cc:1444).
-      commands_->ExecuteChromiumCommand(target, kIdcNewWindow);
-      break;
     case Command::kNewIncognitoWindow:
-      // Chromium makes a Browser of the primary off-the-record profile; it
-      // gets an incognito Phi window (OnBrowserNeedsShell, rule 50). Not
-      // while the gate is shut (as OpenSettings).
-      if (!gate_ || gate_->CanOpenPhiWindow()) {
-        commands_->ExecuteChromiumCommand(target, kIdcNewIncognitoWindow);
-      }
+      RunNewWindowCommand(target, key.command);
       break;
     case Command::kToggleDevTools:
     case Command::kDevTools:

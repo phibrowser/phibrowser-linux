@@ -402,6 +402,8 @@ bool UnavailableInKiosk(int id) {
     case kCommandIdTabSearch:
     case kCommandIdDuplicateTab:
     case kCommandIdDevTools:
+    // Linux-differs: a normal-type Kiosk would dock DevTools on F12.
+    case kCommandIdToggleDevTools:
     case kCommandIdDevToolsInspect:
     case kCommandIdDevToolsConsole:
     case kCommandIdNextTab:

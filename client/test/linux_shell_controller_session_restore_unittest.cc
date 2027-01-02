@@ -7,6 +7,7 @@
 // armed: every Browser of the last session arrives, with its previous id as
 // `restored_from` (as measured).
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -29,6 +30,7 @@
 #include "client/linux_shell_controller.h"
 #include "client/overlay_port.h"
 #include "client/session_restore/restore_record.h"
+#include "client/settings_window.h"
 #include "client/shortcut_table.h"
 #include "client/space_host.h"
 #include "client/space_model.h"
@@ -1368,6 +1370,283 @@ TEST_F(SessionRestoreTest, KioskKeysUseTheMappedCommandOfTheSourceWindow) {
   EXPECT_TRUE(HasMembers(host_.posts[0].json,
                          R"({"type":"copy_url",)"
                          R"("text":"http://127.0.0.1/committed"})"));
+}
+
+// Mac: PhiChromiumCoordinator.swift:1995-2003 and PhiAlert.swift:1049-1064.
+// The key browser hosts the question. A second quit chord confirms it.
+TEST_F(SessionRestoreTest, KioskQuitAsksOnTheKioskAndConfirmsOnce) {
+  RestoreForKioskActions();
+  const auto shell = InputKiosk(400);
+  bool handled = false;
+  controller_.OnShellKey(shell, 400, kVkQ, phi_framework::kShellKeyCtrl,
+                         &handled);
+  EXPECT_TRUE(handled);
+  EXPECT_FALSE(controller_.overlay().DialogOpen(shell));
+  host_.RunTasks();
+  EXPECT_TRUE(controller_.overlay().DialogOpen(shell));
+  EXPECT_FALSE(controller_.overlay().DialogOpen(first_));
+  EXPECT_EQ(host_.quit_requests, 0);
+  Key(400, kVkQ);
+  EXPECT_FALSE(controller_.overlay().DialogOpen(shell));
+  EXPECT_EQ(host_.quit_requests, 1);
+  EXPECT_TRUE(host_.close_requests.empty());
+}
+
+// Mac: phi_app_controller_mac.mm:1500-1514. A Kiosk counts as a visible
+// browser even if the last main window went away and the Kiosk stayed.
+TEST_F(SessionRestoreTest, KioskQuitStillAsksAfterTheLastMainWindowIsGone) {
+  const auto main = Open();
+  framework_.ChromiumBrowser(100);
+  const auto shell = InputKiosk(400);
+  FinishClosing(100, main);
+  ASSERT_EQ(host_.close_requests, std::vector<ShellId>{shell});
+  Key(400, kVkQ);  // The page is being asked to leave.
+  EXPECT_FALSE(controller_.overlay().DialogOpen(shell));
+  EXPECT_EQ(host_.quit_requests, 0);
+  controller_.OnShellCloseCancelled(shell);
+  Key(400, kVkQ);
+  EXPECT_TRUE(controller_.overlay().DialogOpen(shell));
+  EXPECT_EQ(host_.quit_requests, 0);
+  Key(400, kVkQ);
+  EXPECT_EQ(host_.quit_requests, 1);
+}
+
+// Mac: main_menu_builder.mm:98-101, AppController+Menu.swift:3787-3789.
+// The application opens Settings on the current key, not an old one.
+TEST_F(SessionRestoreTest, KioskSettingsFollowsTheUsersShortcut) {
+  RestoreForKioskActions();
+  const auto shell = InputKiosk(400);
+  SettingsWindow settings(&host_);
+  controller_.SetSettings(&settings);
+  const auto press = [&](int vk) {
+    bool handled = false;
+    controller_.OnShellKey(shell, 400, vk, phi_framework::kShellKeyCtrl,
+                           &handled);
+    host_.RunTasks();
+    return handled;
+  };
+  controller_.SetShortcutOverrides({{kCommandIdOpenSettings, {}}});
+  press(kVkOemComma);
+  EXPECT_EQ(settings.shell(), 0);
+  controller_.SetShortcutOverrides({{kCommandIdOpenSettings,
+                                     {ShortcutOverride::Kind::kCustom,
+                                      {'I', phi_framework::kShellKeyCtrl}}}});
+  press(kVkOemComma);
+  EXPECT_EQ(settings.shell(), 0);
+  Key(400, 'I');
+  EXPECT_NE(settings.shell(), 0);
+  settings.Close();
+  controller_.SetShortcutOverrides({});
+  EXPECT_TRUE(press(kVkOemComma));
+  EXPECT_NE(settings.shell(), 0);
+  settings.Close();
+  controller_.SetSettings(nullptr);
+}
+
+// Mac: browser_commands.cc:1458-1513. Both window commands start at
+// the Kiosk's browser, even with a main window on another profile.
+TEST_F(SessionRestoreTest, KioskNewWindowsUseTheSourceBrowser) {
+  RestoreForKioskActions();
+  const auto shell = TransferSource("http://127.0.0.1/new", 400, "Work");
+  commands_.calls.clear();
+  bool handled = false;
+  controller_.OnShellKey(shell, 400, 'N', phi_framework::kShellKeyCtrl,
+                         &handled);
+  EXPECT_TRUE(handled);
+  EXPECT_TRUE(commands_.calls.empty());
+  host_.RunTasks();
+  EXPECT_EQ(commands_.calls, std::vector<std::string>{"exec 400 34000"});
+  commands_.calls.clear();
+  handled = false;
+  controller_.OnShellKey(
+      shell, 400, 'N',
+      phi_framework::kShellKeyCtrl | phi_framework::kShellKeyShift, &handled);
+  EXPECT_TRUE(handled);
+  EXPECT_TRUE(commands_.calls.empty());
+  host_.RunTasks();
+  EXPECT_EQ(commands_.calls, std::vector<std::string>{"exec 400 34001"});
+  EXPECT_TRUE(backend_.calls.empty());
+}
+
+// Mac: PhiAlert.swift:1049-1064. The shortcut answers the application's
+// existing quit question even from a different window.
+TEST_F(SessionRestoreTest, KioskQuitConfirmsTheMainWindowsQuestion) {
+  RestoreForKioskActions();
+  const auto shell = InputKiosk(400);
+  Key(200, kVkQ);
+  ASSERT_TRUE(controller_.overlay().DialogOpen(first_));
+  Key(400, kVkQ);
+  EXPECT_FALSE(controller_.overlay().DialogOpen(first_));
+  EXPECT_FALSE(controller_.overlay().DialogOpen(shell));
+  EXPECT_EQ(host_.quit_requests, 1);
+}
+
+// Choice: keep the Kiosk's menu modal, but dismiss its input panel for
+// application shortcuts. As for navigation, a stale press cannot act.
+TEST_F(SessionRestoreTest, KioskApplicationKeysRespectTheMenuAndInputPanel) {
+  RestoreForKioskActions();
+  controller_.SetTabBackend(&backend_);
+  const auto shell = InputKiosk(400);
+  controller_.OnShellPageReady(shell);
+  Page(shell, R"({"v":1,"type":"kiosk_space_menu","x":500,"y":7,)"
+              R"("width":20,"height":24})");
+  ASSERT_TRUE(controller_.overlay().MenuOpen(shell));
+  commands_.calls.clear();
+  Key(400, 'N');
+  Key(400, kVkQ);
+  EXPECT_TRUE(controller_.overlay().MenuOpen(shell));
+  EXPECT_TRUE(commands_.calls.empty());
+  EXPECT_EQ(host_.quit_requests, 0);
+  controller_.OnShellDeactivated(shell);
+  controller_.OnShellActivated(shell);
+  ASSERT_NE(Address(shell), 0u);
+  Key(400, 'N');
+  EXPECT_FALSE(controller_.overlay().InputPanelOpen(shell));
+  EXPECT_EQ(commands_.calls, std::vector<std::string>{"exec 400 34000"});
+
+  bool handled = false;
+  controller_.OnShellKey(shell, 400, kVkQ, phi_framework::kShellKeyCtrl,
+                         &handled);
+  EXPECT_TRUE(handled);
+  controller_.OnShellDeactivated(shell);
+  host_.RunTasks();
+  EXPECT_FALSE(controller_.overlay().DialogOpen(shell));
+  EXPECT_EQ(host_.quit_requests, 0);
+}
+
+// Mac: browser_command_controller.cc:1341-1344,1704,1831-1839. The
+// browser that owns the page runs the user's replacement shortcuts.
+TEST_F(SessionRestoreTest, KioskPageCommandsTargetOnlyTheirOwnBrowser) {
+  RestoreForKioskActions();
+  InputKiosk(400);
+  for (int id : {kCommandIdFind, kCommandIdPrint, kCommandIdZoomPlus,
+                 kCommandIdZoomMinus, kCommandIdZoomNormal}) {
+    SCOPED_TRACE(id);
+    controller_.SetShortcutOverrides({{id,
+                                       {ShortcutOverride::Kind::kCustom,
+                                        {'I', phi_framework::kShellKeyCtrl}}}});
+    commands_.calls.clear();
+    Key(400, 'I');
+    EXPECT_EQ(commands_.calls,
+              std::vector<std::string>{"exec 400 " + std::to_string(id)});
+    EXPECT_TRUE(backend_.calls.empty());
+  }
+}
+
+// Mac: main_menu_builder.mm:207-208,237-259,384-389 and
+// browser_command_controller.cc:1831-1839. Keep native page bindings
+// and the responder chain until the user moves a shortcut.
+TEST_F(SessionRestoreTest, KioskPageCommandsLeaveDefaultKeysToChromium) {
+  host_.chromium_accelerators =
+      R"([{"command":37000,"vk":70,"ctrl":true,"shift":false,"alt":false,)"
+      R"("reserved":false}])";
+  RestoreForKioskActions();
+  InputKiosk(400);
+  commands_.calls.clear();
+  constexpr std::array<int32_t, 8> kKeys{'F', 'G', 'P', '0',
+                                         'A', 'C', 'V', 'X'};
+  for (int32_t vk : kKeys) {
+    SCOPED_TRACE(vk);
+    bool handled = false;
+    controller_.OnPageKey(400, vk, true, false, false, &handled);
+    EXPECT_FALSE(handled);
+  }
+  host_.RunTasks();
+  EXPECT_TRUE(commands_.calls.empty());
+  EXPECT_TRUE(backend_.calls.empty());
+  controller_.SetShortcutOverrides({{kCommandIdFind,
+                                     {ShortcutOverride::Kind::kCustom,
+                                      {'I', phi_framework::kShellKeyCtrl}}}});
+  Key(400, 'F');
+  EXPECT_TRUE(commands_.calls.empty());
+  Key(400, 'I');
+  EXPECT_EQ(commands_.calls, std::vector<std::string>{"exec 400 37000"});
+}
+
+// Mac: CommandDispatcher.swift:24,133,463-464. Consume History without
+// navigating the page or opening a tab in the last main window.
+TEST_F(SessionRestoreTest, KioskHistoryConsumesDefaultAndMovedKeys) {
+  host_.chromium_accelerators =
+      R"([{"command":40010,"vk":72,"ctrl":true,"shift":false,"alt":false,)"
+      R"("reserved":false}])";
+  RestoreForKioskActions();
+  InputKiosk(400);
+  commands_.calls.clear();
+  host_.posts.clear();
+  Key(400, 'H');
+  controller_.SetShortcutOverrides({{kCommandIdShowHistory,
+                                     {ShortcutOverride::Kind::kCustom,
+                                      {'I', phi_framework::kShellKeyCtrl}}}});
+  Key(400, 'H');
+  Key(400, 'I');
+  EXPECT_TRUE(commands_.calls.empty());
+  EXPECT_TRUE(backend_.calls.empty());
+  EXPECT_TRUE(host_.posts.empty());
+}
+
+// Choice: as on a main window, the first new window after Stay belongs
+// to the live session (Mac SpaceManager.swift:5481-5510). A global quit
+// has no shell cancellation callback.
+TEST_F(SessionRestoreTest, KioskNewWindowsAfterStayJoinTheNextSession) {
+  RestoreForKioskActions();
+  InputKiosk(400);
+  QuitChord(400);
+  ASSERT_TRUE(host_.quit_in_progress);
+  ASSERT_TRUE(controller_.quitting());
+  commands_.calls.clear();
+  Key(400, 'N');
+  EXPECT_TRUE(commands_.calls.empty());
+  EXPECT_TRUE(controller_.quitting());
+  host_.quit_in_progress = false;
+  Key(400, 'N');
+  ASSERT_EQ(commands_.calls, std::vector<std::string>{"exec 400 34000"});
+  EXPECT_FALSE(controller_.quitting());
+  ASSERT_NE(framework_.ChromiumBrowser(600), 0);
+  ASSERT_EQ(source_.record.size(), 3u);
+  EXPECT_EQ(source_.record[2].window_map.count(600), 1u);
+}
+
+// Mac: PhiAlert.swift:1049-1064. A chord following the Quit button
+// must not ask again while that button's task is still queued.
+TEST_F(SessionRestoreTest, KioskQuitButtonAndChordOnlyQuitOnce) {
+  RestoreForKioskActions();
+  const auto shell = InputKiosk(400);
+  Key(400, kVkQ);
+  const auto id = OverlayId(LastOverlay(shell, R"({"kind":"dialog"})"));
+  ASSERT_NE(id, 0u);
+  OverlaySend(shell, id, R"("type":"button","button":"quit")");
+  ASSERT_EQ(host_.quit_requests, 0);
+  Key(400, kVkQ);
+  EXPECT_EQ(host_.quit_requests, 1);
+  EXPECT_FALSE(controller_.overlay().DialogOpen(shell));
+  Key(400, kVkQ);  // Still waiting for the pages to agree.
+  EXPECT_EQ(host_.quit_requests, 1);
+  EXPECT_FALSE(controller_.overlay().DialogOpen(shell));
+}
+
+// Linux-differs: the fixed Chromium toggle (accelerator_table.cc:165)
+// would dock tools in a Kiosk. Consume it there like Open DevTools,
+// including a second binding Chromium could export for that command.
+TEST_F(SessionRestoreTest, KioskConsumesDevToolsToggleAndItsNativeAliases) {
+  host_.chromium_accelerators =
+      R"([{"command":40237,"vk":123,"ctrl":false,"shift":false,"alt":false,)"
+      R"("reserved":false},{"command":40237,"vk":73,"ctrl":true,)"
+      R"("shift":false,"alt":false,"reserved":false}])";
+  RestoreForKioskActions();
+  InputKiosk(400);
+  commands_.calls.clear();
+  constexpr int kF12 = 0x7B;
+  const auto press = [&](int64_t browser) {
+    bool handled = false;
+    controller_.OnPageKey(browser, kF12, false, false, false, &handled);
+    EXPECT_TRUE(handled);
+    host_.RunTasks();
+  };
+  press(400);
+  Key(400, 'I');
+  EXPECT_TRUE(commands_.calls.empty());
+  press(200);
+  EXPECT_EQ(commands_.calls, std::vector<std::string>{"exec 200 40237"});
 }
 
 // Mac: KioskBrowserWindowController.swift:326-364. Both close commands
@@ -3850,8 +4129,8 @@ TEST_F(SessionRestoreTest, KioskClearedKeysDoNotReachChromium) {
   EXPECT_TRUE(backend_.calls.empty());
 }
 
-// Mac KioskBrowserWindowController.swift:326-327. If the Kiosk leaves
-// a different binding to Chromium, its native Open File must stay inert.
+// Mac: KioskBrowserWindowController.swift:326-327. Sharing a key with
+// Print or History must not bring back the native Open File command.
 TEST_F(SessionRestoreTest, KioskFallbackCannotOpenAFileOnASharedKey) {
   host_.chromium_accelerators =
       R"([{"command":40000,"vk":79,"ctrl":true,"shift":false,"alt":false,)"
@@ -3865,7 +4144,13 @@ TEST_F(SessionRestoreTest, KioskFallbackCannotOpenAFileOnASharedKey) {
     controller_.SetShortcutOverrides(
         {{kCommandIdKioskOpenInSpace, {}}, {id, shared}});
     host_.posts.clear();
+    commands_.calls.clear();
     Key(400, 'O');
+    if (id == kCommandIdPrint) {
+      EXPECT_EQ(commands_.calls, std::vector<std::string>{"exec 400 35003"});
+    } else {
+      EXPECT_TRUE(commands_.calls.empty());
+    }
     EXPECT_TRUE(host_.posts.empty());
     EXPECT_TRUE(backend_.calls.empty());
   }

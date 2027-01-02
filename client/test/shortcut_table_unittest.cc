@@ -765,6 +765,7 @@ TEST(ShortcutTableTest, KioskTakesUnavailableCommandsWithoutRunningThem) {
                        kIdcTabSearch,
                        kIdcDuplicateTab,
                        kIdcDevTools,
+                       kIdcDevToolsToggle,  // Linux also blocks F12 here.
                        kIdcDevToolsInspect,
                        kIdcDevToolsConsole,
                        kIdcSelectNextTab,
